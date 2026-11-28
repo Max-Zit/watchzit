@@ -277,6 +277,10 @@ Written by the PassZit routine (`maxzit-passzit`, repo `C:\Users\Mili\Ai\passzit
 4. Remote collector follow-ups when useful: keep the queue on disk across agent restarts; topology (LLDP/CDP) through a collector.
 3. SNMP follow-ups: SNMP on ESXi/pve if enabled.
 
+**Plan for the next version (Stefan 2026-11-28; do together with the other items of that version, not alone):**
+
+- **Update check not on every start:** keep the 6-hour check, but at console start read the source only when the last check is older than 6 h; otherwise schedule the first check at (last check + 6 h), then every 6 h. Store the last check time persistently in the settings (today it is only in memory: updateState.checked in internal/web/system.go RunUpdates, which calls CheckUpdate at start and every 6 h, so every restart adds a check). The hourly part for automatic installation in the chosen hour stays; manual check, Install (re-checks the source) and saving the settings work as now. Why: the public GitHub download count of manifest.json (daily difference / 4) shows how many consoles run — the console sends nothing new, no ID, nothing collected; the start condition keeps restarts from inflating the count. Test: a restart within 6 h does not read the source, after 6 h it does; automatic installation in the chosen hour still works.
+
 ## Open questions
 
 - FortiGate-VM needs a Fortinet account/licence — later, when 0.7 comes (Stefan has none now).
