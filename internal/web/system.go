@@ -234,32 +234,85 @@ func (s *Server) updateSource(ctx context.Context) string {
 	return update.ChannelSource(s.updateChannel(ctx))
 }
 
+// updateCheckEvery is how often the console asks the update source.
+const updateCheckEvery = 6 * time.Hour
+
+// settingUpdateCheck keeps the last check across restarts, so a restart
+// does not ask the update source again before six hours have passed.
+const settingUpdateCheck = "server_update_check"
+
+// savedUpdateCheck is the last check as stored in the settings. The
+// manifest was verified against the release keys when it was fetched.
+type savedUpdateCheck struct {
+	Checked time.Time        `json:"checked"`
+	Source  string           `json:"source"`
+	Latest  *update.Manifest `json:"latest,omitempty"`
+	Err     string           `json:"err,omitempty"`
+}
+
 // CheckUpdate looks for a newer signed release.
 func (s *Server) CheckUpdate(ctx context.Context) {
-	m, _, _, err := update.Fetch(ctx, &http.Client{Timeout: 30 * time.Second}, s.updateSource(ctx), "")
+	src := s.updateSource(ctx)
+	m, _, _, err := update.Fetch(ctx, &http.Client{Timeout: 30 * time.Second}, src, "")
 	s.upd.mu.Lock()
-	defer s.upd.mu.Unlock()
 	s.upd.checked = s.now()
 	if err != nil {
 		s.upd.err = err.Error()
-		return
+	} else {
+		s.upd.err, s.upd.latest = "", m
 	}
-	s.upd.err, s.upd.latest = "", m
+	saved := savedUpdateCheck{Checked: s.upd.checked, Source: src, Latest: s.upd.latest, Err: s.upd.err}
+	s.upd.mu.Unlock()
+	if err := s.store.SetSetting(ctx, settingUpdateCheck, saved); err != nil {
+		s.log.Warn("saving the update check", "err", err)
+	}
+}
+
+// loadUpdateCheck restores the last check after a restart. It returns when
+// the next check is due: now when there was none, when it is older than
+// six hours or when it asked another source.
+func (s *Server) loadUpdateCheck(ctx context.Context) time.Time {
+	var saved savedUpdateCheck
+	if err := s.store.GetSetting(ctx, settingUpdateCheck, &saved); err != nil || saved.Checked.IsZero() || saved.Source != s.updateSource(ctx) {
+		return s.now()
+	}
+	s.upd.mu.Lock()
+	if s.upd.checked.IsZero() {
+		s.upd.checked, s.upd.latest, s.upd.err = saved.Checked, saved.Latest, saved.Err
+	}
+	s.upd.mu.Unlock()
+	return nextUpdateCheck(saved.Checked, s.now())
+}
+
+// nextUpdateCheck is when the check after one at last is due: six hours
+// later, or now when that time has passed (or last lies in the future).
+func nextUpdateCheck(last, now time.Time) time.Time {
+	next := last.Add(updateCheckEvery)
+	if !next.After(now) || last.After(now) {
+		return now
+	}
+	return next
 }
 
 // RunUpdates checks for new versions every six hours and installs them in
-// the chosen hour when automatic updates are on.
+// the chosen hour when automatic updates are on. After a restart it asks
+// the source only when the last check is six hours old.
 func (s *Server) RunUpdates(ctx context.Context) {
-	t := time.NewTicker(6 * time.Hour)
-	defer t.Stop()
+	first := time.NewTimer(s.loadUpdateCheck(ctx).Sub(s.now()))
+	defer first.Stop()
+	var t <-chan time.Time
 	hourly := time.NewTicker(time.Hour)
 	defer hourly.Stop()
-	s.CheckUpdate(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-first.C:
+			s.CheckUpdate(ctx)
+			tick := time.NewTicker(updateCheckEvery)
+			defer tick.Stop()
+			t = tick.C
+		case <-t:
 			s.CheckUpdate(ctx)
 		case <-hourly.C:
 			var u UpdateSettings
@@ -519,6 +572,10 @@ func (s *Server) handleVersionUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	save := func(name string, src io.Reader) error {
+		// a plain file name only (the manifest is signed, this is a second fence)
+		if name == "" || name != filepath.Base(name) || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+			return errors.New("The package is not the server package of this release (watchzit-server …deb or …rpm).")
+		}
 		out, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- names from the verified manifest
 		if err != nil {
 			return err

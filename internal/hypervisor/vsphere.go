@@ -182,6 +182,15 @@ func readVSphere(ctx context.Context, c Conn) (*Inventory, error) {
 
 func atoi(s string) int64 { n, _ := strconv.ParseInt(s, 10, 64); return n }
 
+// count parses a small count (CPUs, cores); anything else is 0.
+func count(s string) int {
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return int(n)
+}
+
 func vsphereInventory(product string, objs map[string]map[string]map[string]string) *Inventory {
 	inv := &Inventory{Kind: VSphere, Product: product, Hosts: []Host{}, VMs: []VM{}}
 	hostName := map[string]string{}
@@ -189,7 +198,7 @@ func vsphereInventory(product string, objs map[string]map[string]map[string]stri
 	for id, p := range objs["HostSystem"] {
 		h := Host{Name: p["name"], Address: p["name"], Version: p["summary.config.product.fullName"],
 			Up:   p["runtime.connectionState"] == "connected" && p["runtime.powerState"] != "poweredOff" && p["runtime.powerState"] != "standBy",
-			CPUs: int(atoi(p["summary.hardware.numCpuCores"])), MemB: atoi(p["summary.hardware.memorySize"]),
+			CPUs: count(p["summary.hardware.numCpuCores"]), MemB: atoi(p["summary.hardware.memorySize"]),
 			MemUsedB: atoi(p["summary.quickStats.overallMemoryUsage"]) << 20}
 		mhz := atoi(p["summary.hardware.cpuMhz"])
 		if total := mhz * int64(h.CPUs); total > 0 {
@@ -200,7 +209,7 @@ func vsphereInventory(product string, objs map[string]map[string]map[string]stri
 	}
 	for id, p := range objs["VirtualMachine"] {
 		v := VM{ID: id, Name: p["name"], Host: hostName[p["runtime.host"]], OS: p["config.guestId"], Template: p["config.template"] == "true",
-			CPUs: int(atoi(p["config.hardware.numCPU"])), MemB: atoi(p["config.hardware.memoryMB"]) << 20}
+			CPUs: count(p["config.hardware.numCPU"]), MemB: atoi(p["config.hardware.memoryMB"]) << 20}
 		switch p["runtime.powerState"] {
 		case "poweredOn":
 			v.State = "running"
