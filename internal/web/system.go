@@ -574,7 +574,7 @@ func (s *Server) handleVersionUpload(w http.ResponseWriter, r *http.Request) {
 	save := func(name string, src io.Reader) error {
 		// a plain file name only (the manifest is signed, this is a second fence)
 		if name == "" || name != filepath.Base(name) || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
-			return errors.New("The package is not the server package of this release (watchzit-server …deb or …rpm).")
+			return uiErr("The package is not the server package of this release (watchzit-server …deb or …rpm).")
 		}
 		out, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- names from the verified manifest
 		if err != nil {
