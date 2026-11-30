@@ -3,13 +3,19 @@ package web_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"html"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/max-zit/watchzit/internal/capture"
+	"github.com/max-zit/watchzit/internal/snmp"
+	"github.com/max-zit/watchzit/internal/snmpmon"
 	"github.com/max-zit/watchzit/internal/store"
 )
 
@@ -233,5 +239,67 @@ func TestSwitchingCheckForms(t *testing.T) {
 	}
 	if b := c.get("/devices/" + itoa64(dev)).body; !strings.Contains(b, `data-when="port_security"`) || !strings.Contains(b, "Fortinet FortiGate (FortiSwitch)") {
 		t.Error("the add form lacks the port security part")
+	}
+}
+
+// TestDiscoverAddsEveryKind: every proposal of SNMP discovery can be added
+// from its page (also clock, spanning tree, port security, wireless
+// controller, and the older printer / UPS / OID kinds).
+func TestDiscoverAddsEveryKind(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c, _ := e.setupAdmin("192.168.1.10")
+	agent, err := snmp.NewTestAgent("pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	snmpmon.LoadTestDevice(agent)
+	snmpmon.LoadTestSwitch(agent)
+	// a MikroTik gauge, offered as an OID check with its unit
+	agent.Set(snmp.Variable{OID: snmp.MustOID("1.3.6.1.4.1.14988.1.1.3.100.1.2.17"), Kind: snmp.KindOctetString, Bytes: []byte("cpu-temperature")})
+	agent.Set(snmp.Variable{OID: snmp.MustOID("1.3.6.1.4.1.14988.1.1.3.100.1.3.17"), Kind: snmp.KindInteger, Int: 45})
+	agent.Set(snmp.Variable{OID: snmp.MustOID("1.3.6.1.4.1.14988.1.1.3.100.1.4.17"), Kind: snmp.KindInteger, Int: 1})
+	c.post("/settings/snmp", "name", "P", "version", "2", "port", strconv.Itoa(int(agent.Addr().Port())), "community", "pub")
+	c.post("/devices/new", "name", "sw", "address", "127.0.0.1", "snmp", "1")
+	ds, _ := e.st.Devices(ctx, store.DeviceFilter{})
+	var dev int64
+	for _, d := range ds {
+		if d.Name == "sw" {
+			dev = d.ID
+		}
+	}
+	page := c.get("/devices/" + itoa64(dev) + "/discover").body
+	keys := regexp.MustCompile(`name="add" value="([^"]+)"`).FindAllStringSubmatch(page, -1)
+	kv := []string{"interval", "60"}
+	for _, k := range keys {
+		kv = append(kv, "add", html.UnescapeString(k[1]))
+	}
+	if r := c.post("/devices/"+itoa64(dev)+"/discover", kv...); r.code != http.StatusSeeOther {
+		t.Fatalf("save: %d", r.code)
+	}
+	cs, _ := e.st.DeviceChecks(ctx, dev)
+	got := map[string]*store.Check{}
+	for _, x := range cs {
+		got[x.Type] = x
+	}
+	for _, typ := range []string{store.CheckSNMP, store.CheckSNMPCPU, store.CheckSNMPIf, store.CheckSNMPStor, store.CheckSNMPOID, store.CheckSNMPClock, store.CheckSNMPSTP, store.CheckSNMPPortSec, store.CheckSNMPWLC} {
+		if got[typ] == nil {
+			t.Errorf("discovery did not add %s (%d keys)", typ, len(keys))
+		}
+	}
+	if x := got[store.CheckSNMPOID]; x == nil || x.Params.OID != "1.3.6.1.4.1.14988.1.1.3.100.1.3.17" || x.Params.Unit != "°C" {
+		t.Errorf("OID check %+v", x)
+	}
+	// saving again adds nothing twice
+	c.post("/devices/"+itoa64(dev)+"/discover", kv...)
+	if cs2, _ := e.st.DeviceChecks(ctx, dev); len(cs2) != len(cs) {
+		t.Errorf("%d checks after a second save, %d before", len(cs2), len(cs))
+	}
+	// a forged key of another kind is refused
+	before := len(cs)
+	c.post("/devices/"+itoa64(dev)+"/discover", "add", "p:"+base64.RawURLEncoding.EncodeToString([]byte(`{"t":"http","p":{"url":"http://x/"}}`)))
+	if cs3, _ := e.st.DeviceChecks(ctx, dev); len(cs3) != before {
+		t.Error("a non-SNMP check was added from the discovery form")
 	}
 }

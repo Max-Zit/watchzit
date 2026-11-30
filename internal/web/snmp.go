@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -149,19 +150,30 @@ type proposalRow struct {
 	Exists bool // the device already has this check
 }
 
-// proposalKey encodes a proposal for the form ("snmp_if:3:<name>").
+// proposalKey encodes a proposal for the form: "p:" and its type, name and
+// parameters as JSON (base64url); saving checks them like any check.
 func proposalKey(c store.CheckInput) string {
-	idx, name := 0, ""
-	switch c.Type {
-	case store.CheckSNMPIf:
-		idx, name = c.Params.IfIndex, c.Params.IfName
-	case store.CheckSNMPStor:
-		idx, name = c.Params.Index, c.Params.Descr
-	}
-	return c.Type + ":" + strconv.Itoa(idx) + ":" + base64.RawURLEncoding.EncodeToString([]byte(name))
+	raw, _ := json.Marshal(proposalJSON{Type: c.Type, Name: c.Name, Params: c.Params})
+	return "p:" + base64.RawURLEncoding.EncodeToString(raw)
+}
+
+type proposalJSON struct {
+	Type   string            `json:"t"`
+	Name   string            `json:"n,omitempty"`
+	Params store.CheckParams `json:"p"`
 }
 
 func parseProposalKey(k string) (store.CheckInput, bool) {
+	if rest, ok := strings.CutPrefix(k, "p:"); ok {
+		raw, err := base64.RawURLEncoding.DecodeString(rest)
+		var p proposalJSON
+		if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &p) != nil || !store.IsSNMP(p.Type) {
+			return store.CheckInput{}, false
+		}
+		p.Params.Secret = "" // SNMP checks have none
+		return store.CheckInput{Type: p.Type, Name: p.Name, Params: p.Params}, true
+	}
+	// the older form ("snmp_if:3:<name>")
 	parts := strings.SplitN(k, ":", 3)
 	if len(parts) != 3 {
 		return store.CheckInput{}, false
@@ -194,6 +206,8 @@ func sameCheck(c *store.Check, in store.CheckInput) bool {
 		return c.Params.IfIndex == in.Params.IfIndex
 	case store.CheckSNMPStor:
 		return c.Params.Descr == in.Params.Descr
+	case store.CheckSNMPSupply, store.CheckSNMPOID:
+		return c.Params.OID == in.Params.OID
 	}
 	return true
 }
