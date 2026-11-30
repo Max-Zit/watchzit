@@ -14,6 +14,10 @@
 
 <h2 id="discovery">Discovery</h2>
 <p><a href="/discovery">Devices → Discovery</a> finds the hosts of a network: add a range (e.g. <code>192.168.1.0/24</code>, up to /22, or one address) and scan it now, every day or every week. WatchZit pings every address, tries common ports (SSH, Telnet, web, RDP, WinBox, SMB, printers, VNC), asks SNMP with your SNMP profiles for the name, description and maker, and looks up the DNS name. Hosts that are not devices yet are listed with their name, a guessed kind and what answered; tick them and click <b>Add as devices</b> (optionally into a group): each gets a ping check (or a TCP check when ping is blocked) and the SNMP profile that answered. <b>Hide</b> keeps a host out of the list; hidden hosts can be shown again. With a schedule, new hosts that appear in the network show up here by themselves. With <a href="/docs/agents#collector">remote collectors</a>, choose which one scans a range: it scans the network of its own site.</p>
+<h2 id="capture">Topology from a capture</h2>
+<p>Administrators can upload a network capture under <a href="/discovery/capture">Discovery → Topology from a capture</a>: a pcap or pcapng file from Wireshark, tcpdump or dumpcap, up to 200 MB. WatchZit reads it with its own parser as it arrives and does not keep the file. It shows the switch and port the capture was taken on and other devices that announce themselves (LLDP, CDP: name, port, VLAN, address, platform), the hosts with their IP and MAC addresses and names (ARP, DHCP, mDNS, NetBIOS), the spanning tree root bridges (per VLAN for PVST+) and the likely gateway. Several captures add up until you clear the list. Tick hosts and click <b>Add the chosen hosts</b>: they become devices with a ping check, optionally in a group and on a map, next to the switch the capture was taken on.</p>
+<p>A capture sees only its own segment: a few minutes on an access port show the switch and the broadcasts of the VLAN; a port mirror (SPAN) or a capture on an uplink shows more. In Wireshark: Capture → Start, wait a few minutes, then File → Save As (pcapng). With tcpdump: <code>tcpdump -i eth0 -w net.pcap</code>.</p>
+
 <h2 id="links">Web links</h2>
 <p>Under <b>Web links</b> on a device, the <b>Web interface</b> address opens with the button on the device page and on maps; give the button another <b>name</b> if you like. Add more links for a server with several addresses, its iDRAC or iLO, or the page of a service; each becomes a button of its own.</p>
 
@@ -38,6 +42,8 @@
   <tr><td>Hypervisor (vSphere, Proxmox VE)</td><td>Hosts, virtual machines and containers, datastores of VMware ESXi or vCenter (web services API) or Proxmox VE (REST API): CPU and memory of the hosts, machines running, hosts down, the fullest datastore. See <a href="#hypervisor">Hypervisors</a>.</td></tr>
   <tr><td>Linux over SSH, Windows over WinRM (no agent)</td><td>CPU, memory, swap or page file, the fullest disk and the uptime of a machine where nothing is installed (Linux also the load). See <a href="#agentless">Machines without an agent</a>.</td></tr>
   <tr><td>Web scenario</td><td>Several steps through a web application like a user: sign in, open a page behind the sign-in, check the text. One step per line, for example <code>GET /login | 200 | Sign in</code>, <code>POST /login | 302 | | user=monitor&amp;password={secret}</code>, <code>GET /dashboard | | Welcome</code> — the method and address, then the expected status, the text the page must contain and the form data. Cookies are kept from step to step; <code>{secret}</code> is the check's password. Measures the time of all steps and how many passed; the alert names the step that failed.</td></tr>
+  <tr><td>NTP server (clock)</td><td>Clock offset of the device's NTP server against the console, and its stratum. See <a href="#clock">Clock and NTP</a>.</td></tr>
+  <tr><td>Port security, access points (API); clock, spanning tree, port security, wireless controller (SNMP)</td><td>See <a href="#switching">Spanning tree, port security and wireless controllers</a> and <a href="#clock">Clock and NTP</a>.</td></tr>
   <tr><td>SNMP</td><td>Availability and uptime; interfaces, CPU and storage found by discovery; any numeric OID.</td></tr>
 </table>
 <p>Passwords and tokens of checks are stored encrypted and never shown again; leave the field empty when you edit a check to keep the stored one.</p>
@@ -59,6 +65,24 @@
 
 <h2 id="vxlan">VXLAN</h2>
 <p>VXLAN interfaces (VTEPs) are read from MikroTik RouterOS 7 (with the RouterOS API check, every ten minutes) and from Linux agents (with iproute2, every five minutes): VNI, interface, own address, UDP port and remote VTEPs, also those in the forwarding table. The device page lists them; a remote VTEP that is the address of another device links to it. A VXLAN with no remote addresses uses multicast or EVPN. Maps draw a tunnel between two devices of the map that are each other's VTEPs.</p>
+
+<h2 id="switching">Spanning tree, port security and wireless controllers</h2>
+<p>SNMP discovery offers these checks when a device reports them; they can also be added by hand.</p>
+<ul>
+  <li><b>Spanning tree</b> (BRIDGE-MIB and RSTP-MIB; Cisco PVST+ and Rapid PVST+ have one tree per VLAN, read in each VLAN's context, up to 64 VLANs): the root bridge, the topology changes and the role and state of every port — root port, designated, alternate or backup (blocked). The device page lists them; maps draw a cable whose port is blocked as a thin dashed line (the standby path). Values: topology changes per hour, <code>root_changed</code> (1 when the root bridge differs from the last run) and blocked ports; the triggers <b>Spanning tree root bridge changed</b> and <b>Many spanning tree changes</b> (more than 10 an hour) come with it.</li>
+  <li><b>Port security</b>: Cisco (CISCO-PORT-SECURITY-MIB: status, address limit, violation counter, last violating MAC, action) and HP / Aruba ArubaOS-Switch (learn mode, address limit, intrusion flag and the intruder log) over SNMP; with the check <b>Port security (Aruba CX, FortiSwitch, MikroTik)</b> Aruba AOS-CX (REST API: client limit, violation action, ports shut down by port security), the FortiSwitches of a FortiGate (REST API with an API token: learning limit, sticky MAC, 802.1X policy, link; FortiOS gives no violation counts) and MikroTik RouterOS 7 (REST API: the 802.1X / MAC authentication state of ports and ports that learn no addresses — RouterOS has no classic port security). A port that was shut down puts the check down. Values: new violations since the last run, ports shut down, secured ports; the triggers <b>Port security violation</b> and <b>Port shut down by port security</b> come with it.</li>
+  <li><b>Wireless controllers</b>: Cisco AireOS and Catalyst 9800 over SNMP (AIRESPACE-WIRELESS-MIB, CISCO-LWAPP-AP-MIB); MikroTik CAPsMAN and UniFi Network controllers with the check <b>Access points (CAPsMAN, UniFi)</b>. The device page lists the access points with state, clients, channels, model and address; one the controller no longer lists stays <b>down</b> until you remove it from the list. <b>Add as devices and put on the maps under this controller</b> makes devices of the chosen access points (kind access point, depending on the controller, with a ping check) and puts them under the controller on every map that shows it, with a wireless link. Values: access points up and down, clients; the trigger <b>Access point down</b> (2 minutes) comes with it.</li>
+</ul>
+<p>Each interface is tested against recorded answers; on real hardware so far only MikroTik. If your model answers differently, write to us on GitHub.</p>
+
+<h2 id="clock">Clock and NTP</h2>
+<p>A clock that is off breaks sign-ins (Kerberos, one-time codes), certificates and the order of log messages. WatchZit watches it three ways:</p>
+<ul>
+  <li><b>Clock (SNMP)</b>, offered by SNMP discovery: the device clock from HOST-RESOURCES-MIB (hrSystemDate) or, on Cisco, CISCO-NTP-MIB, which also gives the stratum and whether NTP is synchronised. A device that does not report its time zone is compared without whole quarter hours.</li>
+  <li><b>NTP server (clock)</b>: asks the device's own NTP server (routers, domain controllers, time servers) once per run; down when the server is not synchronised itself.</li>
+  <li><b>Agents</b> report the offset of their machine's clock with every report (a value of the Agent check).</li>
+</ul>
+<p>The value is the offset against the console's clock in seconds, so keep the console itself on NTP. The triggers <b>Clock off</b> (more than 5 s for 5 minutes) and <b>Clock far off</b> (more than 60 s) come with it.</p>
 
 <h2 id="graphs">Graphs</h2>
 <p>Every value is kept: raw for days, then as 5-minute and hourly minimum, average and maximum (Settings → Metric data). On a graph drag to zoom in, double-click to go back; the time range buttons go from one hour to a year.</p>

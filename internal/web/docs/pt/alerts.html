@@ -14,6 +14,10 @@
   <tr><td>Certificado expira em breve / Certificado expira</td><td>menos de 21 / 7 dias</td><td>aviso / crítico</td></tr>
   <tr><td>Temperatura alta</td><td>RouterOS acima de 70 °C durante 5 minutos</td><td>aviso</td></tr>
   <tr><td>Grupo HA sem redundância</td><td>um grupo HA de um mapa tem membros em baixo, mas não todos, durante 1 minuto (o problema pertence ao membro que está em baixo)</td><td>aviso</td></tr>
+  <tr id="clock-offset-row"><td>Relógio desacertado / Relógio muito desacertado</td><td>o relógio de um dispositivo, servidor NTP ou agente desvia-se mais de 5 s / 60 s durante 5 minutos</td><td>aviso / crítico</td></tr>
+  <tr><td>Bridge raiz de spanning tree mudou, Muitas alterações de spanning tree</td><td>outra bridge raiz / mais de 10 alterações de topologia por hora</td><td>aviso</td></tr>
+  <tr><td>Violação de segurança de porta / Porta desligada pela segurança de portas</td><td>novas violações / uma porta desligada</td><td>aviso / crítico</td></tr>
+  <tr><td>Ponto de acesso em baixo</td><td>um ponto de acesso de um controlador está em baixo durante 2 minutos</td><td>aviso</td></tr>
 </table>
 <p>Adicione os seus próprios: um <b>Valor</b> (carga da CPU, tempo de resposta, tráfego, ligações …), <b>acima de</b> ou <b>abaixo de</b> um limite, <b>por pelo menos</b> alguns minutos (uma quebra curta não abre um problema), uma gravidade, e se se aplica a todos os dispositivos, a um grupo ou a um só dispositivo.</p>
 <p><b>Sem dados novos</b> abre um problema quando uma verificação não recebeu nenhum valor novo durante os minutos que definir — um agente que deixou de comunicar, um dispositivo que já não responde a SNMP, uma fonte de dados que parou; se quiser, limite-o a tipos de verificação.</p>

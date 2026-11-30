@@ -8,8 +8,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/store"
@@ -215,6 +217,7 @@ func Discover(ctx context.Context, c *snmp.Client) (store.Facts, []store.Interfa
 		}
 	}
 	props = devicesDiscover(ctx, c, props)
+	props = switchingDiscover(ctx, c, props)
 	ifs, err := Interfaces(ctx, c)
 	if err != nil {
 		return f, nil, props, err
@@ -271,6 +274,11 @@ type Reading struct {
 	Up       bool
 	Text     string
 	Params   *store.CheckParams // changed parameters to save (storage renumbered)
+	// what spanning tree, port security and wireless controller checks read
+	STP           []store.STPTree
+	PortSec       []store.PortSecurity
+	PortSecSource string
+	APs           []store.WirelessAP
 }
 
 // Counter is a raw counter value.
@@ -401,6 +409,36 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 		}
 	case store.CheckSNMPUPS:
 		if err := pollUPS(ctx, c, &r); err != nil {
+			return r, err
+		}
+	case store.CheckSNMPClock:
+		cr, err := Clock(ctx, c, time.Now)
+		if err != nil {
+			return r, err
+		}
+		r.Gauges["clock_offset_s"] = math.Round(math.Abs(cr.Offset.Seconds())*10) / 10
+		r.Text = "clock " + offsetText(cr.Offset)
+		if cr.Stratum > 0 {
+			r.Gauges["stratum"] = float64(cr.Stratum)
+			r.Text += fmt.Sprintf(", stratum %d", cr.Stratum)
+		}
+		if cr.Synced != "" {
+			r.Text += ", " + cr.Synced
+		}
+		if cr.NoZone {
+			r.Text += " (time zone not reported)"
+		}
+		r.Up = true
+	case store.CheckSNMPSTP:
+		if err := pollSTP(ctx, c, ch, &r); err != nil {
+			return r, err
+		}
+	case store.CheckSNMPPortSec:
+		if err := pollPortSec(ctx, c, &r); err != nil {
+			return r, err
+		}
+	case store.CheckSNMPWLC:
+		if err := pollWLC(ctx, c, &r); err != nil {
 			return r, err
 		}
 	case store.CheckSNMPOID:

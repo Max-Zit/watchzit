@@ -20,6 +20,7 @@ import (
 	"github.com/max-zit/watchzit/internal/hypervisor"
 	"github.com/max-zit/watchzit/internal/poller"
 	"github.com/max-zit/watchzit/internal/proto"
+	"github.com/max-zit/watchzit/internal/snmpmon"
 	"github.com/max-zit/watchzit/internal/store"
 	"github.com/max-zit/watchzit/internal/tsdb"
 )
@@ -405,8 +406,17 @@ func (s *Server) agentReport(ctx context.Context, c *agentConn, r *proto.Report)
 		}
 	}
 	up := time.Duration(r.Uptime) * time.Second
-	put(ensure(store.CheckAgent, store.CheckParams{}, "Agent"), store.StatusUp,
-		fmt.Sprintf("online, up %dd %02dh", int(up.Hours())/24, int(up.Hours())%24), map[string]float64{"uptime_s": math.Round(r.Uptime)})
+	agentText := fmt.Sprintf("online, up %dd %02dh", int(up.Hours())/24, int(up.Hours())%24)
+	agentVals := map[string]float64{"uptime_s": math.Round(r.Uptime)}
+	if !r.Time.IsZero() {
+		// the report is sent as soon as it is taken: its time is the machine's clock
+		off := r.Time.Sub(at)
+		agentVals["clock_offset_s"] = math.Round(math.Abs(off.Seconds())*10) / 10
+		if off.Abs() >= time.Second {
+			agentText += ", clock " + snmpmon.OffsetText(off)
+		}
+	}
+	put(ensure(store.CheckAgent, store.CheckParams{}, "Agent"), store.StatusUp, agentText, agentVals)
 	cpu := map[string]float64{"cpu_pct": round2(r.CPU)}
 	cpuText := fmt.Sprintf("%.0f%%", r.CPU)
 	if r.Load1 != nil {

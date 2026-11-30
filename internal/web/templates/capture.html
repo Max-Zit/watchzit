@@ -1,0 +1,53 @@
+{{template "app" .}}
+{{define "content"}}{{$d := .Data}}
+<p class="back"><a href="/discovery">{{.T "Discovery"}}</a></p>
+<h1>{{.T "Topology from a capture"}}</h1>
+<p class="muted">{{.T "Upload a network capture (pcap or pcapng from Wireshark, tcpdump or dumpcap). WatchZit reads the switch and port it was taken on (LLDP, CDP), the hosts with their addresses and names (ARP, DHCP, mDNS, NetBIOS), the spanning tree root bridges and the likely gateway. The file is read as it arrives and not kept; several captures add up below."}}</p>
+<section class="panel">
+  <h2>{{template "icon" "upload"}}{{.T "Read a capture"}}</h2>
+  <form method="post" action="/discovery/capture" enctype="multipart/form-data" class="row wrap">
+    <input type="file" name="file" required accept=".pcap,.pcapng,.cap,.dmp" aria-label="{{.T "Capture file"}}">
+    <button class="primary">{{.T "Read"}}</button>
+  </form>
+  <p class="small muted">{{.T "Up to %d MB. A capture of a few minutes on an access port is enough; with a port mirror (SPAN) it sees more of the network. In Wireshark: Capture → Start, wait, then File → Save As pcapng. With tcpdump: tcpdump -i eth0 -w net.pcap." $d.MaxMB}}</p>
+</section>
+
+{{if or $d.Found.Neighbours $d.Found.Roots $d.Found.Gateway}}
+<section class="panel">
+  <div class="titlebar"><h2>{{.T "Capture point"}}</h2>{{if not $d.Found.Last.IsZero}}<span class="muted small">{{.T "Updated %s" (.Ago $d.Found.Last)}}</span>{{end}}</div>
+  {{with $d.Neighbours}}<div class="table-wrap"><table class="list">
+    <thead><tr><th>{{$.T "Neighbour"}}</th><th>{{$.T "Port"}}</th><th>VLAN</th><th>{{$.T "Address"}}</th><th class="hide-sm">{{$.T "Platform"}}</th><th class="hide-sm">{{$.T "Source"}}</th></tr></thead>
+    <tbody>{{range .}}<tr><td><b>{{.Name}}</b>{{with .Caps}} <span class="muted small">{{.}}</span>{{end}}</td><td>{{.Port}}{{if and .PortDesc (ne .PortDesc .Port)}} <span class="muted small">{{.PortDesc}}</span>{{end}}</td>
+      <td class="num">{{if .VLAN}}{{.VLAN}}{{end}}</td><td class="mono">{{.Address}}</td><td class="hide-sm small">{{.Platform}}</td><td class="hide-sm muted">{{.Via}}</td></tr>{{end}}</tbody>
+  </table></div>{{end}}
+  <dl class="facts mt">
+    {{with $d.Found.Gateway}}<dt>{{$.T "Likely gateway"}}</dt><dd class="mono">{{.}}</dd>{{end}}
+    {{range $d.Found.Roots}}<dt>{{$.T "Spanning tree root"}}{{if .VLAN}} · VLAN {{.VLAN}}{{end}}</dt><dd><span class="mono">{{.Root}}</span> <span class="muted small">{{.Protocol}} · {{$.T "announced by"}} {{.Bridge}}</span></dd>{{end}}
+  </dl>
+</section>
+{{end}}
+
+<section class="panel">
+  <h2>{{.T "Hosts"}} <span class="muted small">({{len $d.Hosts}})</span></h2>
+  {{if $d.Hosts}}
+  <form method="post" action="/discovery/capture/add" class="stack">
+    <div class="table-wrap"><table>
+      <thead><tr><th><input type="checkbox" data-checkall="mac" aria-label="{{.T "All"}}"></th><th>{{.T "Address"}}</th><th>{{.T "Name"}}</th><th>MAC</th><th class="hide-sm">{{.T "Manufacturer"}}</th><th class="hide-sm">VLAN</th><th class="hide-sm">{{.T "Seen in"}}</th><th>{{.T "Device"}}</th></tr></thead>
+      <tbody>{{range $d.Hosts}}<tr>
+        <td>{{if and (not .DeviceID) .IPs}}<input type="checkbox" name="mac" value="{{.MAC}}" aria-label="{{.MAC}}">{{end}}</td>
+        <td class="mono">{{join .IPs ", "}}</td><td>{{.Name}}{{with .Kind}} <span class="muted small">{{$.KindName .}}</span>{{end}}</td><td class="mono small">{{.MAC}}</td>
+        <td class="hide-sm">{{.Vendor}}</td><td class="hide-sm num">{{if .VLAN}}{{.VLAN}}{{end}}</td><td class="hide-sm muted small">{{join .Sources ", "}}</td>
+        <td>{{if .DeviceID}}<a href="/devices/{{.DeviceID}}">{{.Device}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
+      </tr>{{end}}</tbody>
+    </table></div>
+    <div class="row wrap">
+      {{with $d.Groups}}<select name="group" aria-label="{{$.T "Group"}}"><option value="0">{{$.T "No group"}}</option>{{range .}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
+      <select name="map" aria-label="{{.T "Map"}}"><option value="0">{{.T "Not on a map"}}</option>{{range $d.Maps}}<option value="{{.ID}}">{{$.T "Put on the map"}} {{.Name}}</option>{{end}}</select>
+      <button class="primary" name="do" value="add" {{if not $d.New}}disabled{{end}}>{{template "icon" "plus"}}{{.T "Add the chosen hosts"}}</button>
+      <button class="ghost" name="do" value="clear" formnovalidate data-confirm="{{.T "Forget everything the captures showed? Devices already added stay."}}">{{.T "Clear the list"}}</button>
+    </div>
+    <p class="small muted">{{.T "Hosts that are already devices (by address) cannot be chosen. New devices get a ping check; the manufacturer comes from DHCP or a short built-in list of address blocks."}}</p>
+  </form>
+  {{else}}<p class="muted">{{.T "No capture read yet."}}</p>{{end}}
+</section>
+{{end}}

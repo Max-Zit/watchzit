@@ -25,6 +25,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>Sledované služby</b>: zvolte je na stránce zařízení v části <b>Sledovat služby</b>; služba, která se zastaví, otevře problém.</li>
   <li><b>Sledované procesy</b>: v části <b>Sledovat procesy</b> na stránce zařízení zadejte názvy programů (například <code>nginx, sqlservr.exe, java</code>); každý dostane kontrolu s počtem běžících instancí, jejich CPU a pamětí, a když žádná neběží, otevře se problém.</li>
   <li><b>Chybové zprávy</b> systému — kritické a chybové události z logů Windows <b>Systém</b> a <b>Aplikace</b> a zprávy s prioritou <i>err</i> a horší ze žurnálu systemd — se s každým hlášením dostanou do <a href="/logs?kind=agent">Logy</a> (druh <b>Agenti</b>); spouštěč logů se zdrojem <b>Agenti</b> z nich otevírá problémy.</li>
+  <li id="clock-offset"><b>Odchylka hodin</b> počítače vůči hodinám konzole, s každým hlášením (hodnota kontroly Agent; hlídají ji spouštěče Hodiny jdou nepřesně a Hodiny jdou velmi nepřesně).</li>
 </ul>
 <p>Pokud existuje zařízení se stejnou adresou nebo názvem, agent se k němu připojí; jinak se vytvoří nové zařízení.</p>
 

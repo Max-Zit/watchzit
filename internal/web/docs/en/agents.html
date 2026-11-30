@@ -25,6 +25,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>Watched services</b>: choose them on the device page under <b>Watch services</b>; a service that stops opens a problem.</li>
   <li><b>Watched processes</b>: under <b>Watch processes</b> on the device page enter program names (for example <code>nginx, sqlservr.exe, java</code>); each gets a check with how many run, their CPU and memory, and none running opens a problem.</li>
   <li><b>Error messages</b> of the system — critical and error events of the Windows <b>System</b> and <b>Application</b> logs, and messages of priority <i>err</i> and worse from the systemd journal — go to <a href="/logs?kind=agent">Logs</a> (kind <b>Agents</b>) with every report; a log trigger with the source <b>Agents</b> opens problems from them.</li>
+  <li id="clock-offset"><b>Clock offset</b> of the machine against the console's clock, with every report (a value of the Agent check; the triggers Clock off and Clock far off watch it).</li>
 </ul>
 <p>If a device with the same address or name exists, the agent joins it; otherwise a new device is created.</p>
 

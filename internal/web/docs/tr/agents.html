@@ -25,6 +25,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>İzlenen hizmetler</b>: bunları cihaz sayfasında <b>Hizmetleri izle</b> altında seçin; duran bir hizmet bir sorun açar.</li>
   <li><b>İzlenen işlemler</b>: cihaz sayfasında <b>İşlemleri izle</b> altında program adlarını girin (örneğin <code>nginx, sqlservr.exe, java</code>); her biri kaçının çalıştığını, CPU'larını ve belleklerini gösteren bir kontrol alır ve hiçbiri çalışmıyorsa bir sorun açılır.</li>
   <li>Sistemin <b>hata mesajları</b> — Windows <b>Sistem</b> ve <b>Uygulama</b> günlüklerinin kritik ve hata olayları ile systemd journal'ın <i>err</i> ve daha ciddi öncelikli mesajları — her raporla <a href="/logs?kind=agent">Günlükler</a> bölümüne gider (tür <b>Ajanlar</b>); kaynağı <b>Ajanlar</b> olan bir günlük tetikleyicisi bunlardan sorun açar.</li>
+  <li id="clock-offset">Makinenin konsol saatine göre <b>saat sapması</b>, her raporla (Ajan denetiminin bir değeri; Saat sapmış ve Saat çok sapmış tetikleyicileri onu izler).</li>
 </ul>
 <p>Aynı adrese veya ada sahip bir cihaz varsa ajan ona katılır; yoksa yeni bir cihaz oluşturulur.</p>
 

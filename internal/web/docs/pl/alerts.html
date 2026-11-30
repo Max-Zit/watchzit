@@ -14,6 +14,10 @@
   <tr><td>Certyfikat wkrótce wygaśnie / Certyfikat wygasa</td><td>mniej niż 21 / 7 dni</td><td>ostrzeżenie / krytyczny</td></tr>
   <tr><td>Wysoka temperatura</td><td>RouterOS powyżej 70 °C przez 5 minut</td><td>ostrzeżenie</td></tr>
   <tr><td>Grupa HA bez redundancji</td><td>w grupie HA mapy niektórzy członkowie, ale nie wszyscy, nie działają przez 1 minutę (problem należy do członka, który nie działa)</td><td>ostrzeżenie</td></tr>
+  <tr id="clock-offset-row"><td>Zegar się rozjechał / Zegar mocno się rozjechał</td><td>zegar urządzenia, serwera NTP lub agenta odbiega o ponad 5 s / 60 s przez 5 minut</td><td>ostrzeżenie / krytyczny</td></tr>
+  <tr><td>Zmiana mostu głównego spanning tree, Wiele zmian spanning tree</td><td>inny most główny / ponad 10 zmian topologii na godzinę</td><td>ostrzeżenie</td></tr>
+  <tr><td>Naruszenie zabezpieczenia portu / Port wyłączony przez zabezpieczenie portów</td><td>nowe naruszenia / wyłączony port</td><td>ostrzeżenie / krytyczny</td></tr>
+  <tr><td>Punkt dostępowy nie działa</td><td>punkt dostępowy kontrolera nie działa przez 2 minuty</td><td>ostrzeżenie</td></tr>
 </table>
 <p>Dodaj własne: <b>wartość</b> (obciążenie CPU, czas odpowiedzi, ruch, połączenia …), <b>powyżej</b> lub <b>poniżej</b> progu, <b>przez co najmniej</b> określoną liczbę minut (krótki spadek nie otwiera problemu), ważność oraz to, czy wyzwalacz dotyczy wszystkich urządzeń, grupy czy jednego urządzenia.</p>
 <p><b>Brak nowych danych</b> otwiera problem, gdy sprawdzenie nie otrzymało nowej wartości przez ustawioną liczbę minut — agent, który przestał raportować, urządzenie, które już nie odpowiada na SNMP, źródło danych, które ucichło; jeśli chcesz, ogranicz go do wybranych typów sprawdzeń.</p>

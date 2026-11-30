@@ -25,6 +25,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>Obserwowane usługi</b>: wybierz je na stronie urządzenia w sekcji <b>Obserwuj usługi</b>; zatrzymanie usługi otwiera problem.</li>
   <li><b>Obserwowane procesy</b>: w sekcji <b>Obserwuj procesy</b> na stronie urządzenia wpisz nazwy programów (na przykład <code>nginx, sqlservr.exe, java</code>); każdy otrzymuje sprawdzenie z liczbą działających instancji, ich CPU i pamięcią, a brak działającej instancji otwiera problem.</li>
   <li><b>Komunikaty o błędach</b> systemu — zdarzenia krytyczne i błędy z logów Windows <b>System</b> i <b>Aplikacja</b> oraz komunikaty o priorytecie <i>err</i> i wyższym z dziennika systemd — trafiają z każdym raportem do <a href="/logs?kind=agent">Logi</a> (rodzaj <b>Agenci</b>); wyzwalacz logów ze źródłem <b>Agenci</b> otwiera na ich podstawie problemy.</li>
+  <li id="clock-offset"><b>Odchyłka zegara</b> maszyny względem zegara konsoli, z każdym raportem (wartość sprawdzenia Agent; pilnują jej wyzwalacze Zegar się rozjechał i Zegar mocno się rozjechał).</li>
 </ul>
 <p>Jeśli istnieje urządzenie o tym samym adresie lub nazwie, agent się do niego dołącza; w przeciwnym razie tworzone jest nowe urządzenie.</p>
 

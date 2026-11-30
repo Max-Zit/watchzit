@@ -209,6 +209,62 @@
 </section>
 {{end}}
 
+{{if .Data.STP}}
+<section class="panel" id="stp">
+  <div class="titlebar"><h2>{{.T "Spanning tree"}}</h2><span class="muted small">{{.T "Updated %s" (.Ago (index .Data.STP 0).Updated)}}</span></div>
+  {{range .Data.STP}}
+  <h3>{{if .VLAN}}VLAN {{.VLAN}} · {{end}}{{.Protocol}}</h3>
+  <dl class="facts">
+    <dt>{{$.T "Root bridge"}}</dt><dd class="mono">{{.RootID}}{{if .IsRoot}} <span class="badge ok">{{$.T "this switch"}}</span>{{end}}</dd>
+    <dt>{{$.T "This bridge"}}</dt><dd class="mono">{{.BridgeID}}</dd>
+    {{if not .IsRoot}}<dt>{{$.T "Root cost"}}</dt><dd>{{.RootCost}}</dd>{{end}}
+    <dt>{{$.T "Topology changes"}}</dt><dd>{{.TopChanges}}{{with .LastChange}} · {{$.T "last %s" ($.Ago .)}}{{end}}</dd>
+  </dl>
+  {{if .Ports}}<div class="table-wrap"><table class="list">
+    <thead><tr><th>{{$.T "Port"}}</th><th>{{$.T "Role"}}</th><th>{{$.T "State"}}</th></tr></thead>
+    <tbody>{{range .Ports}}<tr><td>{{if .Port}}{{.Port}}{{else}}if{{.IfIndex}}{{end}}</td>
+      <td>{{with .Role}}<span class="badge stp-{{.}}">{{$.T (stpRole .)}}</span>{{end}}</td>
+      <td><span class="badge {{if eq .State "forwarding"}}ok{{else if or (eq .State "discarding") (eq .State "blocking") (eq .State "broken")}}warn{{end}}">{{$.T (stpState .State)}}</span></td></tr>{{end}}</tbody>
+  </table></div>{{end}}
+  {{end}}
+</section>
+{{end}}
+
+{{if .Data.PortSec}}
+<section class="panel" id="portsec">
+  <div class="titlebar"><h2>{{.T "Port security"}}</h2><span class="muted small">{{.T "Updated %s" (.Ago (index .Data.PortSec 0).Updated)}}</span></div>
+  <div class="table-wrap"><table class="list">
+    <thead><tr><th>{{.T "Port"}}</th><th>{{.T "Status"}}</th><th class="num">{{.T "Addresses"}}</th><th class="num">{{.T "Violations"}}</th><th>{{.T "Last violating address"}}</th><th class="hide-sm">{{.T "On violation"}}</th></tr></thead>
+    <tbody>{{range .Data.PortSec}}<tr><td>{{.Port}}</td>
+      <td><span class="badge {{if eq .Status "secure"}}ok{{else if eq .Status "shutdown"}}bad{{else if or (eq .Status "violation") (eq .Status "unauthorized")}}warn{{end}}">{{$.T (portSecStatus .Status)}}</span></td>
+      <td class="num">{{if or .CurMACs .MaxMACs}}{{.CurMACs}}{{if .MaxMACs}} / {{.MaxMACs}}{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
+      <td class="num">{{if .Violations}}{{.Violations}}{{else}}<span class="muted">—</span>{{end}}</td>
+      <td class="mono">{{with .LastMAC}}{{.}}{{else}}<span class="muted">—</span>{{end}}</td>
+      <td class="hide-sm muted">{{.Action}}</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+{{end}}
+
+{{if .Data.APs}}
+<section class="panel" id="aps">
+  <div class="titlebar"><h2>{{.T "Access points"}}</h2><span class="muted small">{{len .Data.APs}}</span></div>
+  <form method="post" action="/devices/{{$d.ID}}/aps">
+  <div class="table-wrap"><table class="list">
+    <thead><tr>{{if .User.CanWrite}}<th><input type="checkbox" data-checkall="mac" aria-label="{{.T "All"}}"></th>{{end}}<th>{{.T "Name"}}</th><th>{{.T "Status"}}</th><th class="num">{{.T "Clients"}}</th><th>{{.T "Channels"}}</th><th class="hide-sm">{{.T "Model"}}</th><th>{{.T "Address"}}</th><th>{{.T "Device"}}</th></tr></thead>
+    <tbody>{{range .Data.APs}}<tr>{{if $.User.CanWrite}}<td><input type="checkbox" name="mac" value="{{.MAC}}" aria-label="{{.Name}}"></td>{{end}}
+      <td><b>{{.Name}}</b> <span class="muted small mono">{{.MAC}}</span></td>
+      <td>{{if .Up}}<span class="badge ok">{{$.T "Up"}}</span>{{else}}<span class="badge bad">{{$.T "Down"}}</span> <span class="muted small">{{$.T "last seen %s" ($.Ago .LastSeen)}}</span>{{end}}</td>
+      <td class="num">{{.Clients}}</td><td>{{.Channels}}</td><td class="hide-sm">{{.Model}}</td><td class="mono">{{.Address}}</td>
+      <td>{{if .DeviceID}}<a href="/devices/{{.DeviceID}}">{{.Device}}</a>{{else}}<span class="muted">—</span>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if .User.CanWrite}}<div class="row mt">
+    <button class="secondary sm" name="do" value="add">{{template "icon" "plus"}}{{.T "Add as devices and put on the maps under this controller"}}</button>
+    <button class="ghost sm" name="do" value="forget" data-confirm="{{.T "Remove the chosen access points from this list? Use it for access points that were taken away; one that comes back is listed again."}}">{{.T "Remove from the list"}}</button>
+  </div>{{end}}
+  </form>
+</section>
+{{end}}
+
 {{if .Data.Graphs}}
 <div class="titlebar"><h2>{{.T "Graphs"}}</h2>
   <div class="row">
@@ -278,7 +334,12 @@
               {{if eq .Type "winrm"}}<div class="cols"><label>{{$.T "User name"}}<input name="user" value="{{.Params.User}}" maxlength="128" autocomplete="off"></label><label>{{$.T "Password"}} <small>{{$.T "saved; empty keeps it"}}</small><input name="secret" type="password" autocomplete="new-password"></label></div>
               <div class="cols"><label>{{$.T "Port"}}<input type="number" name="port" value="{{.Params.Port}}" min="1" max="65535"></label></div>
               <label class="check"><input type="checkbox" name="tls" value="1" {{if .Params.TLS}}checked{{end}}>{{$.T "HTTPS (port 5986)"}}</label>{{end}}
-              {{if or (eq .Type "http") (eq .Type "web_scenario") (eq .Type "tls") (eq .Type "routeros") (eq .Type "jsonapi") (eq .Type "hypervisor") (eq .Type "winrm")}}<label class="check"><input type="checkbox" name="insecure" value="1" {{if .Params.Insecure}}checked{{end}}>{{$.T "Accept certificates that are not trusted (self-signed)"}}</label>{{end}}
+              {{if eq .Type "ntp"}}<label>{{$.T "Port"}}<input type="number" name="port" value="{{.Params.Port}}" min="1" max="65535"></label>{{end}}
+              {{if or (eq .Type "port_security") (eq .Type "wireless")}}<input type="hidden" name="vendor" value="{{.Params.Vendor}}">
+              <div class="cols">{{if ne .Params.Vendor "fortigate"}}<label>{{$.T "User name"}}<input name="user" value="{{.Params.User}}" maxlength="64" autocomplete="off"></label>{{end}}<label>{{if eq .Params.Vendor "fortigate"}}{{$.T "API token"}}{{else}}{{$.T "Password"}}{{end}} <small>{{$.T "saved; empty keeps it"}}</small><input name="secret" type="password" autocomplete="new-password"></label></div>
+              <div class="cols"><label>{{$.T "Port"}}<input type="number" name="port" value="{{.Params.Port}}" min="1" max="65535"></label></div>
+              {{if or (eq .Params.Vendor "routeros") (eq .Params.Vendor "capsman")}}<label class="check"><input type="checkbox" name="tls" value="1" {{if .Params.TLS}}checked{{end}}>{{$.T "HTTPS (www-ssl service, port 443)"}}</label>{{end}}{{end}}
+              {{if or (eq .Type "http") (eq .Type "web_scenario") (eq .Type "tls") (eq .Type "routeros") (eq .Type "jsonapi") (eq .Type "hypervisor") (eq .Type "winrm") (eq .Type "port_security") (eq .Type "wireless")}}<label class="check"><input type="checkbox" name="insecure" value="1" {{if .Params.Insecure}}checked{{end}}>{{$.T "Accept certificates that are not trusted (self-signed)"}}</label>{{end}}
               <label>{{$.T "Interval (seconds)"}}<input type="number" name="interval" value="{{.IntervalS}}" min="10" max="3600" required></label>
               <label>{{$.T "Timeout (ms)"}}<input type="number" name="timeout_ms" value="{{.Params.TimeoutMS}}" min="100" max="30000" required></label>
               <label class="check"><input type="checkbox" name="paused" value="1" {{if .Paused}}checked{{end}}>{{$.T "Paused"}}</label>
@@ -375,6 +436,36 @@
         </div>
         <label class="check"><input type="checkbox" name="insecure" value="1">{{.T "Accept certificates that are not trusted (self-signed)"}}</label>
       </div>
+      <div class="stack" data-show="checktype" data-when="ntp">
+        <p class="small muted">{{.T "The device answers as an NTP server (routers, domain controllers, time servers). WatchZit asks it for the time once per run and compares it with the console's clock."}}</p>
+        <label>{{.T "Port"}} <small>{{.T "optional"}}</small><input type="number" name="port" min="1" max="65535" placeholder="123"></label>
+      </div>
+      <div class="stack" data-show="checktype" data-when="port_security">
+        <p class="small muted">{{.T "Aruba AOS-CX over its REST API (a user with read rights; WatchZit signs out after each run), the FortiSwitches of a FortiGate over its REST API (an API token of a read-only administrator), MikroTik RouterOS 7 over its REST API (802.1X / MAC authentication of ports and ports that learn no addresses). Cisco and ArubaOS-Switch are read over SNMP: SNMP discovery adds them. The password or token is stored encrypted."}}</p>
+        <div class="cols">
+          <label>{{.T "Manufacturer"}}<select name="vendor" data-switch="psvendor"><option value="aoscx">Aruba AOS-CX</option><option value="fortigate">Fortinet FortiGate (FortiSwitch)</option><option value="routeros">MikroTik RouterOS</option></select></label>
+          <label>{{.T "Port"}} <small>{{.T "optional"}}</small><input type="number" name="port" min="1" max="65535" placeholder="443 / 80"></label>
+        </div>
+        <div class="cols">
+          <label data-show="psvendor" data-when="aoscx routeros">{{.T "User name"}}<input name="user" maxlength="64" autocomplete="off" spellcheck="false"></label>
+          <label>{{.T "Password or token"}}<input name="secret" type="password" maxlength="1000" autocomplete="new-password"></label>
+        </div>
+        <label class="check" data-show="psvendor" data-when="routeros"><input type="checkbox" name="tls" value="1">{{.T "HTTPS (www-ssl service, port 443)"}}</label>
+        <label class="check"><input type="checkbox" name="insecure" value="1">{{.T "Accept certificates that are not trusted (self-signed)"}}</label>
+      </div>
+      <div class="stack" data-show="checktype" data-when="wireless">
+        <p class="small muted">{{.T "The access points of a MikroTik CAPsMAN (RouterOS 7 REST API, wifi or caps-man package) or of a UniFi Network controller (a local user with view rights; port 443 on UniFi OS consoles, 8443 on a self-hosted controller; site default). Cisco controllers are read over SNMP: SNMP discovery adds them. The password is stored encrypted."}}</p>
+        <div class="cols">
+          <label>{{.T "Controller"}}<select name="vendor" data-switch="wvendor"><option value="capsman">MikroTik CAPsMAN</option><option value="unifi">UniFi Network</option></select></label>
+          <label>{{.T "Port"}} <small>{{.T "optional"}}</small><input type="number" name="port" min="1" max="65535" placeholder="80 / 8443"></label>
+        </div>
+        <div class="cols">
+          <label>{{.T "User name"}}<input name="user" maxlength="64" autocomplete="off" spellcheck="false"></label>
+          <label>{{.T "Password"}}<input name="secret" type="password" maxlength="1000" autocomplete="new-password"></label>
+        </div>
+        <label class="check" data-show="wvendor" data-when="capsman"><input type="checkbox" name="tls" value="1">{{.T "HTTPS (www-ssl service, port 443)"}}</label>
+        <label class="check"><input type="checkbox" name="insecure" value="1">{{.T "Accept certificates that are not trusted (self-signed)"}}</label>
+      </div>
       <div class="stack" data-show="checktype" data-when="ssh_host">
         <p class="small muted">{{.T "Linux without an agent: WatchZit signs in over SSH and only reads /proc, df and uname. Any user that may sign in is enough; the password or key is stored encrypted. The host key is accepted the first time and checked from then on."}}</p>
         <div class="cols">
@@ -415,7 +506,7 @@
         </div>
         <label class="check"><input type="checkbox" name="insecure" value="1">{{.T "Accept certificates that are not trusted (self-signed)"}}</label>
       </div>
-      {{if not $d.SNMPProfile}}<p class="small muted" data-show="checktype" data-when="snmp snmp_oid">{{.T "SNMP checks need an SNMP profile on the device (Edit)."}}</p>{{end}}
+      {{if not $d.SNMPProfile}}<p class="small muted" data-show="checktype" data-when="snmp snmp_oid snmp_clock snmp_stp snmp_portsec snmp_wlc">{{.T "SNMP checks need an SNMP profile on the device (Edit)."}}</p>{{end}}
       <div class="stack" data-show="checktype" data-when="snmp_oid">
         <label>OID<input name="oid" value="{{.Data.New.Params.OID}}" class="mono" placeholder="1.3.6.1.4.1.14988.1.1.3.10.0" spellcheck="false"></label>
         <div class="cols">

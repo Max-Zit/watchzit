@@ -118,6 +118,9 @@ type deviceData struct {
 	PortModes  []store.PortMode
 	HA         *store.HARole
 	VXLANs     []store.VXLANInfo
+	STP        []store.STPTree      // spanning trees, with port roles
+	PortSec    []store.PortSecurity // ports with port security
+	APs        []store.WirelessAP   // access points of a wireless controller
 	HV         *store.HVInventory   // what the hypervisor of the device runs
 	Paths      []pathView           // network path checks: now, the last day per hop, changes
 	Flows      bool                 // the device sent traffic flows lately
@@ -307,6 +310,18 @@ func (s *Server) showDevice(w http.ResponseWriter, r *http.Request, status int, 
 		return
 	}
 	if data.HV, err = s.store.HVInventoryOf(r.Context(), d.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if data.STP, err = s.store.DeviceSTP(r.Context(), d.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if data.PortSec, err = s.store.DevicePortSecurity(r.Context(), d.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if data.APs, err = s.store.WirelessAPs(r.Context(), d.ID); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
@@ -573,7 +588,7 @@ func checkInput(r *http.Request) store.CheckInput {
 			OID: r.FormValue("oid"), Rate: r.FormValue("rate") == "1", Unit: r.FormValue("unit"), Scale: formFloat(r, "scale"),
 			URL: r.FormValue("url"), Expect: formInt(r, "expect"), Contains: r.FormValue("contains"), Insecure: r.FormValue("insecure") == "1",
 			Query: r.FormValue("query"), RType: r.FormValue("rtype"), User: r.FormValue("user"), Secret: r.FormValue("secret"),
-			Database: r.FormValue("database"), Path: r.FormValue("path"), Auth: r.FormValue("auth"), TLS: r.FormValue("tls") == "1", HV: r.FormValue("hv"), HostKey: r.FormValue("host_key")},
+			Database: r.FormValue("database"), Path: r.FormValue("path"), Auth: r.FormValue("auth"), TLS: r.FormValue("tls") == "1", HV: r.FormValue("hv"), HostKey: r.FormValue("host_key"), Vendor: r.FormValue("vendor")},
 		NewKey: r.FormValue("new_key") == "1"}
 	if k := strings.TrimSpace(r.FormValue("secret_key")); k != "" { // only the SSH form has it
 		in.Params.Secret = strings.ReplaceAll(k, "\r\n", "\n") + "\n" // a private key instead of the password

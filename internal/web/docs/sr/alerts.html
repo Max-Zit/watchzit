@@ -14,6 +14,10 @@
   <tr><td>Sertifikat uskoro ističe / ističe</td><td>manje od 21 / 7 dana</td><td>upozorenje / kritično</td></tr>
   <tr><td>Visoka temperatura</td><td>RouterOS preko 70 °C 5 minuta</td><td>upozorenje</td></tr>
   <tr><td>HA grupa bez redundanse</td><td>HA grupa na mapi ima članove koji ne rade, ali ne sve, 1 minut (problem pripada članu koji ne radi)</td><td>upozorenje</td></tr>
+  <tr id="clock-offset-row"><td>Sat ne radi tačno / Sat mnogo odstupa</td><td>sat uređaja, NTP servera ili agenta odstupa više od 5 s / 60 s tokom 5 minuta</td><td>upozorenje / kritično</td></tr>
+  <tr><td>Promenjen spanning tree root bridge, Mnogo spanning tree promena</td><td>drugi root bridge / više od 10 promena topologije na sat</td><td>upozorenje</td></tr>
+  <tr><td>Port security prekršaj / Port security je ugasio port</td><td>novi prekršaji / ugašen port</td><td>upozorenje / kritično</td></tr>
+  <tr><td>Pristupna tačka van rada</td><td>pristupna tačka kontrolera je van rada 2 minuta</td><td>upozorenje</td></tr>
 </table>
 <p>Dodajte svoje: <b>vrednost</b> (opterećenje procesora, vreme odziva, saobraćaj, konekcije …), <b>iznad</b> ili <b>ispod</b> praga, <b>najmanje</b> nekoliko minuta (kratak pad ne otvara problem), ozbiljnost i da li važi za sve uređaje, grupu ili jedan uređaj.</p>
 <p><b>Nema novih podataka</b> otvara problem kada provera ne dobije novu vrednost za zadati broj minuta — agent koji je prestao da javlja, uređaj koji više ne odgovara na SNMP, izvor podataka koji je stao; po želji ga ograničite na vrste provera.</p>

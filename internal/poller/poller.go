@@ -39,15 +39,16 @@ type Poller struct {
 	// and interfaces) and stores it.
 	RemoteRefresh func(ctx context.Context, d *store.Device) error
 
-	mu       sync.Mutex
-	entries  map[int64]*entry
-	reload   chan struct{}
-	profiles map[int64]*store.SNMPProfile
-	counters map[int64]*counterState // last raw counters per check
-	vlanSync map[int64]time.Time     // last read of a router's VLANs per device
-	lastPath map[int64][]string      // the hop addresses of the last trace per check
-	hvSync   map[int64]time.Time     // last full read of a hypervisor per device
-	haLast   map[int64][2]string     // HA role and its source last stored per device
+	mu         sync.Mutex
+	entries    map[int64]*entry
+	reload     chan struct{}
+	profiles   map[int64]*store.SNMPProfile
+	counters   map[int64]*counterState // last raw counters per check
+	vlanSync   map[int64]time.Time     // last read of a router's VLANs per device
+	lastPath   map[int64][]string      // the hop addresses of the last trace per check
+	hvSync     map[int64]time.Time     // last full read of a hypervisor per device
+	haLast     map[int64][2]string     // HA role and its source last stored per device
+	switchLast map[int64]*switchMem    // port security and access points of the last run per check
 
 	// a remote collector (no store): what the console sent, where results go
 	results func([]RemoteResult)
@@ -448,6 +449,10 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 	if r.Up {
 		o.res.Status = store.StatusUp
 	}
+	switch c.Type {
+	case store.CheckSNMPSTP, store.CheckSNMPPortSec, store.CheckSNMPWLC:
+		p.keepSwitching(ctx, c, o, sample, r.STP, r.PortSec, r.PortSecSource, r.APs, 0)
+	}
 }
 
 // rate turns two counter readings into a change per second. A 32-bit
@@ -585,7 +590,7 @@ func (p *Poller) SaveDeviceRead(ctx context.Context, d *store.Device, rd *Device
 // database, RouterOS, JSON API, a machine over SSH or WinRM).
 func (p *Poller) runService(ctx context.Context, c *store.Check, o *outcome, sample func(string, float64)) {
 	t := checks.Target{Host: c.Address}
-	if c.Type != store.CheckHTTP && c.Type != store.CheckJSON && c.Type != store.CheckRouterOS && c.Type != store.CheckHypervisor {
+	if c.Type != store.CheckHTTP && c.Type != store.CheckJSON && c.Type != store.CheckRouterOS && c.Type != store.CheckHypervisor && c.Type != store.CheckPortSec && c.Type != store.CheckWireless {
 		addr, err := probe.Resolve(ctx, c.Address)
 		if err != nil {
 			o.res.Text = err.Error()
@@ -606,6 +611,10 @@ func (p *Poller) runService(ctx context.Context, c *store.Check, o *outcome, sam
 	}
 	if c.Type == store.CheckHypervisor {
 		p.runHypervisor(ctx, c, secret, o, sample)
+		return
+	}
+	if c.Type == store.CheckPortSec || c.Type == store.CheckWireless {
+		p.runSwitchAPI(ctx, c, t, o, sample)
 		return
 	}
 	r := checks.Run(ctx, c.Type, c.Params, t, time.Duration(c.Params.TimeoutMS)*time.Millisecond)

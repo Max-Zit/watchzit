@@ -25,6 +25,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>Services surveillés</b> : choisissez-les sur la page de l'appareil dans <b>Surveiller des services</b> ; un service qui s'arrête ouvre un problème.</li>
   <li><b>Processus surveillés</b> : dans <b>Surveiller des processus</b> sur la page de l'appareil, saisissez des noms de programmes (par exemple <code>nginx, sqlservr.exe, java</code>) ; chacun reçoit un contrôle indiquant combien d'instances tournent, leur CPU et leur mémoire, et l'absence d'instance ouvre un problème.</li>
   <li>Les <b>messages d'erreur</b> du système — événements critiques et d'erreur des journaux Windows <b>System</b> et <b>Application</b>, et messages de priorité <i>err</i> ou pire du journal systemd — arrivent dans <a href="/logs?kind=agent">Journaux</a> (genre <b>Agents</b>) à chaque envoi ; un déclencheur de journal avec la source <b>Agents</b> en tire des problèmes.</li>
+  <li id="clock-offset"><b>Décalage d’horloge</b> de la machine par rapport à l’horloge de la console, à chaque rapport (une valeur du contrôle Agent ; les déclencheurs Horloge décalée et Horloge très décalée la surveillent).</li>
 </ul>
 <p>S'il existe déjà un appareil ayant la même adresse ou le même nom, l'agent s'y rattache ; sinon, un nouvel appareil est créé.</p>
 

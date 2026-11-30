@@ -25,6 +25,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>Serviços vigiados</b>: escolha-os na página do dispositivo em <b>Vigiar serviços</b>; um serviço que pare abre um problema.</li>
   <li><b>Processos vigiados</b>: em <b>Vigiar processos</b> na página do dispositivo introduza nomes de programas (por exemplo <code>nginx, sqlservr.exe, java</code>); cada um recebe uma verificação com quantos estão em execução, a sua CPU e memória, e se nenhum estiver em execução abre-se um problema.</li>
   <li><b>Mensagens de erro</b> do sistema — eventos críticos e de erro dos logs <b>Sistema</b> e <b>Application</b> do Windows, e mensagens de prioridade <i>err</i> ou pior do journal do systemd — vão para <a href="/logs?kind=agent">Registos</a> (tipo <b>Agentes</b>) com cada relatório; um gatilho de log com a origem <b>Agentes</b> abre problemas a partir delas.</li>
+  <li id="clock-offset"><b>Desvio do relógio</b> da máquina em relação ao relógio da consola, em cada relatório (um valor da verificação Agente; vigiam-no os acionadores Relógio desacertado e Relógio muito desacertado).</li>
 </ul>
 <p>Se já existir um dispositivo com o mesmo endereço ou nome, o agente junta-se a ele; caso contrário é criado um novo dispositivo.</p>
 

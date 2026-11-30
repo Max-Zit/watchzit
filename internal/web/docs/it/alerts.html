@@ -14,6 +14,10 @@
   <tr><td>Il certificato scade presto / scade</td><td>meno di 21 / 7 giorni</td><td>avviso / critico</td></tr>
   <tr><td>Temperatura elevata</td><td>RouterOS oltre 70 °C per 5 minuti</td><td>avviso</td></tr>
   <tr><td>Gruppo HA senza ridondanza</td><td>un gruppo HA di una mappa ha membri non attivi, ma non tutti, per 1 minuto (il problema appartiene al membro non attivo)</td><td>avviso</td></tr>
+  <tr id="clock-offset-row"><td>Orologio sfasato / Orologio molto sfasato</td><td>l’orologio di un dispositivo, server NTP o agente è sfasato di oltre 5 s / 60 s per 5 minuti</td><td>avviso / critico</td></tr>
+  <tr><td>Root bridge di spanning tree cambiato, Molti cambi di spanning tree</td><td>un altro root bridge / più di 10 cambi di topologia all’ora</td><td>avviso</td></tr>
+  <tr><td>Violazione della sicurezza delle porte / Porta disattivata dalla sicurezza delle porte</td><td>nuove violazioni / una porta disattivata</td><td>avviso / critico</td></tr>
+  <tr><td>Access point non attivo</td><td>un access point di un controller non è attivo per 2 minuti</td><td>avviso</td></tr>
 </table>
 <p>Aggiungi i tuoi: un <b>Valore</b> (carico CPU, tempo di risposta, traffico, connessioni …), <b>sopra</b> o <b>sotto</b> una soglia, <b>per almeno</b> alcuni minuti (un breve calo non apre un problema), una gravità, e se si applica a tutti i dispositivi, a un gruppo o a un singolo dispositivo.</p>
 <p><b>Nessun dato nuovo</b> apre un problema quando un controllo non riceve nuovi valori per i minuti impostati: un agente che ha smesso di inviare dati, un dispositivo che non risponde più a SNMP, un'origine dati che si è fermata; se vuoi, limitalo a determinati tipi di controllo.</p>

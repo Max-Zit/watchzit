@@ -14,6 +14,10 @@
   <tr><td>Sertifikanın süresi yakında doluyor / doluyor</td><td>21 / 7 günden az</td><td>uyarı / kritik</td></tr>
   <tr><td>Yüksek sıcaklık</td><td>RouterOS 5 dakika boyunca 70 °C'nin üstünde</td><td>uyarı</td></tr>
   <tr><td>Yedekliliği olmayan HA grubu</td><td>bir haritadaki HA grubunun bazı üyeleri (hepsi değil) 1 dakika boyunca çalışmıyor (sorun, çalışmayan üyeye aittir)</td><td>uyarı</td></tr>
+  <tr id="clock-offset-row"><td>Saat sapmış / Saat çok sapmış</td><td>bir cihazın, NTP sunucusunun veya ajanın saati 5 dakika boyunca 5 s / 60 s’den fazla sapıyor</td><td>uyarı / kritik</td></tr>
+  <tr><td>Spanning tree kök köprüsü değişti, Çok sayıda spanning tree değişikliği</td><td>başka bir kök köprü / saatte 10’dan fazla topoloji değişikliği</td><td>uyarı</td></tr>
+  <tr><td>Bağlantı noktası güvenliği ihlali / Bağlantı noktası güvenliği bağlantı noktasını kapattı</td><td>yeni ihlaller / kapatılan bir bağlantı noktası</td><td>uyarı / kritik</td></tr>
+  <tr><td>Erişim noktası çalışmıyor</td><td>bir denetleyicinin erişim noktası 2 dakika çalışmıyor</td><td>uyarı</td></tr>
 </table>
 <p>Kendi tetikleyicilerinizi ekleyin: bir <b>değer</b> (CPU yükü, yanıt süresi, trafik, bağlantılar …), bir eşiğin <b>üstünde</b> veya <b>altında</b>, <b>en az</b> belirli dakika boyunca (kısa bir düşüş sorun açmaz), bir önem ve tüm cihazlara, bir gruba veya tek bir cihaza uygulanıp uygulanmayacağı.</p>
 <p><b>Yeni veri yok</b>, bir kontrol belirlediğiniz dakikalar boyunca yeni bir değer almadığında bir sorun açar — bilgi göndermeyi bırakmış bir ajan, artık SNMP'ye yanıt vermeyen bir cihaz, durmuş bir veri kaynağı; isterseniz bunu kontrol türleriyle sınırlayın.</p>

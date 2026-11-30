@@ -25,6 +25,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>Bewaakte services</b>: kies ze op de apparaatpagina onder <b>Services bewaken</b>; een service die stopt opent een probleem.</li>
   <li><b>Bewaakte processen</b>: voer onder <b>Processen bewaken</b> op de apparaatpagina programmanamen in (bijvoorbeeld <code>nginx, sqlservr.exe, java</code>); elk krijgt een controle met hoeveel er draaien, hun CPU en geheugen, en als er geen draait wordt een probleem geopend.</li>
   <li><b>Foutmeldingen</b> van het systeem — kritieke en foutgebeurtenissen uit de Windows-logboeken <b>System</b> en <b>Application</b>, en berichten met prioriteit <i>err</i> en erger uit het systemd-journal — gaan bij elk rapport naar <a href="/logs?kind=agent">Logboeken</a> (soort <b>Agents</b>); een logtrigger met de bron <b>Agents</b> opent daaruit problemen.</li>
+  <li id="clock-offset"><b>Klokafwijking</b> van de machine ten opzichte van de klok van de console, bij elk rapport (een waarde van de controle Agent; de triggers Klok wijkt af en Klok wijkt sterk af bewaken haar).</li>
 </ul>
 <p>Als er een apparaat met hetzelfde adres of dezelfde naam bestaat, sluit de agent zich daarbij aan; anders wordt een nieuw apparaat aangemaakt.</p>
 

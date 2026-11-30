@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -32,6 +33,7 @@ type Client struct {
 	conn  *net.UDPConn
 	reqID int32
 	buf   []byte
+	base  *Config // the settings before UseVLAN
 }
 
 // Engines learned from agents (v3); the engine ID, boots and time stay
@@ -75,6 +77,25 @@ func Dial(addr netip.AddrPort, cfg Config) (*Client, error) {
 		return nil, err
 	}
 	return &Client{cfg: cfg, addr: addr, conn: conn, reqID: rand.Int32N(1 << 30), buf: make([]byte, 65536)}, nil // #nosec G404 -- request ids only match answers
+}
+
+// UseVLAN switches the client to the context of a VLAN, as Cisco switches
+// offer per-VLAN tables (BRIDGE-MIB of PVST+, MAC tables): community@vlan
+// with v1 and v2c, context vlan-<id> with v3. VLAN 0 goes back to the
+// device's own settings.
+func (c *Client) UseVLAN(vlan int) {
+	if c.base == nil {
+		b := c.cfg
+		c.base = &b
+	}
+	c.cfg.Community, c.cfg.V3.Context = c.base.Community, c.base.V3.Context
+	if vlan > 0 {
+		if c.cfg.Version == 3 {
+			c.cfg.V3.Context = "vlan-" + strconv.Itoa(vlan)
+		} else {
+			c.cfg.Community += "@" + strconv.Itoa(vlan)
+		}
+	}
 }
 
 // Close releases the socket.

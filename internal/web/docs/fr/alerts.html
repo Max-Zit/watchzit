@@ -14,6 +14,10 @@
   <tr><td>Le certificat expire bientôt / Le certificat expire</td><td>moins de 21 / 7 jours</td><td>avertissement / critique</td></tr>
   <tr><td>Température élevée</td><td>RouterOS au-delà de 70 °C pendant 5 minutes</td><td>avertissement</td></tr>
   <tr><td>Groupe HA sans redondance</td><td>un groupe HA d'une carte a des membres en panne, mais pas tous, pendant 1 minute (le problème appartient au membre en panne)</td><td>avertissement</td></tr>
+  <tr id="clock-offset-row"><td>Horloge décalée / Horloge très décalée</td><td>l’horloge d’un équipement, d’un serveur NTP ou d’un agent est décalée de plus de 5 s / 60 s pendant 5 minutes</td><td>avertissement / critique</td></tr>
+  <tr><td>Pont racine spanning tree changé, Nombreux changements spanning tree</td><td>un autre pont racine / plus de 10 changements de topologie par heure</td><td>avertissement</td></tr>
+  <tr><td>Violation de sécurité de port / Port désactivé par la sécurité des ports</td><td>nouvelles violations / un port désactivé</td><td>avertissement / critique</td></tr>
+  <tr><td>Point d’accès hors service</td><td>un point d’accès d’un contrôleur est hors service pendant 2 minutes</td><td>avertissement</td></tr>
 </table>
 <p>Ajoutez les vôtres : une <b>valeur</b> (charge CPU, temps de réponse, trafic, connexions …), <b>au-dessus de</b> ou <b>en dessous de</b> un seuil, <b>pendant au moins</b> quelques minutes (une courte baisse n'ouvre pas de problème), une gravité, et s'il s'applique à tous les appareils, à un groupe ou à un seul appareil.</p>
 <p><b>Aucune nouvelle donnée</b> ouvre un problème lorsqu'un contrôle n'a reçu aucune nouvelle valeur pendant le nombre de minutes choisi — un agent qui ne remonte plus rien, un appareil qui ne répond plus en SNMP, une source de données qui s'est arrêtée ; limitez-le à certains types de contrôles si vous le souhaitez.</p>

@@ -14,6 +14,10 @@
   <tr><td>Certificate expires soon / expires</td><td>fewer than 21 / 7 days</td><td>warning / critical</td></tr>
   <tr><td>High temperature</td><td>RouterOS above 70 °C for 5 minutes</td><td>warning</td></tr>
   <tr><td>HA group without redundancy</td><td>a HA group of a map has members down but not all, for 1 minute (the problem belongs to the member that is down)</td><td>warning</td></tr>
+  <tr id="clock-offset-row"><td>Clock off / Clock far off</td><td>the clock of a device, NTP server or agent is more than 5 s / 60 s off for 5 minutes</td><td>warning / critical</td></tr>
+  <tr><td>Spanning tree root bridge changed, Many spanning tree changes</td><td>another root bridge / more than 10 topology changes an hour</td><td>warning</td></tr>
+  <tr><td>Port security violation / Port shut down by port security</td><td>new violations / a port shut down</td><td>warning / critical</td></tr>
+  <tr><td>Access point down</td><td>an access point of a controller is down for 2 minutes</td><td>warning</td></tr>
 </table>
 <p>Add your own: a <b>value</b> (CPU load, response time, traffic, connections …), <b>above</b> or <b>below</b> a threshold, <b>for at least</b> some minutes (a short dip does not open a problem), a severity, and whether it applies to all devices, a group or one device.</p>
 <p><b>No new data</b> opens a problem when a check got no new value for the minutes you set — an agent that stopped reporting, a device that no longer answers SNMP, a data source that stopped; limit it to check types if you like.</p>

@@ -25,6 +25,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>Praćeni servisi</b>: izaberite ih na stranici uređaja u <b>Prati servise</b>; servis koji stane otvara problem.</li>
   <li><b>Praćeni procesi</b>: u <b>Prati procese</b> na stranici uređaja unesite nazive programa (na primer <code>nginx, sqlservr.exe, java</code>); svaki dobija proveru sa brojem pokrenutih, procesorom i memorijom, a ako nijedan ne radi, otvara se problem.</li>
   <li><b>Poruke o greškama</b> sistema — kritični događaji i greške iz Windows logova <b>System</b> i <b>Application</b>, i poruke prioriteta <i>err</i> i gore iz systemd journal-a — idu u <a href="/logs?kind=agent">Logove</a> (vrsta <b>Agenti</b>) sa svakim izveštajem; okidač na poruke sa izvorom <b>Agenti</b> otvara probleme iz njih.</li>
+  <li id="clock-offset"><b>Odstupanje sata</b> mašine od sata konzole, uz svaki izveštaj (vrednost provere Agent; prate ga okidači Sat ne radi tačno i Sat mnogo odstupa).</li>
 </ul>
 <p>Ako uređaj sa istom adresom ili imenom već postoji, agent mu se pridružuje; inače se pravi novi uređaj.</p>
 

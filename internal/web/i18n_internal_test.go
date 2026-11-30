@@ -64,7 +64,7 @@ func uiTexts(t *testing.T) map[string]bool {
 	for _, s := range mapText {
 		out[s] = true
 	}
-	for _, m := range []map[string]string{checkKinds, groupNames, unitTitles, linkKindNames, vlanModeNames, pictureTypeNames, triggerKinds, channelKinds, widgetNames, periodNames} {
+	for _, m := range []map[string]string{checkKinds, groupNames, unitTitles, linkKindNames, vlanModeNames, pictureTypeNames, triggerKinds, channelKinds, widgetNames, periodNames, stpRoles, stpStates, portSecStates} {
 		for _, n := range m {
 			out[n] = true
 		}
@@ -78,6 +78,10 @@ func uiTexts(t *testing.T) map[string]bool {
 		"privacy needs authentication",
 		"the authentication password must have at least 8 characters",
 		"the privacy password must have at least 8 characters",
+		// capture import errors (captureErr)
+		"The capture is larger than 200 MB. Capture a shorter time or filter it (for example only ARP, LLDP, CDP, DHCP, mDNS and NetBIOS).",
+		"The file is not a pcap or pcapng capture (save it in Wireshark as pcap or pcapng).",
+		"The capture could not be read completely. Save it again in Wireshark as pcap or pcapng.",
 	} {
 		out[s] = true
 	}

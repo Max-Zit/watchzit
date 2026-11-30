@@ -14,6 +14,10 @@
   <tr><td>Zertifikat läuft bald ab / läuft ab</td><td>weniger als 21 / 7 Tage</td><td>Warnung / kritisch</td></tr>
   <tr><td>Hohe Temperatur</td><td>RouterOS über 70 °C für 5 Minuten</td><td>Warnung</td></tr>
   <tr><td>HA-Gruppe ohne Redundanz</td><td>bei einer HA-Gruppe einer Karte sind einige, aber nicht alle Mitglieder 1 Minute lang ausgefallen (das Problem gehört zu dem ausgefallenen Mitglied)</td><td>Warnung</td></tr>
+  <tr id="clock-offset-row"><td>Uhr geht falsch / Uhr geht stark falsch</td><td>die Uhr eines Geräts, NTP-Servers oder Agenten weicht 5 Minuten lang mehr als 5 s / 60 s ab</td><td>Warnung / kritisch</td></tr>
+  <tr><td>Spanning-Tree-Root-Bridge gewechselt, Viele Spanning-Tree-Änderungen</td><td>eine andere Root-Bridge / mehr als 10 Topologieänderungen je Stunde</td><td>Warnung</td></tr>
+  <tr><td>Port-Sicherheitsverletzung / Port von der Port-Sicherheit abgeschaltet</td><td>neue Verletzungen / ein abgeschalteter Port</td><td>Warnung / kritisch</td></tr>
+  <tr><td>Access Point ausgefallen</td><td>ein Access Point eines Controllers ist 2 Minuten ausgefallen</td><td>Warnung</td></tr>
 </table>
 <p>Fügen Sie eigene hinzu: einen <b>Wert</b> (CPU-Last, Antwortzeit, Datenverkehr, Verbindungen …), <b>über</b> oder <b>unter</b> einem Schwellenwert, <b>für mindestens</b> einige Minuten (ein kurzer Einbruch öffnet kein Problem), einen Schweregrad und ob er für alle Geräte, eine Gruppe oder ein Gerät gilt.</p>
 <p><b>Keine neuen Daten</b> öffnet ein Problem, wenn eine Prüfung für die eingestellten Minuten keinen neuen Wert erhalten hat — ein Agent, der sich nicht mehr meldet, ein Gerät, das nicht mehr auf SNMP antwortet, eine Datenquelle, die verstummt ist; bei Bedarf beschränken Sie ihn auf bestimmte Prüfungsarten.</p>

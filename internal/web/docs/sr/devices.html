@@ -14,6 +14,10 @@
 
 <h2 id="discovery">Otkrivanje</h2>
 <p><a href="/discovery">Uređaji → Otkrivanje</a> pronalazi hostove mreže: dodajte opseg (npr. <code>192.168.1.0/24</code>, do /22, ili jednu adresu) i skenirajte ga sada, svaki dan ili svake nedelje. WatchZit pinguje svaku adresu, proba uobičajene portove (SSH, Telnet, web, RDP, WinBox, SMB, štampači, VNC), pita SNMP vašim SNMP profilima za ime, opis i proizvođača i traži DNS ime. Hostovi koji još nisu uređaji prikazuju se sa imenom, pretpostavljenom vrstom i onim što je odgovorilo; označite ih i kliknite <b>Dodaj kao uređaje</b> (po želji u grupu): svaki dobija ping proveru (ili TCP proveru kada je ping blokiran) i SNMP profil koji je odgovorio. <b>Sakrij</b> uklanja host sa spiska; skriveni hostovi mogu ponovo da se prikažu. Sa rasporedom se novi hostovi koji se pojave u mreži ovde sami prikazuju. Sa <a href="/docs/agents#collector">udaljenim kolektorima</a> izaberite koji skenira opseg: on skenira mrežu svoje lokacije.</p>
+<h2 id="capture">Topologija iz snimka</h2>
+<p>Administratori mogu da otpreme snimak mreže pod <a href="/discovery/capture">Otkrivanje → Topologija iz snimka</a>: pcap ili pcapng fajl iz Wireshark-a, tcpdump-a ili dumpcap-a, do 200 MB. WatchZit ga čita sopstvenim parserom dok stiže i ne čuva fajl. Prikazuje svič i port na kome je snimljeno i druge uređaje koji se najavljuju (LLDP, CDP: ime, port, VLAN, adresa, platforma), hostove sa IP i MAC adresama i imenima (ARP, DHCP, mDNS, NetBIOS), spanning tree root bridge-ove (po VLAN-u za PVST+) i verovatni gateway. Više snimaka se sabira dok ne ispraznite listu. Označite hostove i kliknite <b>Dodaj izabrane hostove</b>: postaju uređaji sa ping proverom, po želji u grupi i na mapi, pored sviča na kome je snimano.</p>
+<p>Snimak vidi samo svoj segment: nekoliko minuta na access portu pokazuje svič i broadcast poruke VLAN-a; preslikavanje porta (SPAN) ili snimak na uplink-u pokazuje više. U Wireshark-u: Capture → Start, sačekajte nekoliko minuta, pa File → Save As (pcapng). Sa tcpdump-om: <code>tcpdump -i eth0 -w net.pcap</code>.</p>
+
 <h2 id="links">Web linkovi</h2>
 <p>U delu <b>Web linkovi</b> na uređaju, adresu <b>web interfejsa</b> otvara dugme na stranici uređaja i na mapama; po želji dajte dugmetu drugo <b>ime</b>. Dodajte još linkova za server sa više adresa, njegov iDRAC ili iLO, ili stranicu nekog servisa; svaki postaje posebno dugme.</p>
 
@@ -38,6 +42,8 @@
   <tr><td>Hipervizor (vSphere, Proxmox VE)</td><td>Hostovi, virtuelne mašine i kontejneri, datastore-ovi sa VMware ESXi ili vCenter-a (web services API) ili Proxmox VE (REST API): procesor i memorija hostova, mašine koje rade, hostovi u kvaru, najpuniji datastore. Pogledajte <a href="#hypervisor">Hipervizori</a>.</td></tr>
   <tr><td>Linux preko SSH-a, Windows preko WinRM-a (bez agenta)</td><td>CPU, memorija, swap ili page file, najpuniji disk i vreme rada mašine na kojoj ništa nije instalirano (za Linux i opterećenje). Pogledajte <a href="#agentless">Mašine bez agenta</a>.</td></tr>
   <tr><td>Veb scenario</td><td>Više koraka kroz veb aplikaciju kao korisnik: prijava, otvaranje stranice iza prijave, provera teksta. Jedan korak po redu, na primer <code>GET /login | 200 | Sign in</code>, <code>POST /login | 302 | | user=monitor&amp;password={secret}</code>, <code>GET /dashboard | | Welcome</code> — metoda i adresa, pa očekivani status, tekst koji stranica mora da sadrži i podaci forme. Kolačići se čuvaju od koraka do koraka; <code>{secret}</code> je lozinka provere. Meri vreme svih koraka i koliko ih je prošlo; upozorenje navodi korak koji nije prošao.</td></tr>
+  <tr><td>NTP server (sat)</td><td>Odstupanje NTP servera uređaja od sata konzole i njegov stratum. Vidi <a href="#clock">Sat i NTP</a>.</td></tr>
+  <tr><td>Port security, pristupne tačke (API); sat, spanning tree, port security, bežični kontroler (SNMP)</td><td>Vidi <a href="#switching">Spanning tree, port security i bežični kontroleri</a> i <a href="#clock">Sat i NTP</a>.</td></tr>
   <tr><td>SNMP</td><td>Dostupnost i vreme rada; interfejsi, procesor i skladišta koje pronađe otkrivanje; bilo koji numerički OID.</td></tr>
 </table>
 <p>Lozinke i tokeni provera se čuvaju šifrovani i više se ne prikazuju; kada menjate proveru, ostavite polje prazno da zadržite sačuvanu.</p>
@@ -59,6 +65,24 @@
 
 <h2 id="vxlan">VXLAN</h2>
 <p>VXLAN interfejsi (VTEP-ovi) se čitaju sa MikroTik RouterOS 7 (uz proveru RouterOS API, svakih deset minuta) i sa Linux agenata (preko iproute2, svakih pet minuta): VNI, interfejs, sopstvena adresa, UDP port i udaljeni VTEP-ovi, uključujući i one iz tabele prosleđivanja. Stranica uređaja ih navodi; udaljeni VTEP koji je adresa drugog uređaja vodi na taj uređaj. VXLAN bez udaljenih adresa koristi multicast ili EVPN. Mape crtaju tunel između dva uređaja na mapi koji su jedan drugom VTEP.</p>
+
+<h2 id="switching">Spanning tree, port security i bežični kontroleri</h2>
+<p>SNMP otkrivanje nudi ove provere kada ih uređaj prijavljuje; mogu se dodati i ručno.</p>
+<ul>
+  <li><b>Spanning tree</b> (BRIDGE-MIB i RSTP-MIB; Cisco PVST+ i Rapid PVST+ imaju po jedno stablo za svaki VLAN, čita se u kontekstu svakog VLAN-a, do 64 VLAN-a): root bridge, promene topologije i uloga i stanje svakog porta — root port, designated, alternate ili backup (blokiran). Stranica uređaja ih navodi; mape crtaju kabl čiji je port blokiran tankom isprekidanom linijom (rezervna putanja). Vrednosti: promene topologije na sat, <code>root_changed</code> (1 kada se root bridge razlikuje od prethodnog čitanja) i blokirani portovi; uz to dolaze okidači <b>Promenjen spanning tree root bridge</b> i <b>Mnogo spanning tree promena</b> (više od 10 na sat).</li>
+  <li><b>Port security</b>: Cisco (CISCO-PORT-SECURITY-MIB: stanje, ograničenje adresa, brojač prekršaja, poslednja MAC adresa prekršaja, akcija) i HP / Aruba ArubaOS-Switch (način učenja, ograničenje adresa, oznaka upada i dnevnik uljeza) preko SNMP-a; proverom <b>Port security (Aruba CX, FortiSwitch, MikroTik)</b> Aruba AOS-CX (REST API: ograničenje klijenata, akcija pri prekršaju, portovi koje je port security ugasio), FortiSwitch-evi jednog FortiGate-a (REST API sa API tokenom: ograničenje učenja, sticky MAC, 802.1X politika, link; FortiOS ne daje broj prekršaja) i MikroTik RouterOS 7 (REST API: stanje 802.1X / MAC autentifikacije portova i portovi koji ne uče adrese — RouterOS nema klasičan port security). Ugašen port obara proveru. Vrednosti: novi prekršaji od prethodnog čitanja, ugašeni portovi, zaštićeni portovi; uz to dolaze okidači <b>Port security prekršaj</b> i <b>Port security je ugasio port</b>.</li>
+  <li><b>Bežični kontroleri</b>: Cisco AireOS i Catalyst 9800 preko SNMP-a (AIRESPACE-WIRELESS-MIB, CISCO-LWAPP-AP-MIB); MikroTik CAPsMAN i UniFi Network kontroleri proverom <b>Pristupne tačke (CAPsMAN, UniFi)</b>. Stranica uređaja navodi pristupne tačke sa stanjem, klijentima, kanalima, modelom i adresom; tačka koju kontroler više ne navodi ostaje <b>van rada</b> dok je ne uklonite sa liste. <b>Dodaj kao uređaje i postavi na mape ispod ovog kontrolera</b> pravi uređaje od izabranih pristupnih tačaka (vrsta pristupna tačka, zavise od kontrolera, sa ping proverom) i stavlja ih ispod kontrolera na svaku mapu na kojoj je on, sa bežičnom vezom. Vrednosti: pristupne tačke u radu i van rada, klijenti; uz to dolazi okidač <b>Pristupna tačka van rada</b> (2 minuta).</li>
+</ul>
+<p>Svaki interfejs je testiran na snimljenim odgovorima; na pravom hardveru zasad samo MikroTik. Ako vaš model odgovara drugačije, pišite nam na GitHub-u.</p>
+
+<h2 id="clock">Sat i NTP</h2>
+<p>Sat koji ne ide tačno kvari prijave (Kerberos, jednokratni kodovi), sertifikate i redosled poruka u logovima. WatchZit ga prati na tri načina:</p>
+<ul>
+  <li><b>Sat (SNMP)</b>, koji nudi SNMP otkrivanje: sat uređaja iz HOST-RESOURCES-MIB (hrSystemDate) ili, na Cisco uređajima, iz CISCO-NTP-MIB, koji daje i stratum i da li je NTP sinhronizovan. Uređaj koji ne javlja svoju vremensku zonu poredi se bez celih četvrtina sata.</li>
+  <li><b>NTP server (sat)</b>: pita sopstveni NTP server uređaja (ruteri, kontroleri domena, vremenski serveri) jednom po proveri; van rada je kada server ni sam nije sinhronizovan.</li>
+  <li><b>Agenti</b> uz svaki izveštaj javljaju odstupanje sata svoje mašine (vrednost provere Agent).</li>
+</ul>
+<p>Vrednost je odstupanje od sata konzole u sekundama, zato i samu konzolu držite na NTP-u. Uz to dolaze okidači <b>Sat ne radi tačno</b> (više od 5 s tokom 5 minuta) i <b>Sat mnogo odstupa</b> (više od 60 s).</p>
 
 <h2 id="graphs">Grafici</h2>
 <p>Svaka vrednost se čuva: sirova nekoliko dana, zatim kao minimum, prosek i maksimum po 5 minuta i po satu (Podešavanja → Podaci merenja). Na grafiku prevucite mišem da uvećate, dvoklik vraća nazad; dugmad za period idu od jednog sata do godinu dana.</p>

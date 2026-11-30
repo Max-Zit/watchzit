@@ -36,6 +36,10 @@ func (p *CheckParams) cleanService(typ string) error {
 	if typ != CheckSSH {
 		p.HostKey = ""
 	}
+	if typ != CheckPortSec && typ != CheckWireless {
+		p.Vendor = ""
+	}
+	p.Root = ""
 	p.Count, p.IfIndex, p.IfName, p.Index, p.Descr, p.OID, p.Rate = 0, 0, "", 0, "", "", false
 	p.URL, p.Contains, p.Query, p.User, p.Database, p.Path = strings.TrimSpace(p.URL), strings.TrimSpace(p.Contains),
 		strings.TrimSpace(p.Query), strings.TrimSpace(p.User), strings.TrimSpace(p.Database), strings.TrimSpace(p.Path)
@@ -137,6 +141,32 @@ func (p *CheckParams) cleanService(typ string) error {
 			return keep(8006)
 		}
 		return keep(443)
+	case CheckNTP:
+		p.URL, p.Expect, p.Contains, p.Query, p.RType, p.User, p.Secret, p.Database, p.Path, p.Auth, p.TLS, p.Unit, p.Scale, p.Insecure, p.HV = "", 0, "", "", "", "", "", "", "", "", false, "", 0, false, ""
+		return keep(123)
+	case CheckPortSec, CheckWireless:
+		p.URL, p.Expect, p.Contains, p.Query, p.RType, p.Database, p.Path, p.Auth, p.Unit, p.Scale, p.HV = "", 0, "", "", "", "", "", "", "", 0, ""
+		vendors := map[string][]string{CheckPortSec: {"aoscx", "fortigate", "routeros"}, CheckWireless: {"capsman", "unifi"}}[typ]
+		if !slices.Contains(vendors, p.Vendor) {
+			return errors.New("choose the manufacturer or controller")
+		}
+		if p.Vendor == "fortigate" {
+			p.User = "" // a REST API token (Bearer)
+		} else if p.User == "" || !apiUserRE.MatchString(p.User) {
+			return errors.New("enter the user (read-only rights are enough)")
+		}
+		if p.Vendor == "routeros" || p.Vendor == "capsman" {
+			if p.TLS {
+				return keep(443)
+			}
+			p.Insecure = false
+			return keep(80)
+		}
+		p.TLS = true // the others speak HTTPS only
+		if p.Vendor == "unifi" {
+			return keep(8443)
+		}
+		return keep(443)
 	case CheckScenario:
 		p.Port, p.Query, p.RType, p.User, p.Database, p.Path, p.Auth, p.TLS, p.Unit, p.Scale, p.Expect, p.Contains = 0, "", "", "", "", "", "", false, "", 0, 0, ""
 		if p.URL != "" {
@@ -207,13 +237,20 @@ func (p *CheckParams) defaultName(typ string) string {
 			return "Proxmox VE"
 		}
 		return "VMware vSphere"
+	case CheckNTP:
+		return "NTP"
+	case CheckPortSec:
+		return "Port security " + map[string]string{"aoscx": "Aruba CX", "fortigate": "FortiSwitch", "routeros": "MikroTik"}[p.Vendor]
+	case CheckWireless:
+		return map[string]string{"capsman": "CAPsMAN", "unifi": "UniFi"}[p.Vendor] + " access points"
 	}
 	return typ
 }
 
 // HasSecret reports whether a check type takes a password or token.
 func HasSecret(typ string) bool {
-	return typ == CheckPostgres || typ == CheckMySQL || typ == CheckRouterOS || typ == CheckJSON || typ == CheckHypervisor || typ == CheckScenario || typ == CheckSSH || typ == CheckWinRM
+	return typ == CheckPostgres || typ == CheckMySQL || typ == CheckRouterOS || typ == CheckJSON || typ == CheckHypervisor || typ == CheckScenario || typ == CheckSSH || typ == CheckWinRM ||
+		typ == CheckPortSec || typ == CheckWireless
 }
 
 const checkSecretPurpose = "check.secret"
@@ -238,7 +275,7 @@ func (s *Store) CheckSecret(c *Check) (string, error) {
 // IsService tells whether a check type is a service check (internal/checks).
 func IsService(typ string) bool {
 	switch typ {
-	case CheckHTTP, CheckTLS, CheckDNS, CheckPostgres, CheckMySQL, CheckRouterOS, CheckJSON, CheckHypervisor, CheckScenario, CheckSSH, CheckWinRM:
+	case CheckHTTP, CheckTLS, CheckDNS, CheckNTP, CheckPostgres, CheckMySQL, CheckRouterOS, CheckJSON, CheckHypervisor, CheckScenario, CheckSSH, CheckWinRM, CheckPortSec, CheckWireless:
 		return true
 	}
 	return false

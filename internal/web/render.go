@@ -237,10 +237,13 @@ var funcs = template.FuncMap{
 		}
 		return "?"
 	},
-	"join":        strings.Join,
-	"ranges":      vlanRanges,
-	"vlanmode":    func(m string) string { return vlanModeNames[m] },
-	"pictureType": func(t string) string { return pictureTypeNames[t] },
+	"join":          strings.Join,
+	"ranges":        vlanRanges,
+	"vlanmode":      func(m string) string { return vlanModeNames[m] },
+	"stpRole":       func(r string) string { return stpRoles[r] },
+	"stpState":      func(s string) string { return stpStates[s] },
+	"portSecStatus": func(s string) string { return portSecStates[s] },
+	"pictureType":   func(t string) string { return pictureTypeNames[t] },
 	"fval": func(p *float64) string {
 		if p == nil {
 			return ""
@@ -551,16 +554,20 @@ var metricNames = map[string]string{"rtt_ms": "Response time", "loss_pct": "Pack
 	"cpu_pct": "CPU load", "used_pct": "Used", "used_b": "Used space", "value": "Value",
 	"mem_pct": "Memory used", "swap_pct": "Swap used", "mem_used_b": "Memory used (bytes)", "load1": "Load average", "running": "Running",
 	"status_code": "Status code", "cert_days": "Certificate valid (days)", "handshake_ms": "Handshake time", "connections": "Connections", "temperature": "Temperature",
-	"ds_used_pct": "Fullest datastore", "vms_running": "Machines running", "vms_total": "Machines", "hosts_down": "Hosts down", "steps_ok": "Steps passed", "level_pct": "Supply level", "charge_pct": "Battery charge", "runtime_min": "Runtime left", "on_battery": "On battery", "load_pct": "Load", "count": "Running instances", "mem_b": "Memory"}
+	"ds_used_pct": "Fullest datastore", "vms_running": "Machines running", "vms_total": "Machines", "hosts_down": "Hosts down", "steps_ok": "Steps passed", "level_pct": "Supply level", "charge_pct": "Battery charge", "runtime_min": "Runtime left", "on_battery": "On battery", "load_pct": "Load", "count": "Running instances", "mem_b": "Memory",
+	"clock_offset_s": "Clock offset", "stratum": "Stratum", "topology_changes": "Topology changes", "root_changed": "Root bridge changed", "blocked_ports": "Blocked ports",
+	"new_violations": "New violations", "ports_shutdown": "Ports shut down", "secure_ports": "Secured ports", "aps_up": "Access points up", "aps_down": "Access points down", "clients": "Wireless clients"}
 
 // checkKinds name the check types.
 var checkKinds = map[string]string{"icmp": "Ping (ICMP)", "tcp": "TCP port", "trace": "Network path (traceroute)", "snmp": "SNMP availability", "snmp_if": "Interface traffic",
 	"snmp_cpu": "CPU load", "snmp_storage": "Memory or disk", "snmp_oid": "SNMP value (OID)", "snmp_supply": "Printer supply", "snmp_ups": "UPS",
+	"snmp_clock": "Clock (SNMP)", "snmp_stp": "Spanning tree", "snmp_portsec": "Port security (SNMP)", "snmp_wlc": "Wireless controller (Cisco)",
+	"ntp": "NTP server (clock)", "port_security": "Port security (Aruba CX, FortiSwitch, MikroTik)", "wireless": "Access points (CAPsMAN, UniFi)",
 	"agent": "Agent", "agent_cpu": "CPU load", "agent_mem": "Memory", "agent_disk": "Disk", "agent_net": "Interface traffic", "agent_service": "Service", "agent_process": "Process",
 	"http": "Web page (HTTP)", "web_scenario": "Web scenario (several steps)", "tls": "TLS certificate", "dns": "DNS", "pgsql": "PostgreSQL", "mysql": "MySQL / MariaDB", "routeros": "MikroTik RouterOS (API)", "jsonapi": "JSON API value", "hypervisor": "Hypervisor (vSphere, Proxmox VE)", "ssh_host": "Linux over SSH (no agent)", "winrm": "Windows over WinRM (no agent)"}
 
 // groupNames name the kinds of items discovery finds.
-var groupNames = map[string]string{"system": "System", "interface": "Interface", "memory": "Memory", "disk": "Disk", "printer": "Printer", "ups": "UPS", "health": "Health"}
+var groupNames = map[string]string{"system": "System", "interface": "Interface", "memory": "Memory", "disk": "Disk", "printer": "Printer", "ups": "UPS", "health": "Health", "switching": "Switching", "wireless": "Wireless"}
 
 // rowCtx is a value of a shared template together with its page.
 type rowCtx struct {
@@ -628,3 +635,8 @@ type dutyCtx struct {
 	P *Page
 	C *store.Channel
 }
+
+// stpRoles, stpStates and portSecStates name what switches report.
+var stpRoles = map[string]string{store.STPRoot: "Root port", store.STPDesignated: "Designated", store.STPAlternate: "Alternate (blocked)", store.STPBackup: "Backup (blocked)", store.STPDisabled: "Disabled"}
+var stpStates = map[string]string{"forwarding": "Forwarding", "discarding": "Discarding", "blocking": "Blocking", "listening": "Listening", "learning": "Learning", "broken": "Broken", "disabled": "Disabled"}
+var portSecStates = map[string]string{store.PortSecure: "Secure", store.PortSecDown: "No link", store.PortSecShutdown: "Shut down", store.PortSecViolation: "Violation", store.PortSecUnauth: "Not authorized"}

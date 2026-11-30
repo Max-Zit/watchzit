@@ -25,6 +25,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>Überwachte Dienste</b>: Wählen Sie sie auf der Geräteseite unter <b>Dienste überwachen</b>; ein Dienst, der stoppt, öffnet ein Problem.</li>
   <li><b>Überwachte Prozesse</b>: Geben Sie unter <b>Prozesse überwachen</b> auf der Geräteseite Programmnamen ein (zum Beispiel <code>nginx, sqlservr.exe, java</code>); jeder erhält eine Prüfung mit der Anzahl laufender Instanzen, ihrer CPU und ihrem Arbeitsspeicher, und läuft keine, wird ein Problem geöffnet.</li>
   <li><b>Fehlermeldungen</b> des Systems — kritische und Fehlerereignisse der Windows-Protokolle <b>System</b> und <b>Application</b> sowie Meldungen der Priorität <i>err</i> und schlimmer aus dem systemd-Journal — gehen mit jeder Meldung an <a href="/logs?kind=agent">Protokolle</a> (Art <b>Agenten</b>); ein Protokoll-Trigger mit der Quelle <b>Agenten</b> öffnet daraus Probleme.</li>
+  <li id="clock-offset"><b>Uhrabweichung</b> des Rechners gegenüber der Uhr der Konsole, mit jedem Bericht (ein Wert der Prüfung Agent; die Auslöser Uhr geht falsch und Uhr geht stark falsch überwachen sie).</li>
 </ul>
 <p>Gibt es bereits ein Gerät mit derselben Adresse oder demselben Namen, schließt sich der Agent ihm an; andernfalls wird ein neues Gerät angelegt.</p>
 

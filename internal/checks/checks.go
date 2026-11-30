@@ -72,6 +72,8 @@ func Run(ctx context.Context, typ string, p store.CheckParams, t Target, timeout
 		return TLS(ctx, p, t)
 	case store.CheckDNS:
 		return DNS(ctx, p, t)
+	case store.CheckNTP:
+		return NTP(ctx, p, t)
 	case store.CheckPostgres:
 		return Postgres(ctx, p, t)
 	case store.CheckMySQL:

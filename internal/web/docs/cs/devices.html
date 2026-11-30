@@ -14,6 +14,10 @@
 
 <h2 id="discovery">Zjišťování</h2>
 <p><a href="/discovery">Zařízení → Zjišťování</a> najde hostitele v síti: přidejte rozsah (např. <code>192.168.1.0/24</code>, nejvýše /22, nebo jednu adresu) a prohledejte ho hned, denně nebo týdně. WatchZit pingne každou adresu, zkusí běžné porty (SSH, Telnet, web, RDP, WinBox, SMB, tiskárny, VNC), zeptá se přes SNMP s vašimi profily SNMP na název, popis a výrobce a vyhledá název v DNS. Hostitelé, kteří ještě nejsou zařízeními, se zobrazí s názvem, odhadnutým druhem a tím, co odpovědělo; označte je a klikněte na <b>Přidat jako zařízení</b> (volitelně do skupiny): každé dostane kontrolu ping (nebo kontrolu TCP, když je ping blokován) a profil SNMP, který odpověděl. <b>Skrýt</b> vyřadí hostitele ze seznamu; skryté hostitele lze znovu zobrazit. S nastaveným plánem se zde noví hostitelé, kteří se v síti objeví, zobrazí sami. Máte-li <a href="/docs/agents#collector">vzdálené kolektory</a>, zvolte, který z nich rozsah prohledává: prohledá síť své vlastní lokality.</p>
+<h2 id="capture">Topologie ze záznamu</h2>
+<p>Administrátoři mohou nahrát záznam sítě v <a href="/discovery/capture">Zjišťování → Topologie ze záznamu</a>: soubor pcap nebo pcapng z Wiresharku, tcpdump nebo dumpcap, až 200 MB. WatchZit ho čte vlastním parserem za běhu nahrávání a soubor neuchovává. Ukáže přepínač a port, na kterém záznam vznikl, a další zařízení, která se ohlašují (LLDP, CDP: jméno, port, VLAN, adresa, platforma), hostitele s adresami IP a MAC a jmény (ARP, DHCP, mDNS, NetBIOS), kořenové mosty spanning tree (u PVST+ po VLAN) a pravděpodobnou bránu. Více záznamů se sčítá, dokud seznam nevyprázdníte. Zaškrtněte hostitele a klikněte na <b>Přidat vybrané hostitele</b>: stanou se zařízeními s kontrolou ping, volitelně ve skupině a na mapě vedle přepínače, na kterém záznam vznikl.</p>
+<p>Záznam vidí jen svůj segment: několik minut na přístupovém portu ukáže přepínač a broadcasty VLAN; zrcadlení portu (SPAN) nebo záznam na uplinku ukáže víc. Ve Wiresharku: Zachytávání → Start, počkejte několik minut, pak Soubor → Uložit jako (pcapng). S tcpdump: <code>tcpdump -i eth0 -w net.pcap</code>.</p>
+
 <h2 id="links">Webové odkazy</h2>
 <p>V části <b>Webové odkazy</b> zařízení se adresa <b>Webové rozhraní</b> otevírá tlačítkem na stránce zařízení a na mapách; chcete-li, dejte tlačítku jiný <b>název</b>. Přidejte další odkazy pro server s několika adresami, jeho iDRAC nebo iLO či stránku služby; z každého se stane samostatné tlačítko.</p>
 
@@ -38,6 +42,8 @@
   <tr><td>Hypervisor (vSphere, Proxmox VE)</td><td>Hostitele, virtuální stroje a kontejnery, úložiště dat VMware ESXi nebo vCenter (API webových služeb) nebo Proxmox VE (REST API): CPU a paměť hostitelů, běžící stroje, nefunkční hostitele, nejplnější úložiště dat. Viz <a href="#hypervisor">Hypervizory</a>.</td></tr>
   <tr><td>Linux přes SSH, Windows přes WinRM (bez agenta)</td><td>Procesor, paměť, swap nebo stránkovací soubor, nejplnější disk a doba běhu stroje, na kterém nic není nainstalováno (u Linuxu i zátěž). Viz <a href="#agentless">Stroje bez agenta</a>.</td></tr>
   <tr><td>Webový scénář</td><td>Několik kroků webovou aplikací tak, jak je projde uživatel: přihlášení, otevření stránky za přihlášením, kontrola textu. Jeden krok na řádek, například <code>GET /login | 200 | Sign in</code>, <code>POST /login | 302 | | user=monitor&amp;password={secret}</code>, <code>GET /dashboard | | Welcome</code> — metoda a adresa, pak očekávaný stav, text, který musí stránka obsahovat, a data formuláře. Cookies se přenášejí z kroku do kroku; <code>{secret}</code> je heslo kontroly. Měří čas všech kroků a kolik jich prošlo; upozornění uvede krok, který selhal.</td></tr>
+  <tr><td>Server NTP (hodiny)</td><td>Odchylka serveru NTP zařízení od konzole a jeho stratum. Viz <a href="#clock">Hodiny a NTP</a>.</td></tr>
+  <tr><td>Zabezpečení portů, přístupové body (API); hodiny, spanning tree, zabezpečení portů, bezdrátový kontrolér (SNMP)</td><td>Viz <a href="#switching">Spanning tree, zabezpečení portů a bezdrátové kontroléry</a> a <a href="#clock">Hodiny a NTP</a>.</td></tr>
   <tr><td>SNMP</td><td>Dostupnost a dobu provozu; rozhraní, CPU a úložiště nalezená zjišťováním; libovolný číselný OID.</td></tr>
 </table>
 <p>Hesla a tokeny kontrol se ukládají zašifrovaně a už nikdy se nezobrazí; když kontrolu upravujete, nechte pole prázdné a uložená hodnota zůstane.</p>
@@ -59,6 +65,24 @@
 
 <h2 id="vxlan">VXLAN</h2>
 <p>Rozhraní VXLAN (VTEP) se čtou z MikroTik RouterOS 7 (s kontrolou API RouterOS, každých deset minut) a z linuxových agentů (pomocí iproute2, každých pět minut): VNI, rozhraní, vlastní adresa, port UDP a vzdálené VTEP, i ty z tabulky přeposílání. Stránka zařízení je uvádí; vzdálený VTEP, který je adresou jiného zařízení, na něj odkazuje. VXLAN bez vzdálených adres používá multicast nebo EVPN. Mapy kreslí tunel mezi dvěma zařízeními mapy, která jsou si navzájem VTEP.</p>
+
+<h2 id="switching">Spanning tree, zabezpečení portů a bezdrátové kontroléry</h2>
+<p>Zjišťování SNMP tyto kontroly nabídne, když je zařízení poskytuje; lze je přidat i ručně.</p>
+<ul>
+  <li><b>Spanning tree</b> (BRIDGE-MIB a RSTP-MIB; Cisco PVST+ a Rapid PVST+ mají jeden strom na VLAN, čtený v kontextu každé VLAN, až 64 VLAN): kořenový most, změny topologie a role a stav každého portu — kořenový port, designated, alternate nebo backup (blokovaný). Stránka zařízení je vypisuje; mapy kreslí kabel, jehož port je blokovaný, tenkou přerušovanou čarou (záložní cesta). Hodnoty: změny topologie za hodinu, <code>root_changed</code> (1, když se kořenový most liší od předchozího běhu) a blokované porty; přibalené jsou spouštěče <b>Změna kořenového mostu spanning tree</b> a <b>Mnoho změn spanning tree</b> (více než 10 za hodinu).</li>
+  <li><b>Zabezpečení portů</b>: Cisco (CISCO-PORT-SECURITY-MIB: stav, limit adres, čítač porušení, poslední MAC porušení, akce) a HP / Aruba ArubaOS-Switch (režim učení, limit adres, příznak průniku a deník vetřelců) přes SNMP; kontrolou <b>Zabezpečení portů (Aruba CX, FortiSwitch, MikroTik)</b>: Aruba AOS-CX (REST API: limit klientů, akce při porušení, porty vypnuté zabezpečením portů), přepínače FortiSwitch jedné FortiGate (REST API s tokenem: limit učení, sticky MAC, politika 802.1X, linka; FortiOS počty porušení nedává) a MikroTik RouterOS 7 (REST API: stav ověřování 802.1X / MAC portů a porty, které se neučí adresy — RouterOS klasické zabezpečení portů nemá). Vypnutý port shodí kontrolu. Hodnoty: nová porušení od předchozího běhu, vypnuté porty, zabezpečené porty; přibalené jsou spouštěče <b>Porušení zabezpečení portu</b> a <b>Port vypnutý zabezpečením portů</b>.</li>
+  <li><b>Bezdrátové kontroléry</b>: Cisco AireOS a Catalyst 9800 přes SNMP (AIRESPACE-WIRELESS-MIB, CISCO-LWAPP-AP-MIB); MikroTik CAPsMAN a kontroléry UniFi Network kontrolou <b>Přístupové body (CAPsMAN, UniFi)</b>. Stránka zařízení vypisuje přístupové body se stavem, klienty, kanály, modelem a adresou; bod, který kontrolér už neuvádí, zůstává <b>nefunkční</b>, dokud ho neodeberete ze seznamu. <b>Přidat jako zařízení a umístit na mapy pod tento kontrolér</b> vytvoří z vybraných přístupových bodů zařízení (druh přístupový bod, závislá na kontroléru, s kontrolou ping) a umístí je pod kontrolér na každé mapě, která ho zobrazuje, s bezdrátovým spojením. Hodnoty: funkční a nefunkční přístupové body, klienti; přibalený je spouštěč <b>Přístupový bod nefunguje</b> (2 minuty).</li>
+</ul>
+<p>Každé rozhraní je otestováno na zaznamenaných odpovědích; na skutečném hardwaru zatím jen MikroTik. Pokud váš model odpovídá jinak, napište nám na GitHub.</p>
+
+<h2 id="clock">Hodiny a NTP</h2>
+<p>Nepřesné hodiny rozbíjejí přihlašování (Kerberos, jednorázové kódy), certifikáty a pořadí zpráv v protokolech. WatchZit je hlídá třemi způsoby:</p>
+<ul>
+  <li><b>Hodiny (SNMP)</b>, nabízené zjišťováním SNMP: hodiny zařízení z HOST-RESOURCES-MIB (hrSystemDate) nebo u Cisco z CISCO-NTP-MIB, které dává i stratum a synchronizaci NTP. Zařízení, které neuvádí časové pásmo, se porovnává bez celých čtvrthodin.</li>
+  <li><b>Server NTP (hodiny)</b>: jednou za běh se zeptá vlastního serveru NTP zařízení (routery, řadiče domény, časové servery); nefunkční, když sám server není synchronizován.</li>
+  <li><b>Agenti</b> s každým hlášením uvádějí odchylku hodin svého počítače (hodnota kontroly Agent).</li>
+</ul>
+<p>Hodnota je odchylka od hodin konzole v sekundách, takže i samotnou konzoli držte na NTP. Přibalené jsou spouštěče <b>Hodiny jdou nepřesně</b> (více než 5 s po 5 minut) a <b>Hodiny jdou velmi nepřesně</b> (více než 60 s).</p>
 
 <h2 id="graphs">Grafy</h2>
 <p>Každá hodnota se uchovává: surová po několik dní, pak jako pětiminutové a hodinové minimum, průměr a maximum (Nastavení → Naměřená data). V grafu tažením přiblížíte, dvojklikem se vrátíte; tlačítka časového rozsahu sahají od jedné hodiny po rok.</p>

@@ -14,6 +14,10 @@
 
 <h2 id="discovery">发现</h2>
 <p><a href="/discovery">设备 → 发现</a>用于查找网络中的主机：添加一个范围（例如 <code>192.168.1.0/24</code>，最大 /22，或单个地址），然后立即扫描，或每天、每周扫描。WatchZit 会 Ping 每个地址，尝试常用端口（SSH、Telnet、Web、RDP、WinBox、SMB、打印机、VNC），使用您的 SNMP 配置文件查询名称、描述和制造商，并查找 DNS 名称。尚未成为设备的主机会连同名称、推测的类型和响应的服务一起列出；勾选它们并点击<b>添加为设备</b>（可选择放入某个组）：每台设备都会获得一项 Ping 检查（Ping 被阻止时为 TCP 检查）以及响应的 SNMP 配置文件。<b>隐藏</b>可将主机排除在列表之外；隐藏的主机可以重新显示。设置计划后，网络中新出现的主机会自动显示在这里。使用<a href="/docs/agents#collector">远程采集器</a>时，可选择由哪个采集器扫描某个范围：它会扫描其所在站点的网络。</p>
+<h2 id="capture">从抓包生成拓扑</h2>
+<p>管理员可以在 <a href="/discovery/capture">发现 → 从抓包生成拓扑</a> 上传网络抓包：来自 Wireshark、tcpdump 或 dumpcap 的 pcap 或 pcapng 文件，最大 200 MB。WatchZit 在文件上传时用自己的解析器读取，不保存文件。它显示抓包所在的交换机和端口，以及其他自我通告的设备（LLDP、CDP：名称、端口、VLAN、地址、平台）、主机及其 IP 和 MAC 地址和名称（ARP、DHCP、mDNS、NetBIOS）、生成树根桥（PVST+ 按 VLAN）和可能的网关。多次抓包的结果会累加，直到您清空列表。勾选主机并点击 <b>添加所选主机</b>：它们会成为带 Ping 检查的设备，可选择放入分组并放到地图上抓包所在交换机的旁边。</p>
+<p>抓包只能看到自己的网段：在接入端口上抓几分钟可以看到交换机和该 VLAN 的广播；端口镜像（SPAN）或在上联链路上抓包能看到更多。在 Wireshark 中：捕获 → 开始，等待几分钟，然后 文件 → 另存为（pcapng）。使用 tcpdump：<code>tcpdump -i eth0 -w net.pcap</code>。</p>
+
 <h2 id="links">网页链接</h2>
 <p>在设备的<b>网页链接</b>下，<b>Web 界面</b>地址可通过设备页面和地图上的按钮打开；如有需要，可为按钮指定其他<b>名称</b>。对于有多个地址的服务器、其 iDRAC 或 iLO，或某项服务的页面，可以添加更多链接；每个链接都会成为一个单独的按钮。</p>
 
@@ -38,6 +42,8 @@
   <tr><td>虚拟化平台（vSphere、Proxmox VE）</td><td>VMware ESXi 或 vCenter（Web 服务 API）或 Proxmox VE（REST API）的主机、虚拟机和容器、数据存储：主机的 CPU 和内存、运行中的虚拟机、宕机的主机、最满的数据存储。请参阅<a href="#hypervisor">虚拟化平台</a>。</td></tr>
   <tr><td>通过 SSH 的 Linux、通过 WinRM 的 Windows（无代理）</td><td>未安装任何软件的机器的 CPU、内存、交换空间或页面文件、最满的磁盘和运行时间（Linux 还有负载）。参见<a href="#agentless">无代理的机器</a>。</td></tr>
   <tr><td>Web 场景</td><td>像用户一样在 Web 应用中执行多个步骤：登录、打开需要登录的页面、检查文本。每行一个步骤，例如 <code>GET /login | 200 | Sign in</code>、<code>POST /login | 302 | | user=monitor&amp;password={secret}</code>、<code>GET /dashboard | | Welcome</code>——依次为方法和地址、预期状态、页面必须包含的文本以及表单数据。Cookie 会在步骤之间保留；<code>{secret}</code> 为该检查的密码。测量所有步骤的耗时以及通过的步骤数；告警会指出失败的步骤。</td></tr>
+  <tr><td>NTP 服务器（时钟）</td><td>设备 NTP 服务器相对控制台的时钟偏差及其层级。见<a href="#clock">时钟与 NTP</a>。</td></tr>
+  <tr><td>端口安全、接入点（API）；时钟、生成树、端口安全、无线控制器（SNMP）</td><td>见<a href="#switching">生成树、端口安全与无线控制器</a>和<a href="#clock">时钟与 NTP</a>。</td></tr>
   <tr><td>SNMP</td><td>可用性和运行时间；通过发现找到的接口、CPU 和存储；任意数值型 OID。</td></tr>
 </table>
 <p>检查的密码和令牌会加密存储，且不会再次显示；编辑检查时将该字段留空即可保留已存储的值。</p>
@@ -59,6 +65,24 @@
 
 <h2 id="vxlan">VXLAN</h2>
 <p>VXLAN 接口（VTEP）从 MikroTik RouterOS 7 读取（使用 RouterOS API 检查，每十分钟一次），也从 Linux 代理读取（使用 iproute2，每五分钟一次）：VNI、接口、本端地址、UDP 端口以及远端 VTEP，包括转发表中的远端 VTEP。设备页面会列出这些信息；如果远端 VTEP 是另一台设备的地址，则会链接到该设备。没有远端地址的 VXLAN 使用组播或 EVPN。地图会在互为 VTEP 的两台地图设备之间绘制隧道。</p>
+
+<h2 id="switching">生成树、端口安全与无线控制器</h2>
+<p>当设备提供这些信息时，SNMP 发现会建议这些检查；也可以手动添加。</p>
+<ul>
+  <li><b>生成树</b>（BRIDGE-MIB 和 RSTP-MIB；Cisco PVST+ 和 Rapid PVST+ 每个 VLAN 一棵树，在各 VLAN 的上下文中读取，最多 64 个 VLAN）：根桥、拓扑变化，以及每个端口的角色和状态——根端口、designated、alternate 或 backup（阻塞）。设备页面会列出它们；地图把端口被阻塞的线缆画成细虚线（备用路径）。数值：每小时拓扑变化、<code>root_changed</code>（根桥与上次运行不同时为 1）和阻塞端口；随附触发器 <b>生成树根桥已变化</b> 和 <b>生成树变化过多</b>（每小时超过 10 次）。</li>
+  <li><b>端口安全</b>：通过 SNMP 读取 Cisco（CISCO-PORT-SECURITY-MIB：状态、地址上限、违规计数、最近违规 MAC、动作）和 HP / Aruba ArubaOS-Switch（学习模式、地址上限、入侵标志和入侵者日志）；使用检查 <b>端口安全（Aruba CX、FortiSwitch、MikroTik）</b> 读取 Aruba AOS-CX（REST API：客户端上限、违规动作、被端口安全关闭的端口）、FortiGate 下的 FortiSwitch（使用令牌的 REST API：学习上限、sticky MAC、802.1X 策略、链路；FortiOS 不提供违规次数）以及 MikroTik RouterOS 7（REST API：端口的 802.1X / MAC 认证状态和不学习地址的端口——RouterOS 没有传统的端口安全）。端口被关闭时检查变为故障。数值：自上次运行以来的新违规、已关闭端口、受保护端口；随附触发器 <b>端口安全违规</b> 和 <b>端口被端口安全关闭</b>。</li>
+  <li><b>无线控制器</b>：通过 SNMP 读取 Cisco AireOS 和 Catalyst 9800（AIRESPACE-WIRELESS-MIB、CISCO-LWAPP-AP-MIB）；使用检查 <b>接入点（CAPsMAN、UniFi）</b> 读取 MikroTik CAPsMAN 和 UniFi Network 控制器。设备页面列出接入点的状态、客户端、信道、型号和地址；控制器不再列出的接入点会一直显示为<b>离线</b>，直到您将其从列表中移除。<b>添加为设备并放到地图上此控制器下方</b> 会把所选接入点创建为设备（类型为接入点，依赖于该控制器，带 Ping 检查），并在每张显示该控制器的地图上把它们放在控制器下方，用无线链路连接。数值：在线和离线接入点、客户端；随附触发器 <b>接入点离线</b>（2 分钟）。</li>
+</ul>
+<p>每种接口都用录制的应答测试过；在真实硬件上目前只测试了 MikroTik。如果您的型号应答不同，请在 GitHub 上告诉我们。</p>
+
+<h2 id="clock">时钟与 NTP</h2>
+<p>时钟不准会破坏登录（Kerberos、一次性验证码）、证书以及日志消息的顺序。WatchZit 用三种方式监视它：</p>
+<ul>
+  <li><b>时钟（SNMP）</b>，由 SNMP 发现建议：设备时钟来自 HOST-RESOURCES-MIB（hrSystemDate），Cisco 设备来自 CISCO-NTP-MIB，后者还提供层级以及 NTP 是否已同步。未报告时区的设备在比较时会去掉整刻钟。</li>
+  <li><b>NTP 服务器（时钟）</b>：每次运行询问一次设备自身的 NTP 服务器（路由器、域控制器、时间服务器）；服务器本身未同步时为故障。</li>
+  <li><b>代理</b> 在每次报告中提交其机器的时钟偏差（代理检查的一个数值）。</li>
+</ul>
+<p>数值是相对控制台时钟的偏差（秒），因此控制台本身也要使用 NTP。随附触发器 <b>时钟偏差</b>（5 分钟内超过 5 秒）和 <b>时钟严重偏差</b>（超过 60 秒）。</p>
 
 <h2 id="graphs">图表</h2>
 <p>每个数值都会被保留：原始数据保留数天，之后以 5 分钟和每小时的最小值、平均值和最大值保存（设置 → 测量数据）。在图表上拖动可放大，双击可返回；时间范围按钮从一小时到一年。</p>

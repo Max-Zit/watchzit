@@ -14,6 +14,10 @@
   <tr><td>El certificado caduca pronto / caduca</td><td>menos de 21 / 7 días</td><td>advertencia / crítico</td></tr>
   <tr><td>Temperatura alta</td><td>RouterOS por encima de 70 °C durante 5 minutos</td><td>advertencia</td></tr>
   <tr><td>Grupo HA sin redundancia</td><td>un grupo HA de un mapa tiene miembros caídos, pero no todos, durante 1 minuto (el problema pertenece al miembro caído)</td><td>advertencia</td></tr>
+  <tr id="clock-offset-row"><td>Reloj desfasado / Reloj muy desfasado</td><td>el reloj de un dispositivo, servidor NTP o agente se desvía más de 5 s / 60 s durante 5 minutos</td><td>advertencia / crítico</td></tr>
+  <tr><td>Puente raíz de spanning tree cambiado, Muchos cambios de spanning tree</td><td>otro puente raíz / más de 10 cambios de topología por hora</td><td>advertencia</td></tr>
+  <tr><td>Infracción de seguridad de puerto / Puerto apagado por la seguridad de puertos</td><td>infracciones nuevas / un puerto apagado</td><td>advertencia / crítico</td></tr>
+  <tr><td>Punto de acceso caído</td><td>un punto de acceso de un controlador está caído durante 2 minutos</td><td>advertencia</td></tr>
 </table>
 <p>Añada los suyos: un <b>Valor</b> (carga de CPU, tiempo de respuesta, tráfico, conexiones …), <b>por encima de</b> o <b>por debajo de</b> un umbral, <b>durante al menos</b> unos minutos (una bajada breve no abre un problema), una gravedad, y si se aplica a todos los dispositivos, a un grupo o a un dispositivo.</p>
 <p><b>Sin datos nuevos</b> abre un problema cuando una comprobación no ha recibido ningún valor nuevo durante los minutos que defina: un agente que dejó de informar, un dispositivo que ya no responde a SNMP, un origen de datos que se detuvo; si lo desea, limítelo a ciertos tipos de comprobación.</p>

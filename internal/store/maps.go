@@ -674,6 +674,9 @@ type LivePort struct {
 	SOut   int32      `json:"sout,omitempty"`
 	Status string     `json:"status,omitempty"` // of the interface check
 	VLANs  []PortVLAN `json:"vlans,omitempty"`
+	// spanning tree blocks the port: in these trees (0 = the only one), in all it is in
+	STP    []int `json:"stp,omitempty"`
+	STPAll bool  `json:"stp_all,omitempty"`
 }
 
 // MapLive is the state of everything on a map, refreshed by the browser.
@@ -714,6 +717,16 @@ func (s *Store) DevicePorts(ctx context.Context, ids []int64) (map[int64]map[int
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	// ports that spanning tree blocks
+	if blocked, err := s.STPBlocked(ctx, ids); err == nil {
+		for _, dev := range ids {
+			for idx, b := range blocked[dev] {
+				if p := out[dev][idx]; p != nil {
+					p.STP, p.STPAll = b.VLANs, b.All
+				}
+			}
+		}
 	}
 	// traffic from the interface checks
 	rows, err = s.db.Query(ctx, `SELECT device_id, id, params, last_values, status, paused,

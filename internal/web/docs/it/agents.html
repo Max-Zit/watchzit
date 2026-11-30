@@ -25,6 +25,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>Servizi sorvegliati</b>: sceglili sulla pagina del dispositivo in <b>Sorveglia servizi</b>; un servizio che si ferma apre un problema.</li>
   <li><b>Processi sorvegliati</b>: in <b>Controlla processi</b> sulla pagina del dispositivo inserisci i nomi dei programmi (ad esempio <code>nginx, sqlservr.exe, java</code>); ognuno riceve un controllo con quante istanze sono in esecuzione, la loro CPU e memoria, e se non ne gira nessuna si apre un problema.</li>
   <li>I <b>messaggi di errore</b> del sistema (eventi critici e di errore dei registri <b>Sistema</b> e <b>Applicazione</b> di Windows, e messaggi con priorità <i>err</i> o peggiore dal journal di systemd) finiscono in <a href="/logs?kind=agent">Log</a> (tipo <b>Agenti</b>) a ogni invio; un trigger sui log con origine <b>Agenti</b> apre problemi a partire da questi.</li>
+  <li id="clock-offset"><b>Scarto dell’orologio</b> della macchina rispetto all’orologio della console, a ogni rapporto (un valore del controllo Agente; lo controllano i trigger Orologio sfasato e Orologio molto sfasato).</li>
 </ul>
 <p>Se esiste un dispositivo con lo stesso indirizzo o nome, l'agente vi si associa; altrimenti viene creato un nuovo dispositivo.</p>
 

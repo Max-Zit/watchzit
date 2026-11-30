@@ -3,6 +3,7 @@
 <p class="back"><a href="/devices">{{.T "Devices"}}</a></p>
 <h1>{{.T "Discovery"}}</h1>
 <p class="muted">{{.T "WatchZit pings every address of a range, tries common ports (SSH, web, RDP, WinBox, printers …), asks SNMP with your profiles who answers and looks up DNS names. Found hosts that are not devices yet are listed below; add them with one click. Scheduled ranges are scanned again every day or week, so new hosts show up here by themselves."}}</p>
+{{if $.User.IsAdmin}}<p><a class="btn secondary sm" href="/discovery/capture">{{template "icon" "upload"}}{{.T "Topology from a capture (pcap)"}}</a></p>{{end}}
 <section class="panel">
   <h2>{{template "icon" "network"}}{{.T "Ranges"}}</h2>
   {{if .Data.Ranges}}

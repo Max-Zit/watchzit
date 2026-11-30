@@ -597,6 +597,7 @@ main:has(.mapview) { max-width: none; padding-bottom: 12px; }
 .link .lbl.traffic { fill: var(--text); font-variant-numeric: tabular-nums; }
 .link .lbl.vlan, .tunnel .lbl.vlan { font-size: 10px; fill: #7c3aed; }
 .link.vlanwarn .wire { stroke: var(--warn, #f59e0b); stroke-dasharray: 6 3; }
+.link.stpblock .wire { stroke-dasharray: 3 5; opacity: .7; }
 .link.k-vxlan .wire, .tunnel .wire { stroke: #8b5cf6; stroke-dasharray: 3 4; fill: none; }
 .tunnel .wire { stroke-width: 2px; opacity: .8; }
 .tunnel .lbl { font: 10px var(--font); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }

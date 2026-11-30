@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"sync"
 )
 
@@ -14,6 +15,7 @@ type TestAgent struct {
 	community string
 	mu        sync.Mutex
 	mib       []Variable
+	vlans     map[string]*TestAgent // community@vlan contexts (Cisco per-VLAN tables)
 }
 
 // NewTestAgent starts an agent answering to community; Close stops it.
@@ -43,6 +45,21 @@ func (a *TestAgent) Set(v Variable) {
 		return
 	}
 	a.mib = slices.Insert(a.mib, i, v)
+}
+
+// InVLAN returns the agent behind community@vlan (created on first use),
+// whose values are set like those of the agent itself.
+func (a *TestAgent) InVLAN(vlan int) *TestAgent {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.vlans == nil {
+		a.vlans = map[string]*TestAgent{}
+	}
+	key := a.community + "@" + strconv.Itoa(vlan)
+	if a.vlans[key] == nil {
+		a.vlans[key] = &TestAgent{community: key}
+	}
+	return a.vlans[key]
 }
 
 // Delete removes a value.
@@ -135,10 +152,19 @@ func (a *TestAgent) serve() {
 			return
 		}
 		ver, comm, p, err := decCommunity(append([]byte(nil), buf[:n]...))
-		if err != nil || string(comm) != a.community {
+		if err != nil {
 			continue
 		}
-		reply := tlv(tagSequence, encInt(tagInteger, ver), encOctets(comm), a.answer(p))
+		agent := a
+		if string(comm) != a.community {
+			a.mu.Lock()
+			agent = a.vlans[string(comm)]
+			a.mu.Unlock()
+			if agent == nil {
+				continue
+			}
+		}
+		reply := tlv(tagSequence, encInt(tagInteger, ver), encOctets(comm), agent.answer(p))
 		_, _ = a.conn.WriteToUDPAddrPort(reply, from)
 	}
 }

@@ -281,7 +281,9 @@
     if (pb) { if (ab === null || ab === undefined) ab = pb.in; if (ba === null || ba === undefined) ba = pb.out; speed = speed || pb.speed || 0; if (pb.admin && !pb.up) down = true; }
     var util = speed > 0 ? Math.max(ab || 0, ba || 0) / speed : 0;
     if (!known && nodeStatus(a) === "down" && nodeStatus(b) === "down") down = true;
-    return { a: pa, b: pb, ab: ab, ba: ba, speed: speed, util: util, down: down, known: known };
+    // spanning tree blocks one end: in every tree of the port (dashed), or in some VLANs
+    var stp = (pa && pa.stp) || (pb && pb.stp) || null, stpAll = !!((pa && pa.stp_all) || (pb && pb.stp_all));
+    return { a: pa, b: pb, ab: ab, ba: ba, speed: speed, util: util, down: down, known: known, stp: stp, stpAll: stpAll };
   }
   function slotName(n, slot) {
     var p = box(n).pic;
@@ -505,6 +507,7 @@
     cls += onPath("links", k.id);
     if (vlan && vlanMatch(linkVLANs(k, s))) cls += " invlan";
     if (vlanMismatch(k, s)) cls += " vlanwarn";
+    if (s.stpAll && !s.down) cls += " stpblock";
     var g = el("g", { "class": cls, "data-link": k.id }, gLinks);
     var gl = gLabels === gLinks ? g : el("g", { "class": cls + " labels" }, gLabels);
     var d = pathD(pts), w = 2.2 + Math.min(7, s.util * 9);
@@ -1268,6 +1271,7 @@
     var vl = vlanText(linkVLANs(k, s));
     if (vl) row(dl2, T("VLANs"), vl);
     if (k.vni) row(dl2, "VXLAN VNI", String(k.vni));
+    if (s.stp) row(dl2, T("Spanning tree"), s.stp.length === 1 && s.stp[0] === 0 ? T("blocked (standby path)") : T("blocked in VLAN") + " " + s.stp.join(", ") + (s.stpAll ? "" : " · " + T("forwarding in the others")));
     var warn = vlanMismatch(k, s);
     if (warn) row(dl2, T("Warning"), h("span", { "class": "warntext" }, warn));
     p.appendChild(dl2);

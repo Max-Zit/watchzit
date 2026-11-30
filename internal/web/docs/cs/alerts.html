@@ -14,6 +14,10 @@
   <tr><td>Certifikát brzy vyprší / Certifikát vyprší</td><td>méně než 21 / 7 dní</td><td>varování / kritické</td></tr>
   <tr><td>Vysoká teplota</td><td>RouterOS nad 70 °C po dobu 5 minut</td><td>varování</td></tr>
   <tr><td>Skupina HA bez redundance</td><td>ve skupině HA na mapě nefungují někteří členové, ale ne všichni, po dobu 1 minuty (problém patří členu, který nefunguje)</td><td>varování</td></tr>
+  <tr id="clock-offset-row"><td>Hodiny jdou nepřesně / Hodiny jdou velmi nepřesně</td><td>hodiny zařízení, serveru NTP nebo agenta se odchylují o více než 5 s / 60 s po 5 minut</td><td>varování / kritické</td></tr>
+  <tr><td>Změna kořenového mostu spanning tree, Mnoho změn spanning tree</td><td>jiný kořenový most / více než 10 změn topologie za hodinu</td><td>varování</td></tr>
+  <tr><td>Porušení zabezpečení portu / Port vypnutý zabezpečením portů</td><td>nová porušení / vypnutý port</td><td>varování / kritické</td></tr>
+  <tr><td>Přístupový bod nefunguje</td><td>přístupový bod kontroléru nefunguje 2 minuty</td><td>varování</td></tr>
 </table>
 <p>Přidejte vlastní: <b>hodnotu</b> (zatížení CPU, doba odezvy, provoz, spojení …), <b>nad</b> nebo <b>pod</b> prahem, <b>alespoň po dobu</b> několika minut (krátký výkyv problém neotevře), závažnost a to, zda platí pro všechna zařízení, skupinu nebo jedno zařízení.</p>
 <p><b>Žádná nová data</b> otevře problém, když kontrola nedostala novou hodnotu po nastavený počet minut — agent, který se přestal hlásit, zařízení, které už neodpovídá na SNMP, zdroj dat, který utichl; chcete-li, omezte ho na určité typy kontrol.</p>

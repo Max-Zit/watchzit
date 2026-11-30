@@ -392,10 +392,18 @@ const (
 	CheckSSH          = "ssh_host"      // Linux over SSH, no agent: CPU, memory, swap, load, disk, uptime
 	CheckWinRM        = "winrm"         // Windows over WinRM (WMI), no agent: CPU, memory, page file, disk, uptime
 	CheckTrace        = "trace"         // the network path (traceroute, MTR-like): every hop with loss and latency
+	CheckNTP          = "ntp"           // the device's NTP server: clock offset against the console, stratum
+	CheckPortSec      = "port_security" // port security over an API: Aruba AOS-CX, FortiGate (FortiSwitch), MikroTik
+	CheckWireless     = "wireless"      // access points of a controller over an API: MikroTik CAPsMAN, UniFi
+	CheckSNMPClock    = "snmp_clock"    // the device clock (HOST-RESOURCES, CISCO-NTP-MIB): offset, stratum
+	CheckSNMPSTP      = "snmp_stp"      // spanning tree (BRIDGE-MIB, Cisco PVST): root bridge, topology changes, port roles
+	CheckSNMPPortSec  = "snmp_portsec"  // port security (Cisco, ArubaOS-Switch): violations, ports shut down
+	CheckSNMPWLC      = "snmp_wlc"      // #nosec G101 -- a check type: a wireless controller (Cisco AireOS, Catalyst 9800): access points
 )
 
 // CheckTypes are the types a user can add by hand.
-var CheckTypes = []string{CheckICMP, CheckTCP, CheckTrace, CheckHTTP, CheckScenario, CheckTLS, CheckDNS, CheckPostgres, CheckMySQL, CheckRouterOS, CheckJSON, CheckHypervisor, CheckSSH, CheckWinRM, CheckSNMP, CheckSNMPOID}
+var CheckTypes = []string{CheckICMP, CheckTCP, CheckTrace, CheckHTTP, CheckScenario, CheckTLS, CheckDNS, CheckPostgres, CheckMySQL, CheckRouterOS, CheckJSON, CheckHypervisor, CheckSSH, CheckWinRM, CheckNTP, CheckPortSec, CheckWireless,
+	CheckSNMP, CheckSNMPOID, CheckSNMPClock, CheckSNMPSTP, CheckSNMPPortSec, CheckSNMPWLC}
 
 // IsSNMP tells whether a check type polls SNMP.
 func IsSNMP(typ string) bool { return strings.HasPrefix(typ, "snmp") }
@@ -437,6 +445,8 @@ type CheckParams struct {
 	HV       string    `json:"hv,omitempty"`       // hypervisor platform: vsphere or proxmox
 	HostKey  string    `json:"host_key,omitempty"` // SSH: SHA256 fingerprint of the host key
 	MaxHops  int       `json:"max_hops,omitempty"` // traceroute: the TTL limit
+	Vendor   string    `json:"vendor,omitempty"`   // port security / wireless over an API: which interface
+	Root     string    `json:"root,omitempty"`     // spanning tree: the root bridge last seen
 }
 
 // Check is one thing polled on a device.
@@ -576,7 +586,17 @@ func metricsOf(typ string, p CheckParams) []Series {
 	case CheckSNMPUPS:
 		return []Series{{Metric: "charge_pct", Unit: "%"}, {Metric: "runtime_min", Unit: "min"}, {Metric: "on_battery", Unit: ""}, {Metric: "load_pct", Unit: "%"}}
 	case CheckAgent:
-		return []Series{{Metric: "uptime_s", Unit: "s"}}
+		return []Series{{Metric: "uptime_s", Unit: "s"}, {Metric: "clock_offset_s", Unit: "s"}}
+	case CheckSNMPClock:
+		return []Series{{Metric: "clock_offset_s", Unit: "s"}, {Metric: "stratum", Unit: ""}}
+	case CheckNTP:
+		return []Series{{Metric: "clock_offset_s", Unit: "s"}, {Metric: "stratum", Unit: ""}, {Metric: "response_ms", Unit: "ms"}}
+	case CheckSNMPSTP:
+		return []Series{{Metric: "topology_changes", Unit: "/h"}, {Metric: "root_changed", Unit: ""}, {Metric: "blocked_ports", Unit: ""}}
+	case CheckSNMPPortSec, CheckPortSec:
+		return []Series{{Metric: "new_violations", Unit: ""}, {Metric: "ports_shutdown", Unit: ""}, {Metric: "secure_ports", Unit: ""}}
+	case CheckSNMPWLC, CheckWireless:
+		return []Series{{Metric: "aps_up", Unit: ""}, {Metric: "aps_down", Unit: ""}, {Metric: "clients", Unit: ""}}
 	case CheckAgentCPU:
 		return []Series{{Metric: "cpu_pct", Unit: "%"}, {Metric: "load1", Unit: ""}}
 	case CheckAgentMem:
@@ -681,7 +701,7 @@ func (in *CheckInput) clean() error {
 		if strings.TrimSpace(in.Name) == "" {
 			in.Name = "TCP " + strconv.Itoa(p.Port)
 		}
-	case CheckHTTP, CheckTLS, CheckDNS, CheckPostgres, CheckMySQL, CheckRouterOS, CheckJSON, CheckHypervisor, CheckScenario, CheckSSH, CheckWinRM:
+	case CheckHTTP, CheckTLS, CheckDNS, CheckNTP, CheckPostgres, CheckMySQL, CheckRouterOS, CheckJSON, CheckHypervisor, CheckScenario, CheckSSH, CheckWinRM, CheckPortSec, CheckWireless:
 		if err := p.cleanService(in.Type); err != nil {
 			return err
 		}
@@ -727,6 +747,14 @@ func (in *CheckInput) clean() error {
 				}
 			case CheckSNMPUPS:
 				in.Name = "UPS"
+			case CheckSNMPClock:
+				in.Name = "Clock"
+			case CheckSNMPSTP:
+				in.Name = "Spanning tree"
+			case CheckSNMPPortSec:
+				in.Name = "Port security"
+			case CheckSNMPWLC:
+				in.Name = "Wireless controller"
 			}
 		}
 		in.Name = truncate(strings.Join(strings.Fields(in.Name), " "), 95)
@@ -833,6 +861,7 @@ type CheckResult struct {
 	Text    string             // short human summary ("1.2 ms, 0% loss", "connection refused")
 	Values  map[string]float64 // latest value per metric
 	Path    []PathHop          `json:",omitempty"` // a traceroute: its hops, kept as path history
+	Switch  *SwitchDetail      `json:",omitempty"` // spanning tree, port security, access points
 }
 
 // SaveResults stores the outcome of runs and refreshes the affected
@@ -848,6 +877,11 @@ func (s *Store) SaveResults(ctx context.Context, rs []CheckResult) ([]StatusChan
 	defer tx.Rollback(ctx)
 	devs := map[int64]bool{}
 	var changes []StatusChange
+	type detailOf struct {
+		dev int64
+		d   *SwitchDetail
+	}
+	var details []detailOf
 	for _, r := range rs {
 		var dev int64
 		var old string
@@ -871,12 +905,20 @@ func (s *Store) SaveResults(ctx context.Context, rs []CheckResult) ([]StatusChan
 			}
 		}
 		devs[dev] = true
+		if r.Switch != nil {
+			details = append(details, detailOf{dev, r.Switch})
+		}
 		if old != r.Status {
 			changes = append(changes, StatusChange{CheckID: r.CheckID, DeviceID: dev, From: old, To: r.Status, At: r.At, Text: r.Text})
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
+	}
+	for _, x := range details {
+		if err := s.saveSwitchDetail(ctx, x.dev, x.d); err != nil {
+			return changes, err
+		}
 	}
 	for id := range devs {
 		if err := s.RefreshDeviceStatus(ctx, id); err != nil {
@@ -931,7 +973,9 @@ func (p *CheckParams) cleanSNMP(typ string) error {
 			return errors.New("choose a printer supply")
 		}
 		keep.OID, keep.Descr = o.String(), truncate(strings.TrimSpace(p.Descr), 95)
-	case CheckSNMPUPS:
+	case CheckSNMPUPS, CheckSNMPClock, CheckSNMPPortSec, CheckSNMPWLC:
+	case CheckSNMPSTP:
+		keep.Root = truncate(strings.TrimSpace(p.Root), 64)
 	case CheckSNMPOID:
 		o, err := snmp.ParseOID(p.OID)
 		if err != nil {

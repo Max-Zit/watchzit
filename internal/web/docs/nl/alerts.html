@@ -14,6 +14,10 @@
   <tr><td>Certificaat verloopt binnenkort / verloopt</td><td>minder dan 21 / 7 dagen</td><td>waarschuwing / kritiek</td></tr>
   <tr><td>Hoge temperatuur</td><td>RouterOS boven 70 °C gedurende 5 minuten</td><td>waarschuwing</td></tr>
   <tr><td>HA-groep zonder redundantie</td><td>van een HA-groep op een kaart zijn 1 minuut lang leden uitgevallen, maar niet alle (het probleem hoort bij het uitgevallen lid)</td><td>waarschuwing</td></tr>
+  <tr id="clock-offset-row"><td>Klok wijkt af / Klok wijkt sterk af</td><td>de klok van een apparaat, NTP-server of agent wijkt 5 minuten lang meer dan 5 s / 60 s af</td><td>waarschuwing / kritiek</td></tr>
+  <tr><td>Spanning-tree-rootbridge gewijzigd, Veel spanning-tree-wijzigingen</td><td>een andere root-bridge / meer dan 10 topologiewijzigingen per uur</td><td>waarschuwing</td></tr>
+  <tr><td>Overtreding van poortbeveiliging / Poort uitgeschakeld door poortbeveiliging</td><td>nieuwe overtredingen / een uitgeschakelde poort</td><td>waarschuwing / kritiek</td></tr>
+  <tr><td>Access point uit</td><td>een access point van een controller is 2 minuten uit</td><td>waarschuwing</td></tr>
 </table>
 <p>Voeg uw eigen triggers toe: een <b>waarde</b> (CPU-belasting, responstijd, verkeer, verbindingen …), <b>boven</b> of <b>onder</b> een drempel, <b>minstens</b> een aantal minuten (een korte dip opent geen probleem), een ernst, en of hij geldt voor alle apparaten, een groep of één apparaat.</p>
 <p><b>Geen nieuwe gegevens</b> opent een probleem wanneer een controle gedurende het ingestelde aantal minuten geen nieuwe waarde kreeg — een agent die niet meer rapporteert, een apparaat dat niet meer op SNMP antwoordt, een gegevensbron die gestopt is; beperk hem desgewenst tot bepaalde soorten controles.</p>
