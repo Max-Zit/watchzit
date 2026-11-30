@@ -820,7 +820,16 @@ func (st *state) dhcp(p []byte, vlan int) {
 
 func (st *state) finish() *Finding {
 	f := &st.f
+	named := map[string]bool{} // source MACs that announced a system name
 	for _, n := range st.nbrs {
+		if _, err := net.ParseMAC(n.Name); err != nil {
+			named[n.MAC] = true
+		}
+	}
+	for _, n := range st.nbrs {
+		if _, err := net.ParseMAC(n.Name); err == nil && named[n.MAC] {
+			continue // a shutdown or minimal LLDPDU of a device seen with its name
+		}
 		f.Neighbours = append(f.Neighbours, *n)
 	}
 	sort.Slice(f.Neighbours, func(i, j int) bool {
