@@ -280,6 +280,7 @@ Written by the PassZit routine (`maxzit-passzit`, repo `C:\Users\Mili\Ai\passzit
 **Plan for the next version (start only on Stefan's word):**
 
 - **Topology from a network capture (Stefan 2026-11-30):** import a pcap/pcapng file as one more evidence source for the existing topology (internal/web/topology.go), not a full topology generator — one capture only sees its own segment / mirrored port. Extract: LLDP/CDP neighbour of the capture point (switch name, port, VLAN, management address), ARP IP↔MAC pairs + OUI vendor, host names from DHCP/mDNS/NBNS, STP root bridge, likely gateway; several captures add up. After import: a review list "add these devices" + placing them on a map, like SNMP discovery. Own pure-Go parser (pcap + pcapng, Ethernet/802.1Q, LLDP, CDP, ARP, DHCP, mDNS, NBNS, STP) — no libpcap, no cgo, no new dependency. Untrusted input: size limit (~200 MB), administrators only, file not kept, fuzz targets in the CI fuzz job. Guide in 14 languages incl. how to capture (Wireshark, tcpdump, port mirror).
+  - Testing (Stefan 2026-11-30): also with public sample captures from the internet (e.g. the Wireshark SampleCaptures wiki: LLDP, CDP, STP, ARP, DHCP, mDNS, NBNS; pcap and pcapng) to see that the import reads real traffic correctly. Downloaded files are untrusted: own folder under .gotmp, only read by the parser, never run. Use them locally only; the repo gets our own small test captures (no third-party files unless their licence allows it).
 
 ## Open questions
 
