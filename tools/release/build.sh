@@ -27,6 +27,12 @@ done
 go run ./tools/licenses -out THIRD_PARTY_LICENSES.md "dist/watchzit-server-$V-linux-amd64" "dist/watchzit-server-$V-windows-amd64.exe" \
   "dist/watchzit-agent-$V-windows-amd64.exe" "dist/watchzit-agent-$V-linux-amd64" "dist/watchzit-agent-$V-linux-arm64" "dist/maxzit-launcher-$V-windows-amd64.exe"
 cp THIRD_PARTY_LICENSES.md "dist/THIRD_PARTY_LICENSES-$V.md"
+# The MSIs and packages carry this file: it must be the one they were built
+# with, so a changed list is committed first and the build run again.
+if ! git diff --quiet --ignore-cr-at-eol -- THIRD_PARTY_LICENSES.md; then
+  echo "THIRD_PARTY_LICENSES.md changed (new or updated libraries): commit it, then build again" >&2
+  exit 1
+fi
 
 # Linux packages of the server; they carry the agent installers and the
 # launcher of this version under the names the console offers them by.

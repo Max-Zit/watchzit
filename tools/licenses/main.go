@@ -9,6 +9,7 @@ package main
 import (
 	"bytes"
 	"debug/buildinfo"
+	_ "embed"
 	"flag"
 	"fmt"
 	"os"
@@ -29,7 +30,39 @@ var kinds = []struct{ phrase, name string }{
 	{"public domain", "Public domain"},
 }
 
+// refusedPhrases mark licenses that are not free software or that limit
+// selling or commercial use, also as a rider on a permissive license (a
+// Business Source License that later changes to the Apache License, the
+// Commons Clause on top of one). A text with one of them is never accepted.
+var refusedPhrases = []string{
+	"business source license", "busl-1", "server side public license", "server-side public license", "sspl",
+	"commons clause", "right to sell the software", "elastic license", "functional source license",
+	"polyform", "fair source", "confluent community license", "sustainable use license",
+	"non-commercial", "noncommercial", "shall be used for good, not evil",
+}
+
+// mplGNU is the MPL 2.0 definition of "Secondary License", which names the
+// GNU licenses without putting the code under them.
+const mplGNU = "\"secondary license\" means either the gnu general public license, version 2.0, the gnu lesser general public license, version 2.1, the gnu affero general public license, version 3.0, or any later versions of those licenses."
+
+// refused reports a text that must be checked by hand: a restriction, or a
+// GNU license (also next to a permissive one: GPL-2.0-only code cannot ship
+// with AGPL-3.0 code, and a dual license needs a choice written down).
+func refused(text string) bool {
+	t := strings.ToLower(strings.Join(strings.Fields(text), " "))
+	for _, p := range refusedPhrases {
+		if strings.Contains(t, p) {
+			return true
+		}
+	}
+	t = strings.ReplaceAll(t, mplGNU, "")
+	return strings.Contains(t, "general public license") || strings.Contains(t, "gpl")
+}
+
 func detect(text string) string {
+	if refused(text) {
+		return ""
+	}
 	for _, k := range kinds {
 		if strings.Contains(text, k.phrase) {
 			if k.name == "BSD" && strings.Contains(text, "Neither the name") {
@@ -64,6 +97,26 @@ func licenseText(dir string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("no license file in %s", dir)
+}
+
+// lucideLicense is the license of the Lucide icons (with the Feather part),
+// which the console's and the agent window's icons follow.
+//
+//go:embed notices/lucide.txt
+var lucideLicense string
+
+// extraNotices returns what a module asks to be passed on besides its
+// license: its NOTICE file (Apache-2.0 §4d) and the licenses of files it
+// carries from others.
+func extraNotices(path, dir string) string {
+	var b strings.Builder
+	for _, name := range []string{"NOTICE", "NOTICE.txt", "NOTICE.md"} {
+		if t, err := os.ReadFile(filepath.Join(dir, name)); err == nil { // #nosec G304 -- module cache
+			fmt.Fprintf(&b, "NOTICE of %s:\n\n```\n%s\n```\n\n", path, strings.TrimSpace(string(t)))
+			break
+		}
+	}
+	return b.String()
 }
 
 func modCache() string { return goEnv("GOMODCACHE") }
@@ -125,7 +178,7 @@ func main() {
 	b.WriteString("Its programs contain the following components under their own licenses, all compatible with the AGPL-3.0.\n\n")
 	b.WriteString("| Component | Version | License |\n|---|---|---|\n")
 	b.WriteString("| Go standard library and runtime | " + goVersion + " | BSD-3-Clause |\n")
-	type entry struct{ path, version, kind, text string }
+	type entry struct{ path, version, kind, text, notice string }
 	var list []entry
 	failed := false
 	for _, p := range paths {
@@ -137,21 +190,56 @@ func main() {
 			failed = true
 			continue
 		}
-		list = append(list, entry{p, mods[p], kind, text})
+		list = append(list, entry{p, mods[p], kind, text, extraNotices(p, dir)})
 		fmt.Fprintf(&b, "| %s | %s | %s |\n", p, mods[p], kind)
+	}
+	inner, files := linkedParts(mods)
+	for _, f := range inFile {
+		if !files[filepath.Join(cache, escapePath(f.mod)+"@"+mods[f.mod], filepath.FromSlash(f.file))] {
+			fmt.Fprintf(os.Stderr, "%s/%s is no longer built into the programs: check it and update inFile\n", f.mod, f.file)
+			failed = true
+		}
 	}
 	b.WriteString("\nOther components:\n\n")
 	b.WriteString("- PostgreSQL (PostgreSQL License) is the database; with the development option `--dev-embedded-db` the server downloads PostgreSQL binaries (Zonky embedded-postgres-binaries, Apache-2.0) and runs them.\n")
-	b.WriteString("- Some icons of the console are based on Feather Icons (MIT License, see below).\n\n")
+	b.WriteString("- The Windows installers (the agent and the MaxZit Launcher) are built with WiX Toolset 5.0.2 (MS-RL) and carry unmodified WiX parts: the WixUI standard dialogs, their texts and icons (the banner and the side picture are WatchZit's own) and, in the agent installer, the custom-action library of the Util extension (setting the service's recovery during the installation). The installed programs do not use WiX. See \"WiX Toolset\" below.\n")
+	b.WriteString("- Some icons of the console are drawn after Lucide (ISC), some of which come from Feather (MIT); see \"Icons\" below.\n\n")
 	goroot := goEnv("GOROOT")
 	if t, err := os.ReadFile(filepath.Join(goroot, "LICENSE")); err == nil { // #nosec G304 -- Go installation
 		b.WriteString("## Go standard library and runtime\n\n```\n" + strings.TrimSpace(string(t)) + "\n```\n\n")
 	}
 	for _, e := range list {
 		fmt.Fprintf(&b, "## %s %s (%s)\n\n```\n%s\n```\n\n", e.path, e.version, e.kind, strings.TrimSpace(e.text))
+		b.WriteString(e.notice)
 	}
-	b.WriteString("## Feather Icons (MIT)\n\n```\n" + featherLicense + "\n```\n")
-	if err := os.WriteFile(*out, b.Bytes(), 0o644); err != nil { // #nosec G306 -- a public document
+	// License files inside modules, between a linked package and the
+	// module root (code a module carries from another project).
+	for _, n := range inner {
+		t, err := os.ReadFile(n.file) // #nosec G304 -- module cache
+		kind := detect(string(t))
+		if err != nil || kind == "" {
+			fmt.Fprintf(os.Stderr, "%s/%s: license not recognized (%v); check it by hand\n", n.mod, n.rel, err)
+			failed = true
+			continue
+		}
+		fmt.Fprintf(&b, "## %s %s, %s (%s)\n\n```\n%s\n```\n\n", n.mod, mods[n.mod], n.rel, kind, strings.TrimSpace(string(t)))
+	}
+	// Notices written into single source files instead of a license file.
+	for _, f := range inFile {
+		src, _ := os.ReadFile(filepath.Join(cache, escapePath(f.mod)+"@"+mods[f.mod], filepath.FromSlash(f.file))) // #nosec G304 -- module cache
+		text := fileNotice(string(src))
+		if text == "" || detect(text) == "" {
+			fmt.Fprintf(os.Stderr, "%s/%s: no recognized notice in the file any more; check it by hand\n", f.mod, f.file)
+			failed = true
+			continue
+		}
+		fmt.Fprintf(&b, "## %s %s, file %s (%s)\n\n%s\n\n```\n%s\n```\n\n", f.mod, mods[f.mod], f.file, detect(text), f.about, text)
+	}
+	b.WriteString("## Icons: Lucide (ISC) and Feather (MIT)\n\n```\n" + strings.TrimSpace(lucideLicense) + "\n```\n\n")
+	b.WriteString("## WiX Toolset 5.0.2 (MS-RL), in the Windows installers only\n\n" + wixParts + "\n\n```\n" + strings.TrimSpace(msrlLicense) + "\n```\n")
+	// LF everywhere (some license files have CRLF), so CI can compare it
+	// with the committed file.
+	if err := os.WriteFile(*out, bytes.ReplaceAll(b.Bytes(), []byte("\r\n"), []byte("\n")), 0o644); err != nil { // #nosec G306 -- a public document
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -160,27 +248,3 @@ func main() {
 		os.Exit(1)
 	}
 }
-
-// featherLicense is the license of Feather Icons (github.com/feathericons/feather),
-// on which some icons of the console are based.
-const featherLicense = `The MIT License (MIT)
-
-Copyright (c) 2013-2017 Cole Bemis
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.`
