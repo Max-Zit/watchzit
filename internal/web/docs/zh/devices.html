@@ -15,7 +15,7 @@
 <h2 id="discovery">发现</h2>
 <p><a href="/discovery">设备 → 发现</a>用于查找网络中的主机：添加一个范围（例如 <code>192.168.1.0/24</code>，最大 /22，或单个地址），然后立即扫描，或每天、每周扫描。WatchZit 会 Ping 每个地址，尝试常用端口（SSH、Telnet、Web、RDP、WinBox、SMB、打印机、VNC），使用您的 SNMP 配置文件查询名称、描述和制造商，并查找 DNS 名称。尚未成为设备的主机会连同名称、推测的类型和响应的服务一起列出；勾选它们并点击<b>添加为设备</b>（可选择放入某个组）：每台设备都会获得一项 Ping 检查（Ping 被阻止时为 TCP 检查）以及响应的 SNMP 配置文件。<b>隐藏</b>可将主机排除在列表之外；隐藏的主机可以重新显示。设置计划后，网络中新出现的主机会自动显示在这里。使用<a href="/docs/agents#collector">远程采集器</a>时，可选择由哪个采集器扫描某个范围：它会扫描其所在站点的网络。</p>
 <h2 id="capture">从抓包生成拓扑</h2>
-<p>管理员可以在 <a href="/discovery/capture">发现 → 从抓包生成拓扑</a> 上传网络抓包：来自 Wireshark、tcpdump 或 dumpcap 的 pcap 或 pcapng 文件，最大 200 MB。WatchZit 在文件上传时用自己的解析器读取，不保存文件。它显示抓包所在的交换机和端口，以及其他自我通告的设备（LLDP、CDP：名称、端口、VLAN、地址、平台）、主机及其 IP 和 MAC 地址和名称（ARP、DHCP、mDNS、NetBIOS）、生成树根桥（PVST+ 按 VLAN）和可能的网关。多次抓包的结果会累加，直到您清空列表。勾选主机并点击 <b>添加所选主机</b>：它们会成为带 Ping 检查的设备，可选择放入分组并放到地图上抓包所在交换机的旁边。</p>
+<p>管理员可以在 <b>发现 → 从抓包生成拓扑</b> 上传网络抓包：来自 Wireshark、tcpdump 或 dumpcap 的 pcap 或 pcapng 文件，最大 200 MB。WatchZit 在文件上传时用自己的解析器读取，不保存文件。它显示抓包所在的交换机和端口，以及其他自我通告的设备（LLDP、CDP：名称、端口、VLAN、地址、平台）、主机及其 IP 和 MAC 地址和名称（ARP、DHCP、mDNS、NetBIOS）、生成树根桥（PVST+ 按 VLAN）和可能的网关。多次抓包的结果会累加，直到您清空列表。勾选主机并点击 <b>添加所选主机</b>：它们会成为带 Ping 检查的设备，可选择放入分组并放到地图上抓包所在交换机的旁边。</p>
 <p>抓包只能看到自己的网段：在接入端口上抓几分钟可以看到交换机和该 VLAN 的广播；端口镜像（SPAN）或在上联链路上抓包能看到更多。在 Wireshark 中：捕获 → 开始，等待几分钟，然后 文件 → 另存为（pcapng）。使用 tcpdump：<code>tcpdump -i eth0 -w net.pcap</code>。</p>
 
 <h2 id="links">网页链接</h2>
