@@ -1,3 +1,4 @@
+| `screenshots/*.jpg` | console screenshots of a demo network (fictional company), for app catalogues and articles |
 # WatchZit logo
 
 Variant A (chosen by Stefan 2026-10-27): an eye with a pulse line through it — watching networks and devices, with their metrics. White symbol on an indigo square with rounded corners; the name in Inter SemiBold — "Watch" in the text color, "Zit" in indigo.
