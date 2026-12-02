@@ -58,8 +58,9 @@ jobs:
           case "$channel" in testing|latest|none) ;; *) echo "bad channel $channel"; exit 1;; esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
-          # A promoted candidate already has its image: only the tag moves.
-          if [ "$ACTION" = released ] && docker manifest inspect "$IMAGE:$version" >/dev/null 2>&1; then
+          # A promoted candidate already has its image, and a version that is
+          # published is never built again (its digest stays): only the tag moves.
+          if { [ "$ACTION" = released ] || [ "$EVENT" = workflow_dispatch ]; } && docker manifest inspect "$IMAGE:$version" >/dev/null 2>&1; then
             echo "retag=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -99,4 +100,8 @@ jobs:
         if: steps.v.outputs.retag == 'true'
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:$VERSION"
+          CHANNEL: ${{ steps.v.outputs.channel }}
+        run: |
+          if [ "$CHANNEL" != none ]; then
+            docker buildx imagetools create -t "$IMAGE:$CHANNEL" "$IMAGE:$VERSION"
+          fi
