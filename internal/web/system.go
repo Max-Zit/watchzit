@@ -339,6 +339,7 @@ type versionData struct {
 	S          UpdateSettings
 	Hours      []int
 	HelperOK   bool
+	Container  bool
 	Pending    bool
 	Last       *helper.Result
 	Source     string
@@ -352,7 +353,7 @@ type versionData struct {
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
-	d := &versionData{Version: s.Version, HelperOK: s.helperOK(), Source: s.updateSource(r.Context())}
+	d := &versionData{Version: s.Version, HelperOK: s.helperOK(), Container: s.Container, Source: s.updateSource(r.Context())}
 	if d.HelperOK {
 		d.Zones, d.Zone, d.Net = timeZones(), helper.SystemTimeZone(""), readServerNetwork()
 		d.SSH = helper.ReadSSH("")

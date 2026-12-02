@@ -24,6 +24,7 @@ type updateNotice struct {
 	Version   string // the newer release
 	Installed string
 	HelperOK  bool // the console can install it (Linux packages with the helper)
+	Container bool // the server runs in the container image
 	NotesURL  string
 }
 
@@ -76,7 +77,7 @@ func (s *Server) updateNoticeFor(ctx context.Context, u *store.User, path string
 	if !showUpdateNotice(v, hv, until, s.now()) {
 		return nil
 	}
-	return &updateNotice{Version: v, Installed: s.Version, HelperOK: s.helperOK(), NotesURL: releaseNotesURL(v)}
+	return &updateNotice{Version: v, Installed: s.Version, HelperOK: s.helperOK(), Container: s.Container, NotesURL: releaseNotesURL(v)}
 }
 
 // handleUpdateNoticeHide serves POST /settings/version/hide-notice and

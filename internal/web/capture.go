@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -224,6 +223,7 @@ func (s *Server) handleCaptureAdd(w http.ResponseWriter, r *http.Request) {
 	mapID, _ := strconv.ParseInt(r.FormValue("map"), 10, 64)
 	kinds := neighbourKinds(f.Neighbours)
 	var ids []int64
+	var added []capturedHost
 	var failed []string
 	for _, h := range f.Hosts {
 		if !want[h.MAC] || len(h.IPs) == 0 {
@@ -231,6 +231,7 @@ func (s *Server) handleCaptureAdd(w http.ResponseWriter, r *http.Request) {
 		}
 		if dv := byAddr[h.IPs[0]]; dv != nil {
 			ids = append(ids, dv.ID)
+			added = append(added, capturedHost{DeviceID: dv.ID, VLAN: h.VLAN})
 			continue
 		}
 		kind := kinds[h.MAC]
@@ -254,10 +255,11 @@ func (s *Server) handleCaptureAdd(w http.ResponseWriter, r *http.Request) {
 		_, _ = s.store.ApplyAutoTemplates(ctx, id, in.Kind)
 		s.audit(r, "device.create", "device:"+strconv.FormatInt(id, 10), "added %s (%s) from a network capture", in.Name, in.Address)
 		ids = append(ids, id)
+		added = append(added, capturedHost{DeviceID: id, VLAN: h.VLAN})
 	}
-	placed := false
+	var drawn captureDrawn
 	if mapID > 0 && len(ids) > 0 {
-		if placed, err = s.placeCaptured(ctx, mapID, ids, f.Neighbours); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if drawn, err = s.drawCaptured(ctx, mapID, added, f, lang); err != nil && !errors.Is(err, store.ErrNotFound) {
 			s.serverError(w, r, err)
 			return
 		}
@@ -268,65 +270,11 @@ func (s *Server) handleCaptureAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg := translate(lang, "%d devices added. Devices that answered SNMP can get more checks on their page (SNMP discovery).", len(ids))
-	if placed {
-		msg += " " + translate(lang, "They are on the map, next to the switch the capture was taken on when it is there.")
+	if drawn.Placed > 0 || drawn.Links > 0 {
+		msg += " " + translate(lang, "Map: %d devices placed, %d links the capture shows drawn. Hosts are grouped by VLAN without links (a capture does not tell their ports).", drawn.Placed, drawn.Links)
+	}
+	if drawn.Missing != "" {
+		msg += " " + translate(lang, "Add the switch %s as a device too, to draw the link from the capture point to it.", drawn.Missing)
 	}
 	s.redirect(w, r, back, msg)
-}
-
-// placeCaptured puts devices on a map that are not on it: next to the
-// switch the capture was taken on (an LLDP or CDP neighbour that is on the
-// map), else next to the last node.
-func (s *Server) placeCaptured(ctx context.Context, mapID int64, ids []int64, ns []capture.Neighbour) (bool, error) {
-	l, err := s.store.MapLayout(ctx, mapID)
-	if err != nil {
-		return false, err
-	}
-	on := map[int64]bool{}
-	for _, n := range l.Nodes {
-		if n.Kind == store.NodeDevice {
-			on[n.DeviceID] = true
-		}
-	}
-	byAddr, err := s.devicesByAddress(ctx)
-	if err != nil {
-		return false, err
-	}
-	var near *store.MapNode
-	for _, nb := range ns {
-		if dv := byAddr[strings.ToLower(nb.Address)]; dv != nil && nb.Address != "" {
-			for i := range l.Nodes {
-				if n := &l.Nodes[i]; n.Kind == store.NodeDevice && n.DeviceID == dv.ID {
-					near = n
-					break
-				}
-			}
-		}
-		if near != nil {
-			break
-		}
-	}
-	if near == nil {
-		near = &store.MapNode{X: 0, Y: 0}
-		if len(l.Nodes) > 0 {
-			near = &l.Nodes[len(l.Nodes)-1]
-		}
-	}
-	next := int64(-1)
-	added := 0
-	for _, id := range ids {
-		if on[id] {
-			continue
-		}
-		x, y := freeSpotNear(l, near)
-		l.Nodes = append(l.Nodes, store.MapNode{ID: next, Kind: store.NodeDevice, DeviceID: id, X: math.Round(x), Y: math.Round(y)})
-		next--
-		added++
-	}
-	if added == 0 {
-		return false, nil
-	}
-	l.SeenLink, l.SeenNode = 0, 0
-	_, err = s.store.SaveMapLayout(ctx, mapID, l)
-	return err == nil, err
 }

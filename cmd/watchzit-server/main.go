@@ -73,10 +73,24 @@ func run() error {
 	restorePass := flag.String("restore-passphrase-file", "", "file with the passphrase of an encrypted backup (or set WATCHZIT_BACKUP_PASSPHRASE)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	runHelper := flag.Bool("helper", false, "root helper: handle a request of the console (updates, time zone, network) and exit; started by watchzit-helper.service")
+	healthcheck := flag.Bool("healthcheck", false, "container image: exit 0 when the console answers (used by HEALTHCHECK)")
+	showToken := flag.Bool("setup-token", false, "print the setup token (until the first administrator exists) and exit")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Println("watchzit-server", version)
+		return nil
+	}
+	raiseCaps()
+	if *healthcheck {
+		return checkHealth(*dataDir)
+	}
+	if *showToken {
+		b, err := os.ReadFile(filepath.Join(*dataDir, "setup-token.txt")) // #nosec G304 -- our data directory
+		if err != nil {
+			return errors.New("no setup token: the first administrator exists already (or the server has not started yet)")
+		}
+		fmt.Print(string(b))
 		return nil
 	}
 	if *devNo2FA && !*devDB {
@@ -123,11 +137,26 @@ func run() error {
 	if *restoreFile != "" {
 		return restoreBackup(ctx, *restoreFile, *restorePass, *dataDir, *dbURL)
 	}
+	if inContainer() {
+		if name, err := backupBeforeMigration(ctx, *dbURL, *dataDir, version); err != nil {
+			return err
+		} else if name != "" {
+			log.Warn("backed up the console before this version changes the database", "file", filepath.Join(*dataDir, "backups", name))
+		}
+		if err := syncImageDownloads(filepath.Join(*dataDir, "downloads")); err != nil {
+			log.Warn("cannot copy the agent installers of the image", "err", err)
+		}
+	}
 	st, err := store.Open(ctx, *dbURL)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	if inContainer() {
+		if err := recordVersion(*dataDir, version); err != nil {
+			log.Warn("cannot record the version in the data directory", "err", err)
+		}
+	}
 	key, created, err := store.LoadOrCreateSecretKey(*dataDir)
 	if err != nil {
 		return fmt.Errorf("secret key: %w", err)
@@ -191,6 +220,7 @@ func run() error {
 		return err
 	}
 	srv.Version = version
+	srv.Container = inContainer()
 	srv.Alerts = alerts
 	alerts.Notify = srv.Notify
 	alerts.History = srv.MetricHistory

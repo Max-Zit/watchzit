@@ -21,6 +21,13 @@
 <p>アプライアンスは、すぐに使えるイメージです（WatchZit、PostgreSQL、自動セキュリティ更新を備えた Debian）。VMware、Proxmox、Hyper-V にインポートして起動し、画面のメニューに従ってください。メニューにはコンソールのアドレスとセットアップトークンが表示され、ネットワークも設定できます。</p>
 <p>イメージ：<b>OVA</b>（VMware ESXi、Workstation、VirtualBox）、<b>qcow2</b>（Proxmox、KVM）、<b>VHDX</b>（Hyper-V 第 1 世代）、および新しい VM や物理サーバーにアプライアンスをインストールする <b>ISO</b>（最初のディスクは消去されます）。CPU 2 個、メモリー 2 GB、16 GB 以上のディスクを割り当ててください。より大きなディスクは自動的に使用されます。画面で <code>wzadmin</code> として初期パスワード <code>watchzit</code> でサインインすると、すぐに新しいパスワードを設定するよう求められます。メニューでは、ネットワーク（DHCP または固定アドレス）、サーバー名、タイムゾーン、SSH（オン／オフ、ポート）を設定でき、admin などのコンソールユーザーに新しいパスワードを設定することもできます（その際、すべてのサインインブロックが解除されます）。ネットワーク、SSH、OS の更新、信頼された証明書はコンソールでも設定できます（「ユーザー、設定、更新」を参照）。SSH では root でのサインインはできません。</p>
 
+<h2 id="docker">Docker</h2>
+<p>1.7.0 以降の各リリースには公式のコンテナイメージ <code>ghcr.io/max-zit/watchzit</code> があります（タグ: バージョン、正式リリースは <code>latest</code>、リリース候補は <code>testing</code>）。中身はサーバーだけでシェルはなく、特権のないユーザーとして動作します。リポジトリの <code>packaging/docker</code> フォルダから <code>docker-compose.yml</code> と <code>.env.example</code> を取得し、<code>.env.example</code> を <code>.env</code> にコピーしてデータベースのパスワードを設定し、起動します。</p>
+<pre>docker compose up -d
+docker compose exec watchzit watchzit-server -setup-token</pre>
+<p>Compose は PostgreSQL 17 とサーバーを 2 つのボリューム（データベースと、証明書・秘密鍵・ダウンロード・ログ・コンソールのバックアップを置くデータフォルダ）で起動します。更新は <code>docker compose pull</code> の後に <code>docker compose up -d</code> です。コンソールは新しいバージョンを知らせますが、自分ではインストールしません。新しいバージョンがデータベースを変更する前に、サーバーはデータボリュームの <code>backups</code> フォルダにコンソールのバックアップを書き込みます。</p>
+<p>通常の Docker ネットワークと公開ポートで、ping、SNMP、検出、ネットワーク経路、エージェント、Web とサービスのチェック、マップ、キャプチャのアップロードが動作します。Syslog、SNMP トラップ、フローには、UDP ポートの公開（docker-compose.yml に行があります）とコンソールでの有効化も必要です。Docker に IPv6 ネットワークがないときの IPv6 デバイスや、syslog・トラップ・フローがデバイス自身ではなく Docker ゲートウェイのアドレスで届くときは、ホストネットワーク（<code>network_mode: host</code>）を使ってください。ping には追加の権限は不要です。ネットワーク経路（traceroute）には NET_RAW 権限が必要で、Docker は既定でこれを与えます（cap_drop: ALL の場合は cap_add: NET_RAW で戻してください）。アプライアンスの設定（ネットワーク、タイムゾーン、SSH、OS の更新）はコンテナのコンソールにはありません。それらはホスト側で管理します。</p>
+
 <h2 id="first-sign-in">最初のサインイン</h2>
 <ol>
   <li><code>https://&lt;サーバー&gt;:8443</code> を開きます。ブラウザーが自己署名証明書について一度だけ警告するので、受け入れます。</li>

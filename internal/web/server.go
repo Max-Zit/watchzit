@@ -57,7 +57,9 @@ type Server struct {
 	// DownloadsDir holds the agent installers offered in the console.
 	DownloadsDir string
 	// DevNo2FA skips the second factor (development server only).
-	DevNo2FA   bool
+	DevNo2FA bool
+	// Container: the server runs in the container image (updated by pulling a new image).
+	Container  bool
 	setupToken string
 	// DataDir is the server's data directory (the root helper's requests).
 	DataDir string

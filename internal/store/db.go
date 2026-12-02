@@ -34,6 +34,20 @@ type Store struct {
 
 // Open connects to PostgreSQL and applies pending migrations.
 func Open(ctx context.Context, url string) (*Store, error) {
+	s, err := Connect(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.migrate(ctx); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Connect connects to PostgreSQL without changing the database (a backup
+// before an update migrates it).
+func Connect(ctx context.Context, url string) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
@@ -49,12 +63,19 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		pool.Close()
 		return nil, fmt.Errorf("database: %w", err)
 	}
-	s := &Store{db: pool, now: time.Now}
-	if err := s.migrate(ctx); err != nil {
-		pool.Close()
-		return nil, err
+	return &Store{db: pool, now: time.Now}, nil
+}
+
+// AppliedSchema is the newest migration applied to the database, 0 for an
+// empty database.
+func (s *Store) AppliedSchema(ctx context.Context) (int, error) {
+	var exists bool
+	if err := s.db.QueryRow(ctx, `SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&exists); err != nil || !exists {
+		return 0, err
 	}
-	return s, nil
+	var v int
+	err := s.db.QueryRow(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&v)
+	return v, err
 }
 
 // Close closes the pool.

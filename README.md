@@ -15,7 +15,7 @@
 
 **Free, open-source, self-hosted network and infrastructure monitoring** — a network map like The Dude, metrics and alerts like Zabbix, dashboards like Grafana, in one web console that is easy to install.
 
-WatchZit watches routers, switches, firewalls, servers, printers, UPSs and services over ping, SNMP, HTTP and a small agent, draws them on live network maps, keeps their measurements for years, and tells you when something breaks — by email, chat or webhook. It runs on one Linux server or as a ready-made appliance for VMware, Proxmox and Hyper-V.
+WatchZit watches routers, switches, firewalls, servers, printers, UPSs and services over ping, SNMP, HTTP and a small agent, draws them on live network maps, keeps their measurements for years, and tells you when something breaks — by email, chat or webhook. It runs on one Linux server, as a ready-made appliance for VMware, Proxmox and Hyper-V, or in Docker.
 
 WatchZit is made by [MaxZit](https://maxzit.com), like [BackupZit](https://github.com/Max-Zit/backupzit) and [RMMZit](https://github.com/Max-Zit/rmmzit).
 
@@ -30,6 +30,7 @@ WatchZit is made by [MaxZit](https://maxzit.com), like [BackupZit](https://githu
   - [2. Appliance ISO](#2-appliance-iso)
   - [3. Install script](#3-install-script-existing-linux-server)
   - [4. Packages by hand](#4-packages-by-hand)
+  - [5. Docker](#5-docker)
 - [First sign-in](#first-sign-in)
 - [The appliance: setup menu and settings](#the-appliance-setup-menu-and-settings)
 - [Agents](#agents)
@@ -40,7 +41,7 @@ WatchZit is made by [MaxZit](https://maxzit.com), like [BackupZit](https://githu
 ## Features
 
 - **Network maps:** devices on maps with live state and traffic on the cables, real pictures of some 3,500 device models (ports and drive bays drawn where they are), racks, hypervisors with their virtual machines, HA groups, VLANs and VXLAN, submaps, the path between two devices, kiosk displays for a monitoring TV; maps can draw their devices and links by themselves from LLDP/CDP neighbours and the MAC addresses switch ports learnt.
-- **Discovery:** ping sweeps, SNMP, LLDP/CDP and ARP neighbours; suggested links between devices; **topology from a network capture** — upload a pcap or pcapng file (Wireshark, tcpdump) and WatchZit shows the switch and port it was taken on, the hosts with addresses and names (ARP, DHCP, mDNS, NetBIOS), spanning tree roots and the gateway, ready to add and put on a map (the file is read as it arrives and not kept).
+- **Discovery:** ping sweeps, SNMP, LLDP/CDP and ARP neighbours; suggested links between devices; **topology from a network capture** — upload a pcap or pcapng file (Wireshark, tcpdump) and WatchZit shows the switch and port it was taken on, the hosts with addresses and names (ARP, DHCP, mDNS, NetBIOS), spanning tree roots and the gateway, ready to add and put on a map that draws only what the capture shows: the capture point linked to its switch with port and VLAN, the other LLDP/CDP neighbours, the root bridge, and the hosts grouped by VLAN (the file is read as it arrives and not kept).
 - **Switching and wireless:** spanning tree root bridge, topology changes and the role of every port (STP, RSTP, Cisco PVST+ per VLAN; blocked links dashed on maps); port security of Cisco, ArubaOS-Switch, Aruba AOS-CX, FortiSwitch (through FortiGate) and MikroTik with alerts on violations and ports shut down; access points of Cisco AireOS / Catalyst 9800, MikroTik CAPsMAN and UniFi controllers, added under their controller on maps.
 - **Clock and NTP:** the clock offset of devices (SNMP, CISCO-NTP-MIB), of NTP servers and of agent machines against the console, with alerts above 5 s and 60 s.
 - **Checks:** ping, TCP, HTTP(S) with text and certificate expiry, web scenarios (sign in and go through a web application step by step), DNS, SNMP v1/v2c/v3 (interfaces, CPU, memory, disks, temperatures, UPS, printers), MikroTik RouterOS, PostgreSQL, MySQL/MariaDB, JSON APIs (FortiGate and other REST APIs). The VRRP role of a device (master or backup) is read over SNMP and the RouterOS API and shown on its HA group.
@@ -64,7 +65,7 @@ WatchZit is made by [MaxZit](https://maxzit.com), like [BackupZit](https://githu
 
 ## Installation
 
-Choose one of four ways. The first one is the fastest.
+Choose one of five ways. The first one is the fastest.
 
 | Way | Best for | Needs |
 |---|---|---|
@@ -72,6 +73,7 @@ Choose one of four ways. The first one is the fastest.
 | **2. Appliance ISO** | a new VM or a physical server, unattended | internet access during installation |
 | **3. Install script** | an existing Debian, Ubuntu, AlmaLinux or Rocky Linux server | root and internet access |
 | **4. Packages by hand** | your own PostgreSQL, configuration management, offline servers | the server package from the release |
+| **5. Docker** | Docker hosts and NAS systems | Docker Compose; see what works in a container |
 
 **Requirements:** a VM or server with 2 vCPU, 2 GB RAM and a 16 GB or larger disk; the appliance uses a bigger disk by itself. Browsers reach the console on **TCP 8443**, agents on **TCP 8444**.
 
@@ -168,6 +170,33 @@ systemctl enable --now watchzit-server
 
 On AlmaLinux and Rocky Linux PostgreSQL must accept passwords on 127.0.0.1: change `ident` to `scram-sha-256` in `/var/lib/pgsql/data/pg_hba.conf` and restart PostgreSQL.
 
+### 5. Docker
+
+Every release from 1.7.0 on has an official container image, `ghcr.io/max-zit/watchzit`: tags per version, `latest` for official releases and `testing` for release candidates. It is built in CI from the same signed server package as the appliance, holds only the server (no shell) and runs as an unprivileged user (any user works, for example 568 on TrueNAS, when the data volume belongs to it).
+
+Put [docker-compose.yml](packaging/docker/docker-compose.yml) and [.env.example](packaging/docker/.env.example) into a folder, copy `.env.example` to `.env`, set `DB_PASSWORD`, then:
+
+```
+docker compose up -d
+docker compose exec watchzit watchzit-server -setup-token
+```
+
+Compose starts PostgreSQL 17 and the server with two volumes (the database; the data folder with certificates, the secret key, downloads, logs and console backups). **Updating:** `docker compose pull && docker compose up -d`. The console shows new versions but does not install them in a container. Before a new version changes the database, the server writes a console backup to `backups/` in the data volume.
+
+What works in a container:
+
+| | Usual Docker network (published ports) | Host network (`network_mode: host`) |
+|---|---|---|
+| Console, agents, ping, SNMP, discovery, web and service checks, maps, capture uploads | yes | yes |
+| Network path (traceroute) | yes (needs `NET_RAW`, which Docker gives by default; the Docker gateway shows as the first hop) | yes |
+| Syslog, SNMP traps, NetFlow/IPFIX, sFlow | yes, after publishing their UDP ports (lines in the compose file) and switching them on in the console | yes |
+| Source address of syslog, traps and flows | the device's own on a usual Docker setup; the Docker gateway's on some (for example without iptables) — then use the host network | the device's own |
+| IPv6 devices | only when Docker has an IPv6 network | yes |
+| Appliance settings in the console (network, time zone, SSH, OS updates, installing updates) | no — the host and `docker compose pull` take care of them | no |
+
+Ping needs no extra rights (Docker allows unprivileged ICMP sockets). The server program carries `NET_RAW` (for the network path) and `NET_BIND_SERVICE` (syslog on 514 and traps on 162 with the host network; on a Docker network low ports need nothing) as permitted file capabilities and raises them itself when the container has them; with `cap_drop: [ALL]` everything else still works. Nothing runs privileged. Tested with Docker 26 (Debian 13), also as user 568 with `no-new-privileges`. The image's base is Google's distroless `static-debian13`, pinned by digest; see [SOURCE-CODE.txt](packaging/docker/SOURCE-CODE.txt).
+
+
 ## First sign-in
 
 1. Open `https://<server>:8443`. The browser warns once about the console's own certificate; accept it (later you can install a trusted one, see below).
@@ -209,13 +238,13 @@ The code holds the server's address and the fingerprint of its agent certificate
 
 ## Updates
 
-WatchZit checks for new releases itself and shows them under **Settings → Updates and server**. Administrators also see a notice at the top of every console page while a newer version is available (× hides it for 5 days). The console asks the update source every six hours (after a restart only once six hours have passed) and sends nothing but the download request. Only releases signed with the WatchZit release key are installed. Before installing, the server backs up its database and program; if the new version does not start, it goes back to the old one by itself.
+WatchZit checks for new releases itself and shows them under **Settings → Updates and server**. Administrators also see a notice at the top of every console page while a newer version is available (× hides it for 5 days). The console asks the update source every six hours (after a restart only once six hours have passed) and sends nothing but the download request. Only releases signed with the WatchZit release key are installed. Before installing, the server backs up its database and program; if the new version does not start, it goes back to the old one by itself. In a container, update with `docker compose pull && docker compose up -d` (see [Docker](#5-docker)).
 
 ## Requirements and ports
 
 | Part | Supported |
 |---|---|
-| Server | Debian 12+, Ubuntu 22.04+, AlmaLinux / Rocky Linux 9+ (x86-64), PostgreSQL 13+; or the appliance |
+| Server | Debian 12+, Ubuntu 22.04+, AlmaLinux / Rocky Linux 9+ (x86-64), PostgreSQL 13+; or the appliance; or the container image (Docker, x86-64) |
 | Hypervisors for the appliance | VMware ESXi 6.7+ and Workstation, Proxmox VE / KVM, Hyper-V (generation 1), VirtualBox |
 | Agent | Windows 10/11 and Windows Server (x86-64); Linux x86-64 and arm64 with systemd |
 | Browsers | current Chrome, Edge, Firefox, Safari |

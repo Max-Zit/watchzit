@@ -195,7 +195,7 @@ func (s *Server) diagInfo(ctx context.Context, w io.Writer, now time.Time) error
 	host, _ := os.Hostname()
 	fmt.Fprintf(w, "WatchZit server %s\r\nCreated: %s\r\nHost: %s (%s/%s, %s)\r\nTime zone: %s\r\nDatabase: %s\r\n",
 		s.Version, now.Format(time.RFC3339), host, runtime.GOOS, runtime.GOARCH, runtime.Version(), now.Format("MST -07:00"), s.store.DBInfo(ctx))
-	fmt.Fprintf(w, "Console: %s (running), agents: %s (running)\r\nRoot helper: %v\r\nAppliance: %v\r\n", s.RunningMgmt, s.RunningAgent, s.helperOK(), helper.IsAppliance(""))
+	fmt.Fprintf(w, "Console: %s (running), agents: %s (running)\r\nRoot helper: %v\r\nAppliance: %v\r\nContainer: %v\r\n", s.RunningMgmt, s.RunningAgent, s.helperOK(), helper.IsAppliance(""), s.Container)
 	if n, err := s.Network(ctx); err == nil {
 		fmt.Fprintf(w, "Allowed console networks: %s\r\nAllowed agent networks: %s\r\n", strings.Join(n.MgmtAllowed, " "), strings.Join(n.AgentAllowed, " "))
 	}

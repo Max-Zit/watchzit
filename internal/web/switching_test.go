@@ -87,9 +87,46 @@ func TestCaptureImport(t *testing.T) {
 	if kinds["pc-ana 10.0.0.50"] != "other" || kinds["core-sw1 10.0.0.2"] != "switch" {
 		t.Fatalf("devices %v", kinds)
 	}
+	// the map shows what the capture shows: the capture point linked to the
+	// switch (its port and VLAN), the root note at the switch (its LLDP
+	// chassis is the root's MAC), the host under it by VLAN, without a link
 	l, _ := e.st.MapLayout(ctx, m)
-	if len(l.Nodes) != 2 {
+	var sw, pc, point *store.MapNode
+	labels := map[string]bool{}
+	for i := range l.Nodes {
+		n := &l.Nodes[i]
+		switch {
+		case n.Kind == store.NodeDevice && devName(t, e, n.DeviceID) == "core-sw1":
+			sw = n
+		case n.Kind == store.NodeDevice && devName(t, e, n.DeviceID) == "pc-ana":
+			pc = n
+		case n.Kind == store.NodeItem && n.Label == "Capture point":
+			point = n
+		case n.Kind == store.NodeLabel:
+			labels[n.Label] = true
+		}
+	}
+	if sw == nil || pc == nil || point == nil || len(l.Nodes) != 5 {
 		t.Fatalf("map nodes %+v", l.Nodes)
+	}
+	if !labels["Spanning tree root · VLAN 20"] || !labels["No VLAN tag"] {
+		t.Fatalf("map labels %v", labels)
+	}
+	if len(l.Links) != 1 || l.Links[0].A != point.ID || l.Links[0].B != sw.ID || l.Links[0].Label != "Gi1/0/12 · VLAN 20" {
+		t.Fatalf("map links %+v", l.Links)
+	}
+	if pc.Y <= sw.Y || point.Y >= sw.Y {
+		t.Fatalf("layout: point %v,%v switch %v,%v host %v,%v", point.X, point.Y, sw.X, sw.Y, pc.X, pc.Y)
+	}
+	// adding again changes nothing
+	c.post("/discovery/capture/add", "do", "add", "mac", "3c:52:82:00:00:01", "map", itoa64(m))
+	if l2, _ := e.st.MapLayout(ctx, m); len(l2.Nodes) != 5 || len(l2.Links) != 1 {
+		t.Fatalf("second add: %d nodes %d links", len(l2.Nodes), len(l2.Links))
+	}
+	// the other neighbour becomes a device: linked to the capture point
+	c.post("/discovery/capture/add", "do", "add", "mac", "00:aa:bb:cc:dd:01", "map", itoa64(m))
+	if l3, _ := e.st.MapLayout(ctx, m); len(l3.Nodes) != 6 || len(l3.Links) != 2 || l3.Links[1].Label != "TenGigabitEthernet1/1/1 · VLAN 30" {
+		t.Fatalf("third add: %+v", l3.Links)
 	}
 	// already devices: not offered again
 	if b := c.get("/discovery/capture").body; strings.Contains(b, `value="3c:52:82:00:00:01"`) {
@@ -302,4 +339,13 @@ func TestDiscoverAddsEveryKind(t *testing.T) {
 	if cs3, _ := e.st.DeviceChecks(ctx, dev); len(cs3) != before {
 		t.Error("a non-SNMP check was added from the discovery form")
 	}
+}
+
+func devName(t *testing.T, e *env, id int64) string {
+	t.Helper()
+	d, err := e.st.DeviceByID(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.Name
 }

@@ -53,7 +53,8 @@ type Neighbour struct {
 	PortDesc string `json:"port_desc,omitempty"`
 	Address  string `json:"address,omitempty"` // management address
 	Platform string `json:"platform,omitempty"`
-	MAC      string `json:"mac,omitempty"` // the frame's source
+	MAC      string `json:"mac,omitempty"`     // the frame's source
+	Chassis  string `json:"chassis,omitempty"` // LLDP chassis ID when it is a MAC address (the bridge address)
 	VLAN     int    `json:"vlan,omitempty"`
 	Caps     string `json:"caps,omitempty"` // router, switch, phone …
 }
@@ -280,11 +281,14 @@ type state struct {
 	roots    map[string]*STPRoot
 	arpAsked map[string]map[string]bool // target IP → who asked
 	routers  map[string]int             // DHCP router option
+	// forwarded: per source MAC the IPv4 source addresses its frames carry;
+	// a router forwards packets of many addresses with its own MAC
+	forwarded map[string]map[netip.Addr]bool
 }
 
 func newState() *state {
 	return &state{hosts: map[string]*Host{}, nbrs: map[string]*Neighbour{}, roots: map[string]*STPRoot{},
-		arpAsked: map[string]map[string]bool{}, routers: map[string]int{}}
+		arpAsked: map[string]map[string]bool{}, routers: map[string]int{}, forwarded: map[string]map[netip.Addr]bool{}}
 }
 
 func (st *state) host(mac net.HardwareAddr) *Host {
@@ -510,6 +514,9 @@ func (st *state) lldp(src net.HardwareAddr, p []byte, vlan int) {
 		case 1:
 			if len(v) > 1 {
 				chassis = idText(v[0], v[1:], 4)
+				if v[0] == 4 && len(v) == 7 {
+					n.Chassis = net.HardwareAddr(v[1:]).String()
+				}
 			}
 		case 2:
 			if len(v) > 1 {
@@ -718,10 +725,19 @@ func (st *state) ipv4(src net.HardwareAddr, p []byte, vlan int) {
 			return
 		}
 	}
+	sip, _ := netip.AddrFromSlice(p[12:16])
+	if len(src) == 6 && src[0]&1 == 0 && sip.IsValid() && !sip.IsUnspecified() {
+		k := src.String()
+		if st.forwarded[k] == nil && len(st.forwarded) < MaxHosts {
+			st.forwarded[k] = map[netip.Addr]bool{}
+		}
+		if m := st.forwarded[k]; m != nil && len(m) < 64 {
+			m[sip] = true
+		}
+	}
 	if binary.BigEndian.Uint16(p[6:8])&0x1fff != 0 || p[9] != 17 {
 		return // a later fragment, or not UDP
 	}
-	sip, _ := netip.AddrFromSlice(p[12:16])
 	u := p[ihl:total]
 	if len(u) < 8 {
 		return
@@ -850,12 +866,37 @@ func (st *state) finish() *Finding {
 		f.Roots = append(f.Roots, *r)
 	}
 	sort.Slice(f.Roots, func(i, j int) bool { return f.Roots[i].VLAN < f.Roots[j].VLAN })
-	// the gateway: what DHCP names, else the address most hosts ask for
+	// the gateway: what DHCP names, else the host whose frames carry packets
+	// of many other addresses (it forwards them), else the address most
+	// hosts ask for (that one fails on a capture taken on a server that
+	// many hosts talk to, such as the monitoring server itself)
 	best := 0
 	for ip, n := range st.routers {
 		if n > best || (n == best && ip < f.Gateway) {
 			f.Gateway, best = ip, n
 		}
+	}
+	if f.Gateway == "" {
+		for mac, ips := range st.forwarded {
+			h := st.hosts[mac]
+			if h == nil || len(h.IPs) == 0 {
+				continue
+			}
+			own := map[string]bool{}
+			for _, ip := range h.IPs {
+				own[ip] = true
+			}
+			n := 0
+			for ip := range ips {
+				if !own[ip.String()] {
+					n++
+				}
+			}
+			if n >= 3 && (n > best || (n == best && h.IPs[0] < f.Gateway)) {
+				f.Gateway, best = h.IPs[0], n
+			}
+		}
+		best = 0
 	}
 	if f.Gateway == "" {
 		for ip, who := range st.arpAsked {

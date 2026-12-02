@@ -549,7 +549,7 @@ func init() {
 }
 
 // metricNames are the display names of metrics (translated in templates).
-var metricNames = map[string]string{"rtt_ms": "Response time", "loss_pct": "Packet loss", "connect_ms": "Connect time",
+var metricNames = map[string]string{"rtt_ms": "Response time", "loss_pct": "Packet loss", "hops": "Hops", "path_changed": "Path changed", "connect_ms": "Connect time",
 	"response_ms": "Response time", "uptime_s": "Uptime", "in_bps": "Traffic in", "out_bps": "Traffic out", "in_err": "Errors in", "out_err": "Errors out",
 	"cpu_pct": "CPU load", "used_pct": "Used", "used_b": "Used space", "value": "Value",
 	"mem_pct": "Memory used", "swap_pct": "Swap used", "mem_used_b": "Memory used (bytes)", "load1": "Load average", "running": "Running",

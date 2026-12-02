@@ -116,3 +116,26 @@ func FuzzRead(f *testing.F) {
 		}
 	})
 }
+
+// TestGatewayOnBusyServer: a capture taken on a server many hosts talk to
+// (they all ask for its address) still names the router: the host whose
+// frames carry packets of other addresses.
+func TestGatewayOnBusyServer(t *testing.T) {
+	fs := [][]byte{
+		arpFrame("3c:52:82:00:00:01", "10.0.0.50", "10.0.0.9"),
+		arpFrame("3c:52:82:00:00:02", "10.0.0.51", "10.0.0.9"),
+		arpFrame("3c:52:82:00:00:03", "10.0.0.52", "10.0.0.9"),
+		arpFrame("3c:52:82:00:00:04", "10.0.0.53", "10.0.0.9"),
+		arpFrame("00:0c:42:aa:bb:cc", "10.0.0.1", "10.0.0.9"),
+	}
+	for _, src := range []string{"1.1.1.1", "8.8.8.8", "9.9.9.9", "52.1.2.3"} {
+		fs = append(fs, eth("3c:52:82:00:00:09", "00:0c:42:aa:bb:cc", 0x0800, udp(src, "10.0.0.9", 53, 40000, []byte("answer"))))
+	}
+	f, err := Read(bytes.NewReader(pcapFile(fs)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Gateway != "10.0.0.1" {
+		t.Fatalf("gateway %q, want 10.0.0.1", f.Gateway)
+	}
+}

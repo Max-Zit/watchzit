@@ -1,0 +1,60 @@
+# WatchZit server with its PostgreSQL database.
+#
+#   1. Put this file and .env (from .env.example) into a folder.
+#   2. docker compose up -d
+#   3. Open https://<this host>:8443 and finish the setup with the setup token:
+#      docker compose exec watchzit watchzit-server -setup-token
+#      (or: docker compose logs watchzit)
+#
+# Update: docker compose pull && docker compose up -d
+# Guide: https://github.com/Max-Zit/watchzit (in the console: Guide -> Installing)
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: watchzit
+      POSTGRES_DB: watchzit
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U watchzit -d watchzit"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  watchzit:
+    image: ghcr.io/max-zit/watchzit:${WATCHZIT_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WATCHZIT_DB: postgres://watchzit:${DB_PASSWORD}@db:5432/watchzit?sslmode=disable
+      TZ: ${TZ:-UTC}
+    # The network path (traceroute) needs raw ICMP sockets; Docker gives
+    # NET_RAW by default, it is named here so it stays when defaults change.
+    # Ping works without it.
+    cap_add:
+      - NET_RAW
+    ports:
+      - "8443:8443"   # console: keep it inside your own networks
+      - "8444:8444"   # agent endpoint: open it where agents connect from
+      # Receivers, when switched on in the console (Settings -> Syslog and traps, Traffic flows):
+      # - "514:514/udp"     # syslog
+      # - "162:162/udp"     # SNMP traps
+      # - "2055:2055/udp"   # NetFlow / IPFIX
+      # - "6343:6343/udp"   # sFlow
+    volumes:
+      - data:/var/lib/watchzit
+    # Host network instead of the ports above (remove "ports:"): needed for
+    # IPv6 devices when Docker has no IPv6 network, and when syslog, traps or
+    # flows arrive with the address of the Docker gateway instead of the
+    # device's own. Then also set WATCHZIT_DB to @127.0.0.1:5432 and publish
+    # the database only on 127.0.0.1 (ports: ["127.0.0.1:5432:5432"] under db).
+    # network_mode: host
+
+volumes:
+  db:
+  data:
