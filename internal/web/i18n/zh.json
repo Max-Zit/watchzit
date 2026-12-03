@@ -1631,6 +1631,8 @@
   "Where WatchZit writes its logs, and a file for support. Passwords, communities, tokens, enrollment codes and keys are removed from everything shown here and from the file; saved device configurations are not included.": "WatchZit 写入日志的位置，以及用于技术支持的文件。此处显示的所有内容和文件中都已删除密码、团体名、令牌、注册码和密钥；不包含已保存的设备配置。",
   "Where the logs are": "日志的位置",
   "Where the number is": "数值所在位置",
+  "Whether flows are received and on which ports is set by the server's start options (-netflow-listen, -sflow-listen, for example in a container platform). The other settings here still apply.": "是否接收流量以及使用哪些端口，由服务器的启动选项决定（-netflow-listen、-sflow-listen，例如在容器平台中）。此处的其他设置仍然有效。",
+  "Which receivers run and on which ports is set by the server's start options (-syslog-listen, -trap-listen, for example in a container platform). The other settings here still apply.": "运行哪些接收器以及使用哪些端口，由服务器的启动选项决定（-syslog-listen、-trap-listen，例如在容器平台中）。此处的其他设置仍然有效。",
   "Whole configuration": "完整配置",
   "Whole width": "全宽",
   "Widget": "小部件",

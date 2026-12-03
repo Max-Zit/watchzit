@@ -19,6 +19,7 @@ const settingLogs = "logs"
 func (s *Server) LogConfig(ctx context.Context) logrecv.Config {
 	c := logrecv.Defaults()
 	_ = s.store.GetSetting(ctx, settingLogs, &c)
+	s.Receivers.applyLogs(&c)
 	return c
 }
 
@@ -28,10 +29,11 @@ type logSettingsData struct {
 	Dropped  int
 	Err      string
 	Off      bool // no receiver (development server without it)
+	Fixed    bool // receivers and ports come from the server's command line
 }
 
 func (s *Server) handleLogSettings(w http.ResponseWriter, r *http.Request) {
-	d := &logSettingsData{C: s.LogConfig(r.Context()), Off: s.Logs == nil}
+	d := &logSettingsData{C: s.LogConfig(r.Context()), Off: s.Logs == nil, Fixed: s.Receivers.Set()}
 	if s.Logs != nil {
 		_, d.Received, d.Dropped, d.Err = s.Logs.Status()
 	}
@@ -42,6 +44,12 @@ func (s *Server) handleLogSettingsSave(w http.ResponseWriter, r *http.Request) {
 	const back = "/settings/logs"
 	c := logrecv.Config{Syslog: r.FormValue("syslog") == "1", Traps: r.FormValue("traps") == "1", Unknown: r.FormValue("unknown") == "1",
 		SyslogPort: formInt(r, "syslog_port"), TrapPort: formInt(r, "trap_port"), KeepDays: formInt(r, "keep_days")}
+	if s.Receivers.Set() {
+		// receivers and ports are the command line's: keep the saved ones
+		saved := logrecv.Defaults()
+		_ = s.store.GetSetting(r.Context(), settingLogs, &saved)
+		c.Syslog, c.SyslogPort, c.Traps, c.TrapPort = saved.Syslog, saved.SyslogPort, saved.Traps, saved.TrapPort
+	}
 	for _, x := range strings.FieldsFunc(r.FormValue("communities"), func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
 		if len(c.Communities) < 20 && len(x) <= 64 {
 			c.Communities = append(c.Communities, x)
@@ -61,7 +69,7 @@ func (s *Server) handleLogSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "settings.logs", "settings", "syslog %v (port %d), traps %v (port %d), keep %d days", c.Syslog, c.SyslogPort, c.Traps, c.TrapPort, c.KeepDays)
 	if s.Logs != nil {
-		if err := s.Logs.Apply(c); err != nil {
+		if err := s.Logs.Apply(s.LogConfig(r.Context())); err != nil {
 			s.redirectErr(w, r, back, translate(s.lang(r, userFrom(r)), "Saved, but: %s", err.Error()))
 			return
 		}

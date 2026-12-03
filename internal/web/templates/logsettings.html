@@ -11,15 +11,16 @@
   {{if .Data.Off}}<p class="flash info">{{.T "This server does not receive messages."}}</p>{{else}}
   <p class="small">{{.T "Received since the start"}}: <b>{{.Data.Received}}</b>{{if .Data.Dropped}} · <span class="warntext">{{.T "dropped (too many at once)"}}: {{.Data.Dropped}}</span>{{end}}</p>
   {{with .Data.Err}}<div class="flash err" role="alert">{{template "icon" "alert"}}<span>{{.}}</span></div>{{end}}{{end}}
+  {{if .Data.Fixed}}<p class="flash info">{{.T "Which receivers run and on which ports is set by the server's start options (-syslog-listen, -trap-listen, for example in a container platform). The other settings here still apply."}}</p>{{end}}
   <form method="post" action="/settings/logs" class="stack">
     <div class="cols">
       <fieldset class="box"><legend>Syslog</legend>
-        <label class="check"><input type="checkbox" name="syslog" value="1" {{if $c.Syslog}}checked{{end}}>{{.T "Receive syslog messages"}}</label>
-        <label>{{.T "UDP port"}}<input type="number" name="syslog_port" value="{{$c.SyslogPort}}" min="1" max="65535"></label>
+        <label class="check"><input type="checkbox" name="syslog" value="1" {{if $c.Syslog}}checked{{end}} {{if .Data.Fixed}}disabled{{end}}>{{.T "Receive syslog messages"}}</label>
+        <label>{{.T "UDP port"}}<input type="number" name="syslog_port" value="{{$c.SyslogPort}}" min="1" max="65535" {{if .Data.Fixed}}disabled{{end}}></label>
       </fieldset>
       <fieldset class="box"><legend>{{.T "SNMP traps"}}</legend>
-        <label class="check"><input type="checkbox" name="traps" value="1" {{if $c.Traps}}checked{{end}}>{{.T "Receive SNMP traps and informs (v1, v2c)"}}</label>
-        <label>{{.T "UDP port"}}<input type="number" name="trap_port" value="{{$c.TrapPort}}" min="1" max="65535"></label>
+        <label class="check"><input type="checkbox" name="traps" value="1" {{if $c.Traps}}checked{{end}} {{if .Data.Fixed}}disabled{{end}}>{{.T "Receive SNMP traps and informs (v1, v2c)"}}</label>
+        <label>{{.T "UDP port"}}<input type="number" name="trap_port" value="{{$c.TrapPort}}" min="1" max="65535" {{if .Data.Fixed}}disabled{{end}}></label>
         <label>{{.T "Communities"}} <small>{{.T "optional"}}</small><input name="communities" value="{{range $i, $x := $c.Communities}}{{if $i}}, {{end}}{{$x}}{{end}}" placeholder="public"><small>{{.T "Only traps with one of these; empty: any."}}</small></label>
       </fieldset>
     </div>

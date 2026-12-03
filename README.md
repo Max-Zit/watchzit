@@ -194,6 +194,9 @@ What works in a container:
 | IPv6 devices | only when Docker has an IPv6 network | yes |
 | Appliance settings in the console (network, time zone, SSH, OS updates, installing updates) | no — the host and `docker compose pull` take care of them | no |
 
+**Receivers from start options (1.8.0):** instead of switching syslog, traps and flows on in the console, give their addresses to the server: `-syslog-listen :514`, `-trap-listen :162`, `-netflow-listen :2055`, `-sflow-listen :6343` (or `WATCHZIT_SYSLOG_LISTEN`, `WATCHZIT_TRAP_LISTEN`, `WATCHZIT_NETFLOW_LISTEN`, `WATCHZIT_SFLOW_LISTEN`). When any of them is set, they alone decide which receivers run and where (one without an address is off), so the published ports and the receivers cannot drift apart; the console shows those fields as set by the server. In docker-compose.yml: `command: ["-syslog-listen", ":514", "-trap-listen", ":162"]` next to the published ports.
+
+
 Ping needs no extra rights (Docker allows unprivileged ICMP sockets). The server program carries `NET_RAW` (for the network path) and `NET_BIND_SERVICE` (syslog on 514 and traps on 162 with the host network; on a Docker network low ports need nothing) as permitted file capabilities and raises them itself when the container has them; with `cap_drop: [ALL]` everything else still works. Nothing runs privileged. Tested with Docker 26 (Debian 13), also as user 568 with `no-new-privileges`. The image's base is Google's distroless `static-debian13`, pinned by digest; see [SOURCE-CODE.txt](packaging/docker/SOURCE-CODE.txt).
 
 

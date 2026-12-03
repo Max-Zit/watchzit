@@ -1631,6 +1631,8 @@
   "Where WatchZit writes its logs, and a file for support. Passwords, communities, tokens, enrollment codes and keys are removed from everything shown here and from the file; saved device configurations are not included.": "Kam WatchZit zapisuje své protokoly, a soubor pro podporu. Hesla, community, tokeny, registrační kódy a klíče jsou odstraněny ze všeho, co je zde zobrazeno, i ze souboru; uložené konfigurace zařízení nejsou zahrnuty.",
   "Where the logs are": "Kde jsou protokoly",
   "Where the number is": "Kde je číslo",
+  "Whether flows are received and on which ports is set by the server's start options (-netflow-listen, -sflow-listen, for example in a container platform). The other settings here still apply.": "Zda se toky přijímají a na kterých portech, určují volby spuštění serveru (-netflow-listen, -sflow-listen, například v kontejnerové platformě). Ostatní nastavení zde dál platí.",
+  "Which receivers run and on which ports is set by the server's start options (-syslog-listen, -trap-listen, for example in a container platform). The other settings here still apply.": "Které přijímače běží a na kterých portech, určují volby spuštění serveru (-syslog-listen, -trap-listen, například v kontejnerové platformě). Ostatní nastavení zde dál platí.",
   "Whole configuration": "Celá konfigurace",
   "Whole width": "Celá šířka",
   "Widget": "Widget",

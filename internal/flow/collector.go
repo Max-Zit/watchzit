@@ -21,6 +21,10 @@ type Config struct {
 	SFlowPort   int  `json:"sflow_port"`
 	KeepDays    int  `json:"keep_days"`
 	Unknown     bool `json:"unknown"` // also keep flows of exporters no device has
+	// NetFlowHost and SFlowHost: the address to listen on (from the server's
+	// command line; empty: all addresses). A port 0 is not listened on.
+	NetFlowHost string `json:"-"`
+	SFlowHost   string `json:"-"`
 }
 
 // Defaults: off, the usual ports, 7 days.
@@ -90,11 +94,15 @@ func (c *Collector) Apply(cfg Config) error {
 		return nil
 	}
 	var errs []string
-	for _, p := range []int{cfg.NetFlowPort, cfg.SFlowPort} {
+	for _, l := range []struct {
+		host string
+		port int
+	}{{cfg.NetFlowHost, cfg.NetFlowPort}, {cfg.SFlowHost, cfg.SFlowPort}} {
+		p := l.port
 		if p == 0 {
 			continue
 		}
-		x, err := net.ListenPacket("udp", ":"+strconv.Itoa(p))
+		x, err := net.ListenPacket("udp", net.JoinHostPort(l.host, strconv.Itoa(p)))
 		if err != nil {
 			errs = append(errs, "port "+strconv.Itoa(p)+": "+err.Error())
 			continue

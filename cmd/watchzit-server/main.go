@@ -64,6 +64,10 @@ func run() error {
 	devDB := flag.Bool("dev-embedded-db", false, "start a private PostgreSQL in the data directory (development and evaluation only)")
 	mgmtListen := flag.String("mgmt-listen", "", "console address; overrides the saved setting (e.g. 127.0.0.1:8443)")
 	agentListen := flag.String("agent-listen", "", "agent endpoint address; overrides the saved setting (e.g. :8444)")
+	syslogListen := flag.String("syslog-listen", os.Getenv("WATCHZIT_SYSLOG_LISTEN"), "receive syslog on this UDP address (e.g. :514); with any of the -*-listen receiver options, they alone decide which receivers run and where")
+	trapListen := flag.String("trap-listen", os.Getenv("WATCHZIT_TRAP_LISTEN"), "receive SNMP traps on this UDP address (e.g. :162)")
+	netflowListen := flag.String("netflow-listen", os.Getenv("WATCHZIT_NETFLOW_LISTEN"), "receive NetFlow and IPFIX on this UDP address (e.g. :2055)")
+	sflowListen := flag.String("sflow-listen", os.Getenv("WATCHZIT_SFLOW_LISTEN"), "receive sFlow on this UDP address (e.g. :6343)")
 	devHTTP := flag.String("dev-http", "", "also serve the console over plain HTTP on this loopback address (development only)")
 	devNo2FA := flag.Bool("dev-no-2fa", false, "sign in with the password only (development only, needs --dev-embedded-db; shown as a warning and audited)")
 	resetACL := flag.Bool("reset-allowlist", false, "allow the console again from the private networks (10/8, 172.16/12, 192.168/16, fc00::/7) and exit")
@@ -220,6 +224,10 @@ func run() error {
 		return err
 	}
 	srv.Version = version
+	srv.Receivers = web.ReceiverListen{Syslog: *syslogListen, Trap: *trapListen, NetFlow: *netflowListen, SFlow: *sflowListen}
+	if err := srv.Receivers.Validate(); err != nil {
+		return err
+	}
 	srv.Container = inContainer()
 	srv.Alerts = alerts
 	alerts.Notify = srv.Notify

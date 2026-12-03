@@ -51,7 +51,9 @@ type Server struct {
 	RunningMgmt string
 	// ListenOverride: the address comes from a command-line option.
 	ListenOverride bool
-	Version        string
+	// Receivers: syslog, trap and flow addresses from the command line.
+	Receivers ReceiverListen
+	Version   string
 	// SetupTokenFile holds the one-time token the first-run setup asks for.
 	SetupTokenFile string
 	// DownloadsDir holds the agent installers offered in the console.

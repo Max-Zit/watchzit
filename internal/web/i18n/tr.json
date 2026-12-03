@@ -1631,6 +1631,8 @@
   "Where WatchZit writes its logs, and a file for support. Passwords, communities, tokens, enrollment codes and keys are removed from everything shown here and from the file; saved device configurations are not included.": "WatchZit'in günlüklerini yazdığı yerler ve destek için bir dosya. Parolalar, community'ler, belirteçler, kayıt kodları ve anahtarlar burada gösterilen her şeyden ve dosyadan çıkarılır; kayıtlı cihaz yapılandırmaları dahil edilmez.",
   "Where the logs are": "Günlükler nerede",
   "Where the number is": "Sayının yeri",
+  "Whether flows are received and on which ports is set by the server's start options (-netflow-listen, -sflow-listen, for example in a container platform). The other settings here still apply.": "Akışların alınıp alınmadığını ve hangi portları kullandığını sunucunun başlatma seçenekleri belirler (-netflow-listen, -sflow-listen, örneğin bir konteyner platformunda). Buradaki diğer ayarlar geçerli olmaya devam eder.",
+  "Which receivers run and on which ports is set by the server's start options (-syslog-listen, -trap-listen, for example in a container platform). The other settings here still apply.": "Hangi alıcıların çalıştığını ve hangi portları kullandığını sunucunun başlatma seçenekleri belirler (-syslog-listen, -trap-listen, örneğin bir konteyner platformunda). Buradaki diğer ayarlar geçerli olmaya devam eder.",
   "Whole configuration": "Tüm yapılandırma",
   "Whole width": "Tüm genişlik",
   "Widget": "Pencere öğesi",

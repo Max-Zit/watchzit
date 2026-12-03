@@ -11,11 +11,12 @@
   {{if .Data.Off}}<p class="flash info">{{.T "This server does not receive flows."}}</p>{{else}}
   <p class="small">{{.T "Received since the start"}}: <b>{{.Data.Datagrams}}</b> {{.T "datagrams"}}, <b>{{.Data.Records}}</b> {{.T "flows"}}{{if .Data.Errors}} · <span class="warntext">{{.T "not readable"}}: {{.Data.Errors}}</span>{{end}}</p>
   {{with .Data.Err}}<div class="flash err" role="alert">{{template "icon" "alert"}}<span>{{.}}</span></div>{{end}}{{end}}
+  {{if .Data.Fixed}}<p class="flash info">{{.T "Whether flows are received and on which ports is set by the server's start options (-netflow-listen, -sflow-listen, for example in a container platform). The other settings here still apply."}}</p>{{end}}
   <form method="post" action="/settings/flows" class="stack">
-    <label class="check"><input type="checkbox" name="enabled" value="1" {{if $c.Enabled}}checked{{end}}>{{.T "Receive traffic flows"}}</label>
+    <label class="check"><input type="checkbox" name="enabled" value="1" {{if $c.Enabled}}checked{{end}} {{if .Data.Fixed}}disabled{{end}}>{{.T "Receive traffic flows"}}</label>
     <div class="cols">
-      <label>{{.T "NetFlow and IPFIX port (UDP)"}}<input type="number" name="netflow_port" value="{{$c.NetFlowPort}}" min="1" max="65535"></label>
-      <label>{{.T "sFlow port (UDP)"}}<input type="number" name="sflow_port" value="{{$c.SFlowPort}}" min="1" max="65535"></label>
+      <label>{{.T "NetFlow and IPFIX port (UDP)"}}<input type="number" name="netflow_port" value="{{if $c.NetFlowPort}}{{$c.NetFlowPort}}{{end}}" min="1" max="65535" {{if .Data.Fixed}}disabled{{end}}></label>
+      <label>{{.T "sFlow port (UDP)"}}<input type="number" name="sflow_port" value="{{if $c.SFlowPort}}{{$c.SFlowPort}}{{end}}" min="1" max="65535" {{if .Data.Fixed}}disabled{{end}}></label>
     </div>
     <div class="cols">
       <label>{{.T "Keep flows (days)"}}<input type="number" name="keep_days" value="{{$c.KeepDays}}" min="1" max="90"></label>

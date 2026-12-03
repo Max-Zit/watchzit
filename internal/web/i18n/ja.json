@@ -1631,6 +1631,8 @@
   "Where WatchZit writes its logs, and a file for support. Passwords, communities, tokens, enrollment codes and keys are removed from everything shown here and from the file; saved device configurations are not included.": "WatchZit がログを書き込む場所と、サポート用のファイルです。パスワード、コミュニティ、トークン、登録コード、鍵はここに表示されるものとファイルから除去されます。保存されたデバイス設定は含まれません。",
   "Where the logs are": "ログの場所",
   "Where the number is": "数値の場所",
+  "Whether flows are received and on which ports is set by the server's start options (-netflow-listen, -sflow-listen, for example in a container platform). The other settings here still apply.": "フローを受信するかどうかとそのポートは、サーバーの起動オプション（-netflow-listen、-sflow-listen。たとえばコンテナプラットフォームで指定）で決まります。ここのほかの設定は引き続き有効です。",
+  "Which receivers run and on which ports is set by the server's start options (-syslog-listen, -trap-listen, for example in a container platform). The other settings here still apply.": "どの受信機能をどのポートで動かすかは、サーバーの起動オプション（-syslog-listen、-trap-listen。たとえばコンテナプラットフォームで指定）で決まります。ここのほかの設定は引き続き有効です。",
   "Whole configuration": "設定全体",
   "Whole width": "全幅",
   "Widget": "ウィジェット",

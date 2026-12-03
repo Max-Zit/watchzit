@@ -1631,6 +1631,8 @@
   "Where WatchZit writes its logs, and a file for support. Passwords, communities, tokens, enrollment codes and keys are removed from everything shown here and from the file; saved device configurations are not included.": "Dónde escribe WatchZit sus registros, y un archivo para soporte. Las contraseñas, comunidades, tokens, códigos de registro y claves se eliminan de todo lo mostrado aquí y del archivo; las configuraciones guardadas de los dispositivos no se incluyen.",
   "Where the logs are": "Dónde están los registros",
   "Where the number is": "Dónde está el número",
+  "Whether flows are received and on which ports is set by the server's start options (-netflow-listen, -sflow-listen, for example in a container platform). The other settings here still apply.": "Si se reciben flujos y en qué puertos lo fijan las opciones de inicio del servidor (-netflow-listen, -sflow-listen, por ejemplo en una plataforma de contenedores). Los demás ajustes de aquí siguen valiendo.",
+  "Which receivers run and on which ports is set by the server's start options (-syslog-listen, -trap-listen, for example in a container platform). The other settings here still apply.": "Qué receptores funcionan y en qué puertos lo fijan las opciones de inicio del servidor (-syslog-listen, -trap-listen, por ejemplo en una plataforma de contenedores). Los demás ajustes de aquí siguen valiendo.",
   "Whole configuration": "Configuración completa",
   "Whole width": "Todo el ancho",
   "Widget": "Widget",

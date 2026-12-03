@@ -41,11 +41,14 @@ services:
     ports:
       - "8443:8443"   # console: keep it inside your own networks
       - "8444:8444"   # agent endpoint: open it where agents connect from
-      # Receivers, when switched on in the console (Settings -> Syslog and traps, Traffic flows):
+      # Receivers: switch them on in the console (Settings -> Syslog and traps,
+      # Traffic flows), or set them here with the start options below - then
+      # they alone decide which receivers run, and the console shows that.
       # - "514:514/udp"     # syslog
       # - "162:162/udp"     # SNMP traps
       # - "2055:2055/udp"   # NetFlow / IPFIX
       # - "6343:6343/udp"   # sFlow
+    # command: ["-syslog-listen", ":514", "-trap-listen", ":162", "-netflow-listen", ":2055", "-sflow-listen", ":6343"]
     volumes:
       - data:/var/lib/watchzit
     # Host network instead of the ports above (remove "ports:"): needed for

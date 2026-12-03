@@ -26,6 +26,10 @@ type Config struct {
 	KeepDays    int      `json:"keep_days"`
 	Communities []string `json:"communities,omitempty"` // accepted trap communities (empty: any)
 	Unknown     bool     `json:"unknown"`               // also keep messages of addresses no device has
+	// SyslogHost and TrapHost: the address to listen on (from the server's
+	// command line; empty: all addresses).
+	SyslogHost string `json:"-"`
+	TrapHost   string `json:"-"`
 }
 
 // Defaults: off, standard ports, 30 days.
@@ -79,7 +83,7 @@ func (r *Receiver) Apply(cfg Config) error {
 	r.mu.Unlock()
 	var errs []string
 	if cfg.Syslog {
-		if c, err := net.ListenPacket("udp", ":"+strconv.Itoa(cfg.SyslogPort)); err != nil {
+		if c, err := net.ListenPacket("udp", net.JoinHostPort(cfg.SyslogHost, strconv.Itoa(cfg.SyslogPort))); err != nil {
 			errs = append(errs, "syslog port "+strconv.Itoa(cfg.SyslogPort)+": "+err.Error())
 		} else {
 			r.add(c)
@@ -87,7 +91,7 @@ func (r *Receiver) Apply(cfg Config) error {
 		}
 	}
 	if cfg.Traps {
-		if c, err := net.ListenPacket("udp", ":"+strconv.Itoa(cfg.TrapPort)); err != nil {
+		if c, err := net.ListenPacket("udp", net.JoinHostPort(cfg.TrapHost, strconv.Itoa(cfg.TrapPort))); err != nil {
 			errs = append(errs, "trap port "+strconv.Itoa(cfg.TrapPort)+": "+err.Error())
 		} else {
 			r.add(c)

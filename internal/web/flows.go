@@ -23,6 +23,7 @@ const settingFlows = "flows"
 func (s *Server) FlowConfig(ctx context.Context) flow.Config {
 	c := flow.Defaults()
 	_ = s.store.GetSetting(ctx, settingFlows, &c)
+	s.Receivers.applyFlows(&c)
 	return c
 }
 
@@ -31,10 +32,11 @@ type flowSettingsData struct {
 	Datagrams, Records, Errors int64
 	Err                        string
 	Off                        bool
+	Fixed                      bool // receivers and ports come from the server's command line
 }
 
 func (s *Server) handleFlowSettings(w http.ResponseWriter, r *http.Request) {
-	d := &flowSettingsData{C: s.FlowConfig(r.Context()), Off: s.Flows == nil}
+	d := &flowSettingsData{C: s.FlowConfig(r.Context()), Off: s.Flows == nil, Fixed: s.Receivers.Set()}
 	if s.Flows != nil {
 		_, d.Datagrams, d.Records, d.Errors, d.Err = s.Flows.Status()
 	}
@@ -45,6 +47,12 @@ func (s *Server) handleFlowSettingsSave(w http.ResponseWriter, r *http.Request) 
 	const back = "/settings/flows"
 	c := flow.Config{Enabled: r.FormValue("enabled") == "1", Unknown: r.FormValue("unknown") == "1",
 		NetFlowPort: formInt(r, "netflow_port"), SFlowPort: formInt(r, "sflow_port"), KeepDays: formInt(r, "keep_days")}
+	if s.Receivers.Set() {
+		// receiving and ports are the command line's: keep the saved ones
+		saved := flow.Defaults()
+		_ = s.store.GetSetting(r.Context(), settingFlows, &saved)
+		c.Enabled, c.NetFlowPort, c.SFlowPort = saved.Enabled, saved.NetFlowPort, saved.SFlowPort
+	}
 	if c.NetFlowPort < 1 || c.NetFlowPort > 65535 || c.SFlowPort < 1 || c.SFlowPort > 65535 || c.NetFlowPort == c.SFlowPort {
 		s.redirectErr(w, r, back, "Enter two different ports between 1 and 65535.")
 		return
@@ -59,7 +67,7 @@ func (s *Server) handleFlowSettingsSave(w http.ResponseWriter, r *http.Request) 
 	}
 	s.audit(r, "settings.flows", "settings", "flows %v (NetFlow/IPFIX port %d, sFlow port %d), keep %d days", c.Enabled, c.NetFlowPort, c.SFlowPort, c.KeepDays)
 	if s.Flows != nil {
-		if err := s.Flows.Apply(c); err != nil {
+		if err := s.Flows.Apply(s.FlowConfig(r.Context())); err != nil {
 			s.redirectErr(w, r, back, translate(s.lang(r, userFrom(r)), "Saved, but: %s", err.Error()))
 			return
 		}

@@ -1631,6 +1631,8 @@
   "Where WatchZit writes its logs, and a file for support. Passwords, communities, tokens, enrollment codes and keys are removed from everything shown here and from the file; saved device configurations are not included.": "Gde WatchZit piše svoje logove, i fajl za podršku. Lozinke, community stringovi, tokeni, kodovi za registraciju i ključevi uklonjeni su iz svega što je ovde prikazano i iz fajla; sačuvane konfiguracije uređaja nisu uključene.",
   "Where the logs are": "Gde su logovi",
   "Where the number is": "Gde je broj",
+  "Whether flows are received and on which ports is set by the server's start options (-netflow-listen, -sflow-listen, for example in a container platform). The other settings here still apply.": "Da li se tokovi primaju i na kojim portovima određuju opcije pokretanja servera (-netflow-listen, -sflow-listen, na primer na platformi za containere). Ostala podešavanja ovde i dalje važe.",
+  "Which receivers run and on which ports is set by the server's start options (-syslog-listen, -trap-listen, for example in a container platform). The other settings here still apply.": "Koji prijemnici rade i na kojim portovima određuju opcije pokretanja servera (-syslog-listen, -trap-listen, na primer na platformi za containere). Ostala podešavanja ovde i dalje važe.",
   "Whole configuration": "Cela konfiguracija",
   "Whole width": "Cela širina",
   "Widget": "Vidžet",
