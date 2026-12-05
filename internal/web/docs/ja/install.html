@@ -29,6 +29,10 @@ docker compose exec watchzit watchzit-server -setup-token</pre>
 <p>通常の Docker ネットワークと公開ポートで、ping、SNMP、検出、ネットワーク経路、エージェント、Web とサービスのチェック、マップ、キャプチャのアップロードが動作します。Syslog、SNMP トラップ、フローには、UDP ポートの公開（docker-compose.yml に行があります）とコンソールでの有効化も必要です。Docker に IPv6 ネットワークがないときの IPv6 デバイスや、syslog・トラップ・フローがデバイス自身ではなく Docker ゲートウェイのアドレスで届くときは、ホストネットワーク（<code>network_mode: host</code>）を使ってください。ping には追加の権限は不要です。ネットワーク経路（traceroute）には NET_RAW 権限が必要で、Docker は既定でこれを与えます（cap_drop: ALL の場合は cap_add: NET_RAW で戻してください）。アプライアンスの設定（ネットワーク、タイムゾーン、SSH、OS の更新）はコンテナのコンソールにはありません。それらはホスト側で管理します。</p>
 <p>起動オプションで、コンソールの代わりに受信機能を設定できます: <code>-syslog-listen :514</code>、<code>-trap-listen :162</code>、<code>-netflow-listen :2055</code>、<code>-sflow-listen :6343</code>（または変数 <code>WATCHZIT_SYSLOG_LISTEN</code>、<code>WATCHZIT_TRAP_LISTEN</code>、<code>WATCHZIT_NETFLOW_LISTEN</code>、<code>WATCHZIT_SFLOW_LISTEN</code>）。どれか一つでも指定すると、どの受信機能をどのアドレスとポートで動かすかはそれらだけで決まり（オプションのない受信機能は停止）、公開ポートと受信機能が食い違うことはありません。コンソールはそれらの欄をサーバーが設定したものとして表示し、受信機能のほかの設定（保存期間、トラップのコミュニティ）は引き続き有効です。</p>
 
+<h2 id="truenas">TrueNAS SCALE</h2>
+<p>WatchZit は TrueNAS のコミュニティアプリカタログにあります: <b>Apps → Discover Apps</b> で <b>WatchZit</b> を検索してインストールします。データベースのパスワードを設定してください。アプリは独自の PostgreSQL 18 を持ち、コンソールのデータとデータベースをアプリのストレージに保存します。WatchZit コンテナはユーザーとグループ 568 で動作します。コンソールはポート <b>30649</b>（<code>https://&lt;TrueNAS のアドレス&gt;:30649</code>）で待ち受け、エージェントとリモートコレクターはポート <b>30650</b> に接続します。どちらもアプリの <b>Network Configuration</b> で変更できます。syslog、SNMP トラップ、NetFlow/IPFIX、sFlow のポートは既定では公開されません。そこでいずれかを公開すると、上記の起動オプションによりその受信機能が同じポートで有効になり、コンソールは受信機能をサーバーが設定したものとして表示します。</p>
+<p>最初のサインインでは、アプリのデータストレージにある <code>setup-token.txt</code> ファイルのセットアップトークンを入力します（TrueNAS のシェルで root として読めます）。アプリはネットワーク経路のためにコンテナへ NET_RAW 権限を与えます。更新は TrueNAS 経由で行います（<b>Apps → Update</b>）。</p>
+
 <h2 id="first-sign-in">最初のサインイン</h2>
 <ol>
   <li><code>https://&lt;サーバー&gt;:8443</code> を開きます。ブラウザーが自己署名証明書について一度だけ警告するので、受け入れます。</li>

@@ -15,7 +15,7 @@
 
 **Free, open-source, self-hosted network and infrastructure monitoring** — a network map like The Dude, metrics and alerts like Zabbix, dashboards like Grafana, in one web console that is easy to install.
 
-WatchZit watches routers, switches, firewalls, servers, printers, UPSs and services over ping, SNMP, HTTP and a small agent, draws them on live network maps, keeps their measurements for years, and tells you when something breaks — by email, chat or webhook. It runs on one Linux server, as a ready-made appliance for VMware, Proxmox and Hyper-V, or in Docker.
+WatchZit watches routers, switches, firewalls, servers, printers, UPSs and services over ping, SNMP, HTTP and a small agent, draws them on live network maps, keeps their measurements for years, and tells you when something breaks — by email, chat or webhook. It runs on one Linux server, as a ready-made appliance for VMware, Proxmox and Hyper-V, in Docker or as a TrueNAS SCALE app.
 
 WatchZit is made by [MaxZit](https://maxzit.com), like [BackupZit](https://github.com/Max-Zit/backupzit) and [RMMZit](https://github.com/Max-Zit/rmmzit).
 
@@ -31,6 +31,7 @@ WatchZit is made by [MaxZit](https://maxzit.com), like [BackupZit](https://githu
   - [3. Install script](#3-install-script-existing-linux-server)
   - [4. Packages by hand](#4-packages-by-hand)
   - [5. Docker](#5-docker)
+  - [6. TrueNAS SCALE](#6-truenas-scale)
 - [First sign-in](#first-sign-in)
 - [The appliance: setup menu and settings](#the-appliance-setup-menu-and-settings)
 - [Agents](#agents)
@@ -65,7 +66,7 @@ WatchZit is made by [MaxZit](https://maxzit.com), like [BackupZit](https://githu
 
 ## Installation
 
-Choose one of five ways. The first one is the fastest.
+Choose one of six ways. The first one is the fastest.
 
 | Way | Best for | Needs |
 |---|---|---|
@@ -74,6 +75,7 @@ Choose one of five ways. The first one is the fastest.
 | **3. Install script** | an existing Debian, Ubuntu, AlmaLinux or Rocky Linux server | root and internet access |
 | **4. Packages by hand** | your own PostgreSQL, configuration management, offline servers | the server package from the release |
 | **5. Docker** | Docker hosts and NAS systems | Docker Compose; see what works in a container |
+| **6. TrueNAS SCALE** (app catalog) | a TrueNAS SCALE NAS you already run | TrueNAS SCALE with Apps |
 
 **Requirements:** a VM or server with 2 vCPU, 2 GB RAM and a 16 GB or larger disk; the appliance uses a bigger disk by itself. Browsers reach the console on **TCP 8443**, agents on **TCP 8444**.
 
@@ -200,10 +202,23 @@ What works in a container:
 Ping needs no extra rights (Docker allows unprivileged ICMP sockets). The server program carries `NET_RAW` (for the network path) and `NET_BIND_SERVICE` (syslog on 514 and traps on 162 with the host network; on a Docker network low ports need nothing) as permitted file capabilities and raises them itself when the container has them; with `cap_drop: [ALL]` everything else still works. Nothing runs privileged. Tested with Docker 26 (Debian 13), also as user 568 with `no-new-privileges`. The image's base is Google's distroless `static-debian13`, pinned by digest; see [SOURCE-CODE.txt](packaging/docker/SOURCE-CODE.txt).
 
 
+### 6. TrueNAS SCALE
+
+WatchZit is in the TrueNAS community app catalog: *Apps → Discover Apps*, search for **WatchZit** and install it. Set a database password; the app brings its own PostgreSQL 18 and keeps the console's data and the database in the app's storage. The WatchZit container runs as user and group **568** (*User and Group Configuration*). Ports, all changeable under *Network Configuration* of the app:
+
+| Port | Default | What |
+|---|---|---|
+| Console Port (TCP) | **30649** | the web console: `https://<TrueNAS address>:30649` |
+| Agent Port (TCP) | **30650** | agents and remote collectors connect here |
+| Syslog, SNMP Trap, NetFlow / IPFIX and sFlow Port (UDP) | 514, 162, 2055, 6343 — not published | publishing one turns that receiver on, on the same port: the app passes WatchZit's start options `-syslog-listen`, `-trap-listen`, `-netflow-listen` and `-sflow-listen` (1.8.0), and the console shows the receivers as set by the server |
+
+For the first sign-in, open the console and enter the **setup token**; it is in the file `setup-token.txt` in the app's *Data Storage* (readable as root in the TrueNAS shell). Then create the first administrator as under [First sign-in](#first-sign-in). The app gives the container the `NET_RAW` capability for the network path check. Updates come through TrueNAS (*Apps → Update*); the console shows new versions, and the `docker compose` commands it mentions apply only to Docker.
+
+
 ## First sign-in
 
 1. Open `https://<server>:8443`. The browser warns once about the console's own certificate; accept it (later you can install a trusted one, see below).
-2. Enter the **setup token** (on the appliance's screen, printed by the install script, or in `/var/lib/watchzit/setup-token.txt`) and create the first administrator.
+2. Enter the **setup token** (on the appliance's screen, printed by the install script, in `/var/lib/watchzit/setup-token.txt`, with Docker `docker compose exec watchzit watchzit-server -setup-token`, on TrueNAS in the app's data storage) and create the first administrator.
 3. Scan the QR code with an authenticator app — two-factor sign-in is required — and keep the recovery codes.
 4. Add devices, or let WatchZit discover a network, and draw your first map.
 
@@ -241,13 +256,13 @@ The code holds the server's address and the fingerprint of its agent certificate
 
 ## Updates
 
-WatchZit checks for new releases itself and shows them under **Settings → Updates and server**. Administrators also see a notice at the top of every console page while a newer version is available (× hides it for 5 days). The console asks the update source every six hours (after a restart only once six hours have passed) and sends nothing but the download request. Only releases signed with the WatchZit release key are installed. Before installing, the server backs up its database and program; if the new version does not start, it goes back to the old one by itself. In a container, update with `docker compose pull && docker compose up -d` (see [Docker](#5-docker)).
+WatchZit checks for new releases itself and shows them under **Settings → Updates and server**. Administrators also see a notice at the top of every console page while a newer version is available (× hides it for 5 days). The console asks the update source every six hours (after a restart only once six hours have passed) and sends nothing but the download request. Only releases signed with the WatchZit release key are installed. Before installing, the server backs up its database and program; if the new version does not start, it goes back to the old one by itself. In a container, update with `docker compose pull && docker compose up -d` (see [Docker](#5-docker)); on TrueNAS SCALE through *Apps → Update*.
 
 ## Requirements and ports
 
 | Part | Supported |
 |---|---|
-| Server | Debian 12+, Ubuntu 22.04+, AlmaLinux / Rocky Linux 9+ (x86-64), PostgreSQL 13+; or the appliance; or the container image (Docker, x86-64) |
+| Server | Debian 12+, Ubuntu 22.04+, AlmaLinux / Rocky Linux 9+ (x86-64), PostgreSQL 13+; or the appliance; or the container image (Docker, x86-64); or the TrueNAS SCALE app |
 | Hypervisors for the appliance | VMware ESXi 6.7+ and Workstation, Proxmox VE / KVM, Hyper-V (generation 1), VirtualBox |
 | Agent | Windows 10/11 and Windows Server (x86-64); Linux x86-64 and arm64 with systemd |
 | Browsers | current Chrome, Edge, Firefox, Safari |

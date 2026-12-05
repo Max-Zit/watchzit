@@ -29,6 +29,10 @@ docker compose exec watchzit watchzit-server -setup-token</pre>
 <p>使用常规 Docker 网络和已发布的端口时，ping、SNMP、发现、网络路径、代理、Web 和服务检查、地图以及抓包上传都可以工作。Syslog、SNMP trap 和流量还需要发布各自的 UDP 端口（相关行在 docker-compose.yml 中）并在控制台中启用。当 Docker 没有 IPv6 网络而需要监控 IPv6 设备时，或者 syslog、trap 或流量带着 Docker 网关的地址而不是设备自身的地址到达时，请使用主机网络（<code>network_mode: host</code>）。Ping 不需要额外权限；网络路径（traceroute）需要 NET_RAW 能力，Docker 默认提供（使用 cap_drop: ALL 时，请用 cap_add: NET_RAW 加回）。设备（appliance）设置（网络、时区、SSH、操作系统更新）不在容器的控制台中：由主机负责。</p>
 <p>启动选项可以代替控制台设置接收器：<code>-syslog-listen :514</code>、<code>-trap-listen :162</code>、<code>-netflow-listen :2055</code> 和 <code>-sflow-listen :6343</code>（或变量 <code>WATCHZIT_SYSLOG_LISTEN</code>、<code>WATCHZIT_TRAP_LISTEN</code>、<code>WATCHZIT_NETFLOW_LISTEN</code>、<code>WATCHZIT_SFLOW_LISTEN</code>）。只要给出其中任何一个，就只由它们决定运行哪些接收器以及使用哪个地址和端口（没有选项的接收器关闭），因此发布的端口与接收器不会不一致；此时控制台将这些字段显示为由服务器设置，接收器的其他设置（保留时长、trap 团体名）仍然有效。</p>
 
+<h2 id="truenas">TrueNAS SCALE</h2>
+<p>WatchZit 已进入 TrueNAS 社区应用目录：<b>Apps → Discover Apps</b>，搜索 <b>WatchZit</b> 并安装。设置数据库密码；应用自带 PostgreSQL 18，并将控制台数据和数据库保存在应用的存储中。WatchZit 容器以用户和组 568 运行。控制台监听端口 <b>30649</b>（<code>https://&lt;TrueNAS 地址&gt;:30649</code>），代理和远程采集器连接端口 <b>30650</b>；两者都可以在应用的 <b>Network Configuration</b> 中修改。syslog、SNMP trap、NetFlow/IPFIX 和 sFlow 端口默认不发布：在那里发布其中一个，就会通过上文的启动选项在同一端口启用该接收器，控制台会将接收器显示为由服务器设置。</p>
+<p>首次登录时，输入应用数据存储中 <code>setup-token.txt</code> 文件里的设置令牌（可在 TrueNAS shell 中以 root 读取）。应用为容器提供用于网络路径的 NET_RAW 能力。更新通过 TrueNAS 进行（<b>Apps → Update</b>）。</p>
+
 <h2 id="first-sign-in">首次登录</h2>
 <ol>
   <li>打开 <code>https://&lt;服务器&gt;:8443</code>。浏览器会对自签名证书提示一次警告；请接受。</li>
