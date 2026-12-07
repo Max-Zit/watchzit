@@ -27,6 +27,7 @@
   <li>Přibližujte kolečkem myši nebo dvěma prsty; názvy a popisky portů se objeví, když jste dost blízko. Kliknutím na zařízení otevřete jeho panel s kontrolami, porty a nástroji — operátoři a správci tam mají i <b>Upravit zařízení</b> a po uložení se vrátí na mapu; dvojklikem zařízení otevřete.</li>
   <li>Kliknutím na kabel otevřete jeho panel: aktuální provoz v obou směrech a jeho <b>Historie provozu</b> za poslední hodinu, den, týden nebo měsíc (z kontroly rozhraní jednoho z konců).</li>
   <li id="stp-dash">Kabel, jehož port blokuje spanning tree (alternate nebo backup), se kreslí tence a přerušovaně: je to záložní cesta. Jeho panel uvádí VLAN, ve kterých je blokovaný (Cisco PVST+). Přístupové body přidané z bezdrátového kontroléru visí pod ním s bezdrátovým spojením.</li>
+  <li id="stp-roles">Kořenový most spanning tree nese korunu a <b>KOŘEN</b> (u Cisco PVST+ i VLAN, pro které je kořenem). V panelu kabelu každý konec ukazuje roli a stav svého portu (root port, designated, alternate nebo backup; forwarding nebo discarding), u PVST+ podle VLAN; panel zařízení říká, zda je kořenovým mostem. <b>Vrstvy</b> vysvětlují značky a vrstva <b>Spanning tree</b> skryje štítky KOŘEN.</li>
 </ul>
 
 <h2 id="ha">Skupiny HA</h2>
@@ -58,6 +59,7 @@
 <ul>
   <li><b>Vrstvy</b> určují, co mapa ukazuje: zařízení, racky, položky, podmapy, kabely, názvy portů, provoz, popisky VLAN, tunely VXLAN, názvy a adresy, text a pozadí, v libovolné kombinaci. Vaše volba se pamatuje v tomto prohlížeči.</li>
   <li><b>Cesta</b>: klikněte na dvě zařízení a mapa ukáže jen řetězec kabelů mezi nimi (s patch panely, switchi a racky po cestě) a přiblíží ho. Dalším kliknutím na Cesta nebo klávesou Esc zobrazíte celou mapu.</li>
+  <li id="stp-path"><b>Cesta</b> sleduje spanning tree: vede jen přes kabely, které spanning tree propouští, a počítá jen tyto trasy, takže ukazuje, kudy provoz skutečně jde. Blokovaná záložní cesta se zobrazí šedě vedle ní. Když dvě zařízení spojují jen blokované kabely, cesta se přesto zobrazí s poznámkou. U PVST+ zůstává kabel blokovaný jen v některých VLAN na cestě, dokud není vybrána VLAN (nápověda tyto VLAN uvede); nejprve vyberte VLAN na liště a uvidíte cestu té VLAN.</li>
   <li>Názvy portů na kabelech se objeví po přiblížení, takže i hustá mapa zůstane čitelná. Stojí přesně tam, kde kabel končí: na portu obrázku nebo tam, kde kabel opouští obrázek bez portů; kreslí se nad všemi kabely, takže je žádný kabel nezakryje. Port, který už používá jiný kabel, nelze znovu zvolit; seznam uvádí, kam jeho kabel vede.</li>
   <li><b>VLAN</b>: když switche nebo routery na mapě hlásí VLAN, objeví se na panelu nástrojů seznam VLAN. Zvolte VLAN a mapa ukáže jen kabely, které ji přenášejí, označené jako tagované nebo netagované; zařízení bez ní vyblednou. Panel kabelu uvádí VLAN jeho portů.</li>
   <li>Kabely jsou popsány režimem VLAN, například <i>Access 20</i> nebo <i>Trunk · nativní 1 · 10, 20-25</i> (vrstva <b>Popisky VLAN</b>). Filtr VLAN umí také ukázat jen tagované nebo jen netagované VLAN. Kabel se kreslí oranžově přerušovaně, když se jeho konce neshodují: port access proti trunku nebo jiná nativní VLAN na každém konci.</li>

@@ -649,6 +649,10 @@ type LiveDevice struct {
 	// Unreachable: down while a device it depends on is down too (the
 	// problem is above it); the map shows it grey.
 	Unreachable bool `json:"unreachable,omitempty"`
+	// STPRoot: the spanning trees (VLANs; 0 = the only tree) this switch is
+	// the root bridge of, of STPTrees it takes part in
+	STPRoot  []int `json:"stp_root,omitempty"`
+	STPTrees int   `json:"stp_trees,omitempty"`
 }
 
 // LiveTool is a tool that opens a device from the map.
@@ -677,6 +681,15 @@ type LivePort struct {
 	// spanning tree blocks the port: in these trees (0 = the only one), in all it is in
 	STP    []int `json:"stp,omitempty"`
 	STPAll bool  `json:"stp_all,omitempty"`
+	// the role and state of the port in each tree it takes part in
+	STPRoles []LiveSTP `json:"stp_roles,omitempty"`
+}
+
+// LiveSTP is the role and state of a port in one spanning tree (VLAN 0: the only tree).
+type LiveSTP struct {
+	VLAN  int    `json:"vlan"`
+	Role  string `json:"role"`
+	State string `json:"state,omitempty"`
 }
 
 // MapLive is the state of everything on a map, refreshed by the browser.
@@ -724,6 +737,15 @@ func (s *Store) DevicePorts(ctx context.Context, ids []int64) (map[int64]map[int
 			for idx, b := range blocked[dev] {
 				if p := out[dev][idx]; p != nil {
 					p.STP, p.STPAll = b.VLANs, b.All
+				}
+			}
+		}
+	}
+	if roles, err := s.STPPortRoles(ctx, ids); err == nil {
+		for dev, m := range roles {
+			for idx, r := range m {
+				if p := out[dev][idx]; p != nil {
+					p.STPRoles = r
 				}
 			}
 		}
@@ -811,6 +833,13 @@ func (s *Store) MapLiveData(ctx context.Context, l *MapLayout) (*MapLive, error)
 		var err2 error
 		if live.Ports, err2 = s.DevicePorts(ctx, ids); err2 != nil {
 			return nil, err2
+		}
+		if roots, err := s.STPRoots(ctx, ids); err == nil {
+			for id, r := range roots {
+				if d := live.Devices[id]; d != nil {
+					d.STPRoot, d.STPTrees = r.VLANs, r.Trees
+				}
+			}
 		}
 		if live.VLANs, err2 = s.portVLANs(ctx, ids, live.Ports); err2 != nil {
 			return nil, err2

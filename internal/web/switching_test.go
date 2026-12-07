@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"html"
 	"mime/multipart"
 	"net/http"
@@ -223,6 +224,36 @@ func TestSwitchingOnDevicePage(t *testing.T) {
 	live, err := e.st.DevicePorts(ctx, []int64{ctl})
 	if err != nil || !live[ctl][2].STPAll || live[ctl][1].STPAll {
 		t.Fatalf("live ports %+v %v", live[ctl], err)
+	}
+	// and the role and state of each port, and the root bridge (per VLAN with PVST+)
+	if r := live[ctl][2].STPRoles; len(r) != 1 || r[0].Role != store.STPAlternate || r[0].State != "discarding" || r[0].VLAN != 0 {
+		t.Fatalf("roles of port 2: %+v", r)
+	}
+	core, _ := e.st.CreateDevice(ctx, store.DeviceInput{Name: "core", Address: "10.0.5.1", Kind: "switch"})
+	_ = e.st.SetInterfaces(ctx, core, []store.Interface{{Index: 7, Name: "Gi0/7"}})
+	if err := e.st.SetSTP(ctx, core, []store.STPTree{
+		{VLAN: 10, Protocol: "Rapid PVST+", BridgeID: "4106/00:11:22:33:44:55", RootID: "4106/00:11:22:33:44:55", Ports: []store.STPPort{{IfIndex: 7, Role: store.STPDesignated, State: "forwarding"}}},
+		{VLAN: 20, Protocol: "Rapid PVST+", BridgeID: "32788/00:11:22:33:44:55", RootID: "4116/00:11:22:33:44:8c", RootPort: 7, Ports: []store.STPPort{{IfIndex: 7, Role: store.STPRoot, State: "forwarding"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	l, _ = e.st.MapLayout(ctx, m)
+	l.Nodes = append(l.Nodes, store.MapNode{ID: -5, Kind: store.NodeDevice, DeviceID: core, X: 300, Y: 100})
+	if _, err := e.st.SaveMapLayout(ctx, m, l); err != nil {
+		t.Fatal(err)
+	}
+	var ml store.MapLive
+	if err := json.Unmarshal([]byte(c.get("/maps/"+itoa64(m)+"/live").body), &ml); err != nil {
+		t.Fatal(err)
+	}
+	if d := ml.Devices[core]; d == nil || len(d.STPRoot) != 1 || d.STPRoot[0] != 10 || d.STPTrees != 2 {
+		t.Fatalf("core root trees: %+v", d)
+	}
+	if d := ml.Devices[ctl]; d == nil || len(d.STPRoot) != 0 || d.STPTrees != 1 {
+		t.Fatalf("wlc is no root: %+v", d)
+	}
+	if r := ml.Ports[core][7].STPRoles; len(r) != 2 || r[0].VLAN != 10 || r[0].Role != store.STPDesignated || r[1].VLAN != 20 || r[1].Role != store.STPRoot {
+		t.Fatalf("roles of core Gi0/7: %+v", r)
 	}
 }
 

@@ -174,6 +174,61 @@ func (s *Store) STPBlocked(ctx context.Context, ids []int64) (map[int64]map[int]
 	return out, rows.Err()
 }
 
+// STPPortRoles returns, per device (of ids) and interface, the role and
+// state of the port in each spanning tree, by VLAN.
+func (s *Store) STPPortRoles(ctx context.Context, ids []int64) (map[int64]map[int][]LiveSTP, error) {
+	rows, err := s.db.Query(ctx, `SELECT device_id, if_index, vlan_id, role, state FROM device_stp_ports WHERE device_id = ANY($1) ORDER BY device_id, if_index, vlan_id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]map[int][]LiveSTP{}
+	for rows.Next() {
+		var dev int64
+		var idx int
+		var r LiveSTP
+		if err := rows.Scan(&dev, &idx, &r.VLAN, &r.Role, &r.State); err != nil {
+			return nil, err
+		}
+		if out[dev] == nil {
+			out[dev] = map[int][]LiveSTP{}
+		}
+		out[dev][idx] = append(out[dev][idx], r)
+	}
+	return out, rows.Err()
+}
+
+// STPRootOf says which spanning trees a switch is the root bridge of.
+type STPRootOf struct {
+	VLANs []int // 0 = the only tree
+	Trees int   // trees the switch takes part in
+}
+
+// STPRoots returns, per device (of ids) that takes part in spanning tree,
+// the trees it is the root bridge of.
+func (s *Store) STPRoots(ctx context.Context, ids []int64) (map[int64]STPRootOf, error) {
+	rows, err := s.db.Query(ctx, `SELECT device_id, vlan_id, bridge_id, root_id, root_port FROM device_stp WHERE device_id = ANY($1) ORDER BY device_id, vlan_id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]STPRootOf{}
+	for rows.Next() {
+		var dev int64
+		var t STPTree
+		if err := rows.Scan(&dev, &t.VLAN, &t.BridgeID, &t.RootID, &t.RootPort); err != nil {
+			return nil, err
+		}
+		r := out[dev]
+		r.Trees++
+		if t.IsRoot() {
+			r.VLANs = append(r.VLANs, t.VLAN)
+		}
+		out[dev] = r
+	}
+	return out, rows.Err()
+}
+
 // STPBlock says where a port is blocked.
 type STPBlock struct {
 	VLANs []int // 0 = the only tree

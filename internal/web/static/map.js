@@ -285,6 +285,39 @@
     var stp = (pa && pa.stp) || (pb && pb.stp) || null, stpAll = !!((pa && pa.stp_all) || (pb && pb.stp_all));
     return { a: pa, b: pb, ab: ab, ba: ba, speed: speed, util: util, down: down, known: known, stp: stp, stpAll: stpAll };
   }
+  // ---- spanning tree: the role of each port, the root bridge
+  var STP_ROLE = { root: "Root port", designated: "Designated", alternate: "Alternate (blocked)", backup: "Backup (blocked)", disabled: "Disabled" };
+  var STP_STATE = { forwarding: "Forwarding", discarding: "Discarding", blocking: "Blocking", listening: "Listening", learning: "Learning", broken: "Broken", disabled: "Disabled" };
+  // stpRolesText: the role and state of a port; with several trees (PVST+,
+  // MSTP) the VLANs of the same role together ("Designated · Forwarding: VLAN 1-9")
+  function stpRolesText(roles) {
+    if (!roles || !roles.length) return "";
+    function one(r) { return T(STP_ROLE[r.role] || r.role) + (r.state ? " · " + T(STP_STATE[r.state] || r.state) : ""); }
+    if (roles.length === 1 && !roles[0].vlan) return one(roles[0]);
+    var groups = {}, order = [];
+    roles.forEach(function (r) { var k = one(r); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(r.vlan); });
+    return order.map(function (k) { return k + ": VLAN " + ranges(groups[k]); }).join("; ");
+  }
+  // stpRootText: the trees a device is the root bridge of ("" when none)
+  function stpRootText(d) {
+    if (!d || !d.stp_root || !d.stp_root.length) return "";
+    if (d.stp_root.length === 1 && !d.stp_root[0]) return T("Root bridge");
+    return T("Root bridge of VLAN") + " " + ranges(d.stp_root);
+  }
+  // stpRootTag: a crown and ROOT over the root bridge (with PVST+ its VLANs)
+  function stpRootTag(g, n, x, y) {
+    var d = n.kind === "device" ? live.devices[n.device] : null, t = stpRootText(d);
+    if (!t) return;
+    var tg = el("g", { "class": "stproot", transform: "translate(" + x + " " + y + ")" }, g);
+    el("path", { "class": "crown", d: "M0 0 L1.5 -8 L5 -4 L7 -10 L9 -4 L12.5 -8 L14 0 Z" }, tg);
+    var vl = d.stp_root.length === 1 && !d.stp_root[0] ? "" : " " + (d.stp_root.length <= 3 ? "VLAN " + ranges(d.stp_root) : "×" + d.stp_root.length);
+    el("text", { x: 18, y: 0 }, tg).textContent = T("ROOT") + vl;
+    el("title", {}, tg).textContent = t;
+  }
+  function hasSTP() {
+    for (var id in live.devices || {}) if (live.devices[id].stp_trees) return true;
+    return false;
+  }
   function slotName(n, slot) {
     var p = box(n).pic;
     if (!p || !slot) return "";
@@ -476,6 +509,7 @@
       }
       var hg = haOf(n);
       if (!hg || !haTight(hg)) haRole(g, n, b.w / 2 + 10, -10, "start"); // in a rack HA group the tag shows it
+      stpRootTag(g, n, b.w / 2 + 10, 18);
     } else if (p) {
       if (st === "down") el("rect", { "class": "pulse", x: -b.w / 2 - 8, y: -b.h / 2 - 8, width: b.w + 16, height: b.h + 16, rx: 12 }, g);
       el("rect", { "class": "frame", x: -b.w / 2 - 5, y: -b.h / 2 - 5, width: b.w + 10, height: b.h + 10, rx: 8 }, g);
@@ -483,6 +517,7 @@
       if (st) el("circle", { "class": "dot", cx: b.w / 2 + 2, cy: -b.h / 2 - 2, r: 6 }, g);
       el("text", { "class": "name", y: b.h / 2 + 20, "text-anchor": "middle" }, g).textContent = name;
       haRole(g, n, b.w / 2 + 8, -b.h / 2 + 10, "start");
+      stpRootTag(g, n, -b.w / 2 - 5, -b.h / 2 - 10);
     } else {
       if (st === "down") el("circle", { "class": "pulse", r: 34 }, g);
       el("rect", { "class": "ring", x: -30, y: -30, width: 60, height: 60, rx: 18 }, g);
@@ -490,6 +525,7 @@
       var kind = n.kind === "submap" ? "submap" : ((live.devices[n.device] || deviceMeta(n.device) || {}).kind || "other");
       el("path", { "class": "glyph", d: icons[kind] || icons.other, transform: "translate(-12 -12)" }, g);
       el("text", { "class": "name", y: 44, "text-anchor": "middle" }, g).textContent = name;
+      stpRootTag(g, n, -30, -36);
     }
     var d = n.kind === "device" ? live.devices[n.device] || deviceMeta(n.device) : null;
     if (d && !rackOf(n)) {
@@ -508,7 +544,9 @@
     if (vlan && vlanMatch(linkVLANs(k, s))) cls += " invlan";
     if (vlanMismatch(k, s)) cls += " vlanwarn";
     if (s.stpAll && !s.down) cls += " stpblock";
+    if (path && path.standby && path.standby[k.id]) cls += " standby";
     var g = el("g", { "class": cls, "data-link": k.id }, gLinks);
+    if (s.stpAll && !s.down) el("title", {}, g).textContent = T("Standby path, blocked by spanning tree");
     var gl = gLabels === gLinks ? g : el("g", { "class": cls + " labels" }, gLabels);
     var d = pathD(pts), w = 2.2 + Math.min(7, s.util * 9);
     if (k.kind === "fiber" || k.kind === "fiber-sm") w += 0.6;
@@ -685,6 +723,8 @@
       row(dl, T("Kind"), T("kind:" + (d.kind || "other")));
       if (d.vendor) row(dl, T("Vendor"), d.vendor);
       if (d.checks !== undefined) row(dl, T("Checks"), d.checks + (d.down ? " · " + d.down + " " + T("down") : ""));
+      var srt = stpRootText(d);
+      if (srt || d.stp_trees) row(dl, T("Spanning tree"), srt || T("Not the root bridge"));
       p.appendChild(dl);
       var ps = live.ports[n.device];
       if (ps) {
@@ -1258,6 +1298,8 @@
         render(); changed(); showSelection();
       }));
       if (box(n).pic && box(n).pic.ports && box(n).pic.ports.length) row(dl, T("Port on picture"), slotSelect(n, k[side + "_slot"], k, function (v) { k[side + "_slot"] = v; render(); changed(); }));
+      var ep = side === "a" ? s.a : s.b, rt = n.kind === "device" ? stpRootText(live.devices[n.device]) : "";
+      if (ep && ep.stp_roles) row(dl, T("Spanning tree"), stpRolesText(ep.stp_roles) + (rt ? " · " + rt : ""));
       p.appendChild(dl);
     });
     var dl2 = h("dl", { "class": "facts" });
@@ -1676,7 +1718,10 @@
     if (!found) { showHint(T("These two are not connected on this map.")); return; }
     path = found;
     if (b) b.classList.add("on");
-    showHint(nodeName(a) + " → " + nodeName(n) + ": " + found.hops + " " + (found.hops === 1 ? T("cable") : T("cables")) + (found.routes > 1 ? ", " + found.routes + " " + T("equal routes") : "") + ". " + T("Click Path or press Esc to show the whole map."));
+    var stpNote = found.onlyBlocked ? " " + T("Only cables that spanning tree blocks join them: no traffic passes there now.")
+      : Object.keys(found.standby).length ? " " + T("Greyed: the standby path, blocked by spanning tree.") : "";
+    if (found.stpVLANs.length) stpNote += " " + T("Spanning tree blocks a cable on the way in VLAN") + " " + ranges(found.stpVLANs) + "; " + T("choose the VLAN to see its way.");
+    showHint(nodeName(a) + " → " + nodeName(n) + ": " + found.hops + " " + (found.hops === 1 ? T("cable") : T("cables")) + (found.routes > 1 && !found.onlyBlocked ? ", " + found.routes + " " + T("equal routes") : "") + "." + stpNote + " " + T("Click Path or press Esc to show the whole map."));
     selected = null; closePanel();
     render(); fit(true);
   }
@@ -1687,7 +1732,7 @@
   function placeOf(id) { var n = nodeByID(id), g = n && haOf(n); return g ? "g" + g.id : "n" + id; }
   function pathEdges() {
     var out = [];
-    layout.links.forEach(function (k) { if (k.kind !== "ha") out.push({ a: k.a, b: k.b, k: k.id }); });
+    layout.links.forEach(function (k) { if (k.kind !== "ha") out.push({ a: k.a, b: k.b, k: k.id, stp: stpOnWay(k) }); });
     layout.nodes.forEach(function (n) {
       var h = hostOf(n);
       if (h) out.push({ a: n.id, b: h.id });
@@ -1695,11 +1740,51 @@
     });
     return out;
   }
-  // findPath: every shortest way between two nodes (breadth first from both
-  // ends: a step lies on a shortest way when it joins two places one step
-  // apart on it), with the racks, hosts and HA groups along it
+  // stpOnWay: whether spanning tree keeps traffic off a cable — "block"
+  // (blocked in every tree, or in the VLAN shown), "some" (blocked only in
+  // some VLANs and no VLAN is shown) or ""
+  function stpOnWay(k) {
+    var s = linkState(k);
+    if (!s.stp || s.down) return "";
+    if (s.stpAll || (vlan && s.stp.indexOf(vlan) >= 0)) return "block";
+    return vlan ? "" : "some";
+  }
+  // findPath: the way traffic takes between two nodes — over the cables
+  // spanning tree lets through; the standby way over blocked cables is kept
+  // apart (standby: shown greyed), and when only blocked cables join the
+  // two, that way is shown with onlyBlocked
   function findPath(from, to) {
-    var E = pathEdges(), adj = {};
+    var all = pathEdges(), active = all.filter(function (e) { return e.stp !== "block"; });
+    var res = pathOver(from, to, active), wide = active.length < all.length ? pathOver(from, to, all) : null;
+    if (!res && !wide) return null;
+    if (!res) { res = wide; res.onlyBlocked = true; }
+    res.standby = {};
+    if (wide) {
+      all.forEach(function (e) {
+        if (e.k === undefined || !wide.links[e.k]) return;
+        if (res.onlyBlocked ? e.stp !== "block" : res.links[e.k]) return;
+        res.standby[e.k] = res.links[e.k] = true;
+      });
+      Object.keys(wide.nodes).forEach(function (id) { res.nodes[id] = true; });
+      Object.keys(wide.hostlinks).forEach(function (id) { res.hostlinks[id] = true; });
+    }
+    // PVST+: blocked only in some VLANs on the way (a VLAN chosen shows its own way)
+    var some = [];
+    all.forEach(function (e) {
+      if (e.stp !== "some" || !res.links[e.k] || res.standby[e.k]) return;
+      var k = null;
+      layout.links.forEach(function (x) { if (x.id === e.k) k = x; });
+      (linkState(k).stp || []).forEach(function (v) { if (some.indexOf(v) < 0) some.push(v); });
+    });
+    res.stpVLANs = some;
+    return res;
+  }
+  // pathOver: every shortest way between two nodes over the edges E
+  // (breadth first from both ends: a step lies on a shortest way when it
+  // joins two places one step apart on it), with the racks, hosts and HA
+  // groups along it
+  function pathOver(from, to, E) {
+    var adj = {};
     E.forEach(function (e) {
       e.pa = placeOf(e.a); e.pb = placeOf(e.b);
       if (e.pa === e.pb) return;
@@ -1910,7 +1995,7 @@
 
   // ---- layers: what the map shows (kept per browser)
   var LAYERS = [["devices", "Devices"], ["racks", "Racks"], ["hosts", "Hypervisors"], ["ha", "HA groups"], ["items", "Items"], ["submaps", "Submaps"], ["cables", "Cables"],
-    ["ports", "Port names"], ["traffic", "Traffic"], ["vlans", "VLAN labels"], ["tunnels", "VXLAN tunnels"], ["names", "Names and addresses"], ["text", "Text"], ["background", "Background"]];
+    ["ports", "Port names"], ["traffic", "Traffic"], ["vlans", "VLAN labels"], ["tunnels", "VXLAN tunnels"], ["stp", "Spanning tree"], ["names", "Names and addresses"], ["text", "Text"], ["background", "Background"]];
   var hidden = load("wz-map-layers") || {};
   var layersBox = root.querySelector("[data-layers]");
   function applyLayers() {
@@ -1939,6 +2024,18 @@
       lb.appendChild(document.createTextNode(" " + T(l[1])));
       layersBox.appendChild(lb);
     });
+    // what the spanning tree marks mean, when the map has switches that run it
+    if (hasSTP()) {
+      var lg = h("div", { "class": "stplegend small" });
+      var s1 = el("svg", { width: 34, height: 14, viewBox: "0 0 34 14", "class": "stproot" });
+      el("path", { "class": "crown", d: "M2 12 L3.5 4 L7 8 L9 2 L11 8 L14.5 4 L16 12 Z" }, s1);
+      var l1 = h("div"); l1.appendChild(s1); l1.appendChild(document.createTextNode(" " + T("Root bridge")));
+      var s2 = el("svg", { width: 34, height: 14, viewBox: "0 0 34 14", "class": "stpline" });
+      el("line", { x1: 1, y1: 7, x2: 33, y2: 7 }, s2);
+      var l2 = h("div"); l2.appendChild(s2); l2.appendChild(document.createTextNode(" " + T("Standby path, blocked by spanning tree")));
+      lg.appendChild(l1); lg.appendChild(l2);
+      layersBox.appendChild(lg);
+    }
     layersBox.appendChild(button(T("Show all"), "secondary", function () {
       hidden = {}; store("wz-map-layers", hidden); applyLayers(); toggleLayers(); toggleLayers();
     }));
