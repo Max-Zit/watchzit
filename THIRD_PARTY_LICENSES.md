@@ -16,7 +16,7 @@ Its programs contain the following components under their own licenses, all comp
 | github.com/go-asn1-ber/asn1-ber | v1.5.8 | MIT |
 | github.com/go-jose/go-jose/v4 | v4.1.9 | Apache-2.0 |
 | github.com/go-ldap/ldap/v3 | v3.4.15 | MIT |
-| github.com/go-sql-driver/mysql | v1.10.2 | MPL-2.0 |
+| github.com/go-sql-driver/mysql | v1.11.0 | MPL-2.0 |
 | github.com/golang-sql/civil | v0.0.0-20220223132316-b832511892a9 | Apache-2.0 |
 | github.com/golang-sql/sqlexp | v0.1.0 | BSD-3-Clause |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause |
@@ -711,7 +711,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/go-sql-driver/mysql v1.10.2 (MPL-2.0)
+## github.com/go-sql-driver/mysql v1.11.0 (MPL-2.0)
 
 ```
 Mozilla Public License Version 2.0
