@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -105,6 +106,8 @@ type agent struct {
 	boots     int64
 	mib       []Variable // sorted
 	requests  int
+	// send the time window report without authentication (a spoofed one)
+	unauthTimeReport atomic.Bool
 }
 
 // newAgent starts a fake SNMP agent; a v3 user is set before it serves
@@ -225,13 +228,16 @@ func (a *agent) serveV3(b []byte) []byte {
 		return nil
 	}
 	e := &engine{id: a.engineID, boots: a.boots, time: 1000}
-	report := func(oid string) []byte {
+	reportBody := func(oid string) []byte {
 		p := &pdu{typ: pduReport, vars: []Variable{{OID: MustOID(oid)}}}
 		if m.pdu != nil {
 			p.reqID = m.pdu.reqID
 		}
-		body := tlv(pduReport, encInt(tagInteger, int64(p.reqID)), encInt(tagInteger, 0), encInt(tagInteger, 0),
+		return tlv(pduReport, encInt(tagInteger, int64(p.reqID)), encInt(tagInteger, 0), encInt(tagInteger, 0),
 			tlv(tagSequence, tlv(tagSequence, encOID(p.vars[0].OID), encUint(tagCounter32, 1))))
+	}
+	report := func(oid string) []byte {
+		body := reportBody(oid)
 		scoped := tlv(tagSequence, encOctets(a.engineID), encOctets(nil), body)
 		hdr := tlv(tagSequence, encInt(tagInteger, m.msgID), encInt(tagInteger, 65507), encOctets([]byte{0}), encInt(tagInteger, 3))
 		usm := tlv(tagSequence, encOctets(a.engineID), encInt(tagInteger, a.boots), encInt(tagInteger, 1000), encOctets(nil), encOctets(nil), encOctets(nil))
@@ -251,7 +257,15 @@ func (a *agent) serveV3(b []byte) []byte {
 			return report("1.3.6.1.6.3.15.1.1.5.0")
 		}
 		if m.boots != a.boots || m.time < 1000-150 || m.time > 1000+150 {
-			return report("1.3.6.1.6.3.15.1.1.2.0")
+			if a.unauthTimeReport.Load() {
+				return report("1.3.6.1.6.3.15.1.1.2.0")
+			}
+			// real agents authenticate this report (RFC 3414 3.2 step 7b)
+			out, err := a.user.encV3(int32(m.msgID), e, a.boots, 1000, reportBody("1.3.6.1.6.3.15.1.1.2.0"), false) // #nosec G115 -- test
+			if err != nil {
+				a.t.Error(err)
+			}
+			return out
 		}
 	}
 	if err := a.user.open(m, e); err != nil {
@@ -392,5 +406,48 @@ func TestClosedPort(t *testing.T) {
 	}
 	if !errors.Is(err, ErrTimeout) && !strings.Contains(err.Error(), "refused") && !strings.Contains(err.Error(), "no answer") {
 		t.Fatal(err)
+	}
+}
+
+// A "not in time window" report moves the cached engine boots/time only
+// when it is authenticated; anyone on the path can send an unauthenticated one.
+func TestV3TimeWindowReport(t *testing.T) {
+	u := V3{User: "sha-aes", AuthProto: AuthSHA, AuthPass: "authpass1", PrivProto: PrivAES, PrivPass: "privpass1"}
+	ctx := context.Background()
+	stale := func(a *agent) {
+		Forget(a.addr())
+		engines.Lock()
+		engines.m[a.addr()] = engine{id: a.engineID, boots: 1, time: 5, since: monoSeconds()}
+		engines.Unlock()
+	}
+	cached := func(a *agent) engine {
+		engines.Lock()
+		defer engines.Unlock()
+		return engines.m[a.addr()]
+	}
+
+	a := newAgent(t, u)
+	stale(a)
+	c, _ := Dial(a.addr(), Config{Version: 3, V3: u, Timeout: time.Second})
+	vs, err := c.Get(ctx, MustOID("1.3.6.1.2.1.1.5.0"))
+	_ = c.Close()
+	if err != nil || vs[0].String() != "r1" {
+		t.Fatal("authenticated report:", vs, err)
+	}
+	if e := cached(a); e.boots != a.boots {
+		t.Fatalf("boots not taken from the authenticated report: %+v", e)
+	}
+
+	b := newAgent(t, u)
+	b.unauthTimeReport.Store(true)
+	stale(b)
+	c, _ = Dial(b.addr(), Config{Version: 3, V3: u, Timeout: time.Second})
+	_, err = c.Get(ctx, MustOID("1.3.6.1.2.1.1.5.0"))
+	_ = c.Close()
+	if err == nil || !strings.Contains(err.Error(), "unauthenticated time window report") {
+		t.Fatal("unauthenticated report:", err)
+	}
+	if e := cached(b); e.boots != 1 || e.time != 5 {
+		t.Fatalf("unauthenticated report moved the engine clock: %+v", e)
 	}
 }

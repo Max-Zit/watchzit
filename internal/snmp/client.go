@@ -259,8 +259,16 @@ func (c *Client) requestV3(ctx context.Context, p *pdu) (*pdu, error) {
 		}
 		if m.pdu.typ == pduReport {
 			reason := reportReason(m.pdu)
+			notInTime := reason == usmStats["1.3.6.1.6.3.15.1.1.2.0"]
+			if notInTime && v.AuthProto != AuthNone && !authed {
+				// agents authenticate this report (RFC 3414 3.2 step 7b);
+				// an unauthenticated one could wind our clock for the agent
+				return nil, errors.New("snmp: unauthenticated time window report")
+			}
 			switch reason {
 			case usmStats["1.3.6.1.6.3.15.1.1.2.0"], usmStats["1.3.6.1.6.3.15.1.1.4.0"]:
+				// an unknown engine ID report stays accepted unauthenticated:
+				// discovery has no key yet
 				// the agent tells its current boots/time or a new engine ID
 				if len(m.engineID) > 0 {
 					c.remember(engine{id: append([]byte(nil), m.engineID...), boots: m.boots, time: m.time, since: monoSeconds()})
