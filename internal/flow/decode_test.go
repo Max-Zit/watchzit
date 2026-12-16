@@ -126,3 +126,66 @@ func TestRowsKeepTop(t *testing.T) {
 		t.Fatalf("rest: %+v", last)
 	}
 }
+
+// v9 packet with one template set holding n templates (ids from first),
+// each with the given number of 4-byte fields.
+func v9Templates(first uint16, n, fields int) buf {
+	set := buf{}
+	for i := 0; i < n; i++ {
+		set = set.u16(first + uint16(i)).u16(uint16(fields))
+		for j := 0; j < fields; j++ {
+			set = set.u16(1).u16(4)
+		}
+	}
+	pkt := buf{}.u16(9).u16(uint16(n)).u32(0).u32(0).u32(0).u32(7)
+	pkt = pkt.u16(0).u16(uint16(4 + len(set)))
+	return append(pkt, set...)
+}
+
+func TestTemplateLimits(t *testing.T) {
+	d := NewDecoder()
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return clock }
+	other := netip.MustParseAddr("10.0.0.9")
+	count := func(e netip.Addr) int {
+		n := 0
+		for k := range d.templates {
+			if k.exporter == e {
+				n++
+			}
+		}
+		return n
+	}
+
+	// too many fields: refused
+	d.Decode(exp, v9Templates(256, 1, maxTemplateFields+1))
+	if len(d.templates) != 0 {
+		t.Fatal("template with too many fields kept")
+	}
+	// one exporter cannot hold more than its share
+	for id := 256; id < 256+maxTemplatesExporter+100; id += 50 {
+		d.Decode(exp, v9Templates(uint16(id), 50, 1))
+	}
+	if n := count(exp); n != maxTemplatesExporter {
+		t.Fatalf("exporter holds %d templates", n)
+	}
+	// an existing key is still replaced when the exporter is at its cap
+	d.Decode(exp, v9Templates(256, 1, 3))
+	if len(d.templates[tmplKey{exp, 7, 256, false}].fields) != 3 {
+		t.Fatal("template update refused at the cap")
+	}
+	// another exporter still gets room
+	d.Decode(other, v9Templates(256, 1, 1))
+	if count(other) != 1 {
+		t.Fatal("second exporter refused")
+	}
+	// after the TTL, stale templates make room for new ones
+	clock = clock.Add(templateTTL + time.Minute)
+	d.Decode(exp, v9Templates(2000, 1, 1))
+	if count(exp) != 1 || d.perExporter[exp] != 1 {
+		t.Fatalf("expiry: %d templates, counter %d", count(exp), d.perExporter[exp])
+	}
+	if _, ok := d.templates[tmplKey{exp, 7, 2000, false}]; !ok {
+		t.Fatal("new template after expiry missing")
+	}
+}

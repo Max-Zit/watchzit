@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/netip"
 	"sync"
+	"time"
 )
 
 // Record is one flow (or, for sFlow, one sampled packet scaled by the
@@ -28,9 +29,23 @@ var errShort = errors.New("short packet")
 type Decoder struct {
 	mu        sync.Mutex
 	templates map[tmplKey]*template
+	// templates held per exporter, so one exporter cannot fill the table
+	perExporter map[netip.Addr]int
+	lastSweep   time.Time
+	now         func() time.Time
 	// sampling rates an exporter announced (v9 option data), by exporter
 	sampling map[netip.Addr]uint32
 }
+
+// Template table limits. Exporters resend their templates every few
+// minutes (UDP has no session), so one not refreshed for templateTTL is
+// gone from the exporter too.
+const (
+	maxTemplates         = 10000
+	maxTemplatesExporter = 512
+	maxTemplateFields    = 256
+	templateTTL          = 30 * time.Minute
+)
 
 type tmplKey struct {
 	exporter netip.Addr
@@ -48,12 +63,47 @@ type field struct {
 type template struct {
 	fields  []field
 	options bool
-	scope   int // options templates: the number of scope fields
+	scope   int       // options templates: the number of scope fields
+	seen    time.Time // last (re)announced
 }
 
 // NewDecoder makes a decoder.
 func NewDecoder() *Decoder {
-	return &Decoder{templates: map[tmplKey]*template{}, sampling: map[netip.Addr]uint32{}}
+	return &Decoder{templates: map[tmplKey]*template{}, perExporter: map[netip.Addr]int{}, sampling: map[netip.Addr]uint32{}, now: time.Now}
+}
+
+// storeTemplate keeps t under k. Replacing an existing key is always
+// allowed (exporters change layouts in place); a new key needs room both
+// in the table and in the exporter's share of it.
+func (d *Decoder) storeTemplate(k tmplKey, t *template) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.now()
+	t.seen = now
+	if _, ok := d.templates[k]; ok {
+		d.templates[k] = t
+		return
+	}
+	full := func() bool {
+		return len(d.templates) >= maxTemplates || d.perExporter[k.exporter] >= maxTemplatesExporter
+	}
+	// lazy expiry, at most once a minute so a flood of new keys stays cheap
+	if full() && now.Sub(d.lastSweep) >= time.Minute {
+		d.lastSweep = now
+		for kk, tt := range d.templates {
+			if now.Sub(tt.seen) > templateTTL {
+				delete(d.templates, kk)
+				if d.perExporter[kk.exporter]--; d.perExporter[kk.exporter] <= 0 {
+					delete(d.perExporter, kk.exporter)
+				}
+			}
+		}
+	}
+	if full() {
+		return
+	}
+	d.templates[k] = t
+	d.perExporter[k.exporter]++
 }
 
 // Decode reads one datagram from an exporter.
@@ -206,6 +256,9 @@ func (d *Decoder) readTemplates(exporter netip.Addr, domain uint32, b []byte, ip
 		if id < 256 || count == 0 {
 			return // padding or a withdrawal
 		}
+		if count > maxTemplateFields {
+			return // no real record has this many fields; bounds memory per template
+		}
 		for i := 0; i < count; i++ {
 			if len(b) < 4 {
 				return
@@ -222,11 +275,7 @@ func (d *Decoder) readTemplates(exporter netip.Addr, domain uint32, b []byte, ip
 			}
 			t.fields = append(t.fields, f)
 		}
-		d.mu.Lock()
-		if len(d.templates) < 10000 {
-			d.templates[tmplKey{exporter, domain, id, ipfix}] = t
-		}
-		d.mu.Unlock()
+		d.storeTemplate(tmplKey{exporter, domain, id, ipfix}, t)
 	}
 }
 
