@@ -601,7 +601,13 @@ func (m *Maintenance) occurrence(k int) time.Time {
 	case "weekly":
 		return st.AddDate(0, 0, 7*k)
 	case "monthly":
-		return st.AddDate(0, k, 0)
+		// AddDate would roll the 29th–31st into the next month (Jan 31 →
+		// Mar 3), so such a window would skip short months: keep the day,
+		// clamped to the month's last one, and the wall-clock time (time.Date
+		// in the zone handles DST)
+		y, mo, day := st.Date()
+		last := time.Date(y, mo+time.Month(k)+1, 0, 12, 0, 0, 0, st.Location()).Day()
+		return time.Date(y, mo+time.Month(k), min(day, last), st.Hour(), st.Minute(), st.Second(), st.Nanosecond(), st.Location())
 	}
 	return st
 }
