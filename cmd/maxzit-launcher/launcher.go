@@ -112,13 +112,23 @@ func (l *launcher) open(link *launch.Link) error {
 	if err != nil {
 		return err
 	}
-	if p.Tool == launch.ToolCustom && !l.cfg.allowed(prog) {
-		text := fmt.Sprintf("The WatchZit server %s wants to start this program:\n\n%s\n\nfor %s (%s). Allow it? WatchZit asks only once for each program.", srv.Name, prog, p.Device, p.Host)
+	// a custom program is approved with its argument templates: the switches
+	// decide what it does, so a link that changes them is asked again
+	if p.Tool == launch.ToolCustom && !l.cfg.approved(prog, p.Args) {
+		tmpl := launch.JoinArgs(p.Args)
+		if tmpl == "" {
+			tmpl = "(none)"
+		}
+		why := "WatchZit asks again only when the program or its arguments change."
+		if l.cfg.allowedBefore(prog) {
+			why = "You allowed this program before; the launcher now also remembers its arguments, so it asks once more. " + why
+		}
+		text := fmt.Sprintf("The WatchZit server %s wants to start this program:\n\n%s\n\nwith the arguments:\n\n%s\n\nfor %s (%s). Allow it? %s", srv.Name, prog, tmpl, p.Device, p.Host, why)
 		if !l.ui.ask(appName, text) {
 			l.log("%s refused for %s", prog, srv.Name)
 			return nil
 		}
-		l.cfg.Allowed = append(l.cfg.Allowed, prog)
+		l.cfg.approve(prog, p.Args)
 		if err := l.cfg.save(); err != nil {
 			return err
 		}

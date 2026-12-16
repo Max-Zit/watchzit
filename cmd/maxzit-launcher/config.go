@@ -13,14 +13,28 @@ import (
 )
 
 // config is the launcher's state in %APPDATA%\MaxZit Launcher\launcher.json:
-// paired servers, programs the user allowed, nonces of used links and
-// paths of tools in unusual places.
+// paired servers, custom programs the user approved with their arguments,
+// nonces of used links and paths of tools in unusual places.
 type config struct {
-	Servers []server          `json:"servers"`
-	Allowed []string          `json:"allowed,omitempty"`
-	Paths   map[string]string `json:"paths,omitempty"`
-	Used    []usedNonce       `json:"used,omitempty"`
-	path    string
+	Servers  []server          `json:"servers"`
+	Approved []approval        `json:"approved,omitempty"`
+	Paths    map[string]string `json:"paths,omitempty"`
+	Used     []usedNonce       `json:"used,omitempty"`
+	path     string
+
+	// Allowed holds approvals of older launchers that covered only the
+	// program, not its arguments, so the user never saw what a link would
+	// pass to it. They no longer count: such a program is asked once more
+	// (saying why), and its entry goes when it is approved.
+	Allowed []string `json:"allowed,omitempty"`
+}
+
+// approval is a custom program the user allowed together with the argument
+// templates the question showed: a signed link with other arguments for the
+// same program is asked again.
+type approval struct {
+	Program string   `json:"program"`
+	Args    []string `json:"args,omitempty"`
 }
 
 type server struct {
@@ -104,6 +118,22 @@ func (c *config) useNonce(n string, exp int64, now time.Time) bool {
 	return true
 }
 
-func (c *config) allowed(program string) bool {
+// approved reports whether the user allowed program with exactly these
+// argument templates.
+func (c *config) approved(program string, args []string) bool {
+	return slices.ContainsFunc(c.Approved, func(a approval) bool {
+		return strings.EqualFold(a.Program, program) && slices.Equal(a.Args, args)
+	})
+}
+
+// approve remembers program with its argument templates and drops its old
+// program-only approval.
+func (c *config) approve(program string, args []string) {
+	c.Approved = append(c.Approved, approval{Program: program, Args: slices.Clone(args)})
+	c.Allowed = slices.DeleteFunc(c.Allowed, func(a string) bool { return strings.EqualFold(a, program) })
+}
+
+// allowedBefore reports an old program-only approval (see Allowed).
+func (c *config) allowedBefore(program string) bool {
 	return slices.ContainsFunc(c.Allowed, func(a string) bool { return strings.EqualFold(a, program) })
 }

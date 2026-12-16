@@ -145,12 +145,32 @@ func TestToolCommands(t *testing.T) {
 	ui.answer = true
 	_ = open(launch.Payload{Tool: launch.ToolCustom, Name: "App", Program: `C:\App\app.exe`, Args: []string{"--host={host}", "{port}"}, Host: "h1", Port: 9})
 	check(`C:\App\app.exe --host=h1 9`)
-	asked := len(ui.asked)
-	_ = open(launch.Payload{Tool: launch.ToolCustom, Name: "App", Program: `C:\App\app.exe`, Args: []string{"{host}"}, Host: "h2", Port: 9})
-	if len(ui.asked) != asked {
-		t.Fatal("asked again for an allowed program")
+	if !strings.Contains(ui.asked[len(ui.asked)-1], "--host={host} {port}") {
+		t.Fatalf("the question does not show the arguments: %q", ui.asked[len(ui.asked)-1])
 	}
-	check(`C:\App\app.exe h2`)
+	asked := len(ui.asked)
+	_ = open(launch.Payload{Tool: launch.ToolCustom, Name: "App", Program: `C:\APP\App.exe`, Args: []string{"--host={host}", "{port}"}, Host: "h2", Port: 10})
+	if len(ui.asked) != asked {
+		t.Fatal("asked again for an allowed program with the same arguments")
+	}
+	check(`C:\APP\App.exe --host=h2 10`)
+
+	// the same program with other argument templates is asked again (A6):
+	// approving putty.exe once must not let later links pass any switches
+	n = len(*runs)
+	ui.answer = false
+	_ = open(launch.Payload{Tool: launch.ToolCustom, Name: "App", Program: `C:\App\app.exe`, Args: []string{"-m", "{host}"}, Host: "h2", Port: 9})
+	if len(ui.asked) != asked+1 || len(*runs) != n {
+		t.Fatalf("other arguments ran without asking: asked %d, runs %d", len(ui.asked)-asked, len(*runs)-n)
+	}
+	ui.answer = true
+	_ = open(launch.Payload{Tool: launch.ToolCustom, Name: "App", Program: `C:\App\app.exe`, Args: []string{"-m", "{host}"}, Host: "h2", Port: 9})
+	check(`C:\App\app.exe -m h2`)
+	// both approvals are kept and saved
+	again, _ := loadConfig(strings.TrimSuffix(l.cfg.path, "launcher.json"))
+	if len(again.Approved) != 2 || !again.approved(`c:\app\app.exe`, []string{"-m", "{host}"}) || again.approved(`C:\App\app.exe`, []string{"{host}"}) {
+		t.Fatalf("saved approvals: %+v", again.Approved)
+	}
 
 	// a missing program is reported, not started
 	l.find = func(string) string { return "" }
@@ -181,5 +201,32 @@ func TestPairMoved(t *testing.T) {
 	}
 	if err := l.handle(launch.PairURL(pub, "192.168.101.195")); err != nil || !strings.Contains(ui.told[len(ui.told)-1], "already paired") {
 		t.Fatal("same address again should only say it is paired")
+	}
+}
+
+// TestOldProgramApproval: an approval of an older launcher (program only) is
+// asked once more, saying why, and then replaced by one with the arguments.
+func TestOldProgramApproval(t *testing.T) {
+	_, key, _ := ed25519.GenerateKey(nil)
+	l, ui, runs := newLauncher(t, map[string]string{"custom": ""})
+	_ = l.pair(&launch.Link{Key: key.Public().(ed25519.PublicKey), Name: "srv"})
+	l.cfg.Allowed = []string{`C:\PuTTY\putty.exe`, `C:\Other\other.exe`}
+	open := func() {
+		u, _ := launch.OpenURL(key, launch.Payload{Tool: launch.ToolCustom, Name: "PuTTY", Program: `C:\PuTTY\putty.exe`, Args: []string{"-ssh", "{host}"}, Host: "h1", Port: 22}, time.Now())
+		if err := l.handle(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := len(ui.asked)
+	open()
+	if len(ui.asked) != asked+1 || !strings.Contains(ui.asked[asked], "asks once more") || len(*runs) != 1 {
+		t.Fatalf("old approval: asked %v, runs %d", ui.asked[asked:], len(*runs))
+	}
+	if len(l.cfg.Allowed) != 1 || l.cfg.Allowed[0] != `C:\Other\other.exe` || !l.cfg.approved(`C:\PuTTY\putty.exe`, []string{"-ssh", "{host}"}) {
+		t.Fatalf("after approval: %v %+v", l.cfg.Allowed, l.cfg.Approved)
+	}
+	open()
+	if len(ui.asked) != asked+1 || len(*runs) != 2 {
+		t.Fatal("asked again after the new approval")
 	}
 }
