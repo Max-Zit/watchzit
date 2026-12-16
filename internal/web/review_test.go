@@ -153,3 +153,46 @@ func TestPasswordResetEndsTokens(t *testing.T) {
 		t.Fatal("the token works after an administrator's reset")
 	}
 }
+
+// TestEnrollJoinsOnlyItsOwnAddress: a new agent joins an existing device
+// only when it connects from the device's address and reports that address
+// as its own (and in the code's group); never by what it reports alone.
+func TestEnrollJoinsOnlyItsOwnAddress(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.setupAdmin("192.168.1.10")
+	site, _ := e.st.CreateGroup(ctx, "Site A", "")
+	siteB, _ := e.st.CreateGroup(ctx, "Site B", "")
+	router, _ := e.st.CreateDevice(ctx, store.DeviceInput{Name: "router", Address: "198.51.100.1", Kind: "router"})
+	fs, _ := e.st.CreateDevice(ctx, store.DeviceInput{Name: "fs", Address: "10.1.0.5", Kind: "server", GroupID: site})
+	other, _ := e.st.CreateDevice(ctx, store.DeviceInput{Name: "web", Address: "10.1.0.6", Kind: "server"})
+	enroll := func(group int64, addrs []string, ip string) int64 {
+		t.Helper()
+		_, tok, err := e.st.CreateEnrollToken(ctx, "t", group, 1, 1, "admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pub := make([]byte, 32)
+		copy(pub, ip+strings.Join(addrs, ","))
+		ai, err := e.st.EnrollAgent(ctx, tok, pub, "pc", "Windows 11", "1.10.0", addrs, ip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ai.DeviceID
+	}
+	// claims the router's address from somewhere else: a new device
+	if id := enroll(0, []string{"198.51.100.1"}, "203.0.113.7"); id == router {
+		t.Fatal("joined the router by a claimed address")
+	}
+	// a site behind NAT connects from the router's address: not its own, new device
+	if id := enroll(0, []string{"10.9.9.9"}, "198.51.100.1"); id == router {
+		t.Fatal("joined the router through NAT")
+	}
+	// from the device's address and its own: joins, in the code's group only
+	if id := enroll(0, []string{"10.1.0.6"}, "10.1.0.6"); id != other {
+		t.Fatalf("did not join web: %d", id)
+	}
+	if id := enroll(siteB, []string{"10.1.0.5"}, "10.1.0.5"); id == fs {
+		t.Fatal("joined a device of another group")
+	}
+}

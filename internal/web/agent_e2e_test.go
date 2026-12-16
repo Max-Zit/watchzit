@@ -58,9 +58,7 @@ func TestAgentEnrollAndReport(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	c, _ := e.setupAdmin("192.168.1.10")
-	// the agent connects from 127.0.0.1 (the address it joins by); the
-	// router is the address it will claim
-	c.post("/devices/new", "name", "file-server", "address", "127.0.0.1")
+	// a device the agent will claim to be (it connects from 127.0.0.1)
 	c.post("/devices/new", "name", "core-router", "address", "10.9.8.7")
 	url, fp := agentServer(t, e)
 	e.srv.AgentFingerprint = fp
@@ -92,13 +90,14 @@ func TestAgentEnrollAndReport(t *testing.T) {
 	if _, err := agent.Enroll(ctx, t.TempDir(), pin); err == nil || !strings.Contains(err.Error(), "fingerprint") {
 		t.Fatalf("wrong pin: %v", err)
 	}
-	// the agent claims the router's address: it still joins the device at the
-	// address it connects from, never the one it names
+	// the agent claims the router's address but connects from elsewhere: it
+	// gets a device of its own (the address it names, a new one)
 	cfg, err := enrollWithAddresses(ctx, dir, d, []string{"10.9.8.7"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DeviceID != 1 || cfg.Device != "file-server" {
+	dev := cfg.DeviceID
+	if dev == 1 || cfg.Device == "core-router" {
 		t.Fatalf("joined %+v", cfg)
 	}
 	if _, err := agent.Enroll(ctx, t.TempDir(), d); err == nil {
@@ -130,14 +129,14 @@ func TestAgentEnrollAndReport(t *testing.T) {
 	go func() { _ = a.Run(actx); close(done) }()
 
 	waitFor(t, "agent checks", func() bool {
-		cs, _ := e.st.DeviceChecks(ctx, 1)
+		cs, _ := e.st.DeviceChecks(ctx, dev)
 		return len(cs) >= 5
 	})
 	waitFor(t, "inventory", func() bool {
-		ai, err := e.st.DeviceAgent(ctx, 1)
+		ai, err := e.st.DeviceAgent(ctx, dev)
 		return err == nil && len(ai.Inventory.Services) == 2 && ai.Online
 	})
-	cs, _ := e.st.DeviceChecks(ctx, 1)
+	cs, _ := e.st.DeviceChecks(ctx, dev)
 	types := map[string]*store.Check{}
 	for _, x := range cs {
 		types[x.Type+"|"+x.Name] = x
@@ -156,26 +155,26 @@ func TestAgentEnrollAndReport(t *testing.T) {
 	if x := types["agent_net|eth0"]; !strings.Contains(x.LastText, "1.5 Mbit/s") {
 		t.Fatalf("net: %q", x.LastText)
 	}
-	ifs, _ := e.st.Interfaces(ctx, 1)
+	ifs, _ := e.st.Interfaces(ctx, dev)
 	if len(ifs) != 2 || ifs[0].Name != "eth0" || !ifs[0].OperUp {
 		t.Fatalf("interfaces for the map: %+v", ifs)
 	}
-	if vs, _ := e.st.DeviceVLANs(ctx, 1); len(vs) != 2 || vs[0].ID != 10 || len(vs[1].Tagged) != 1 || vs[1].Tagged[0] != "eth0" {
+	if vs, _ := e.st.DeviceVLANs(ctx, dev); len(vs) != 2 || vs[0].ID != 10 || len(vs[1].Tagged) != 1 || vs[1].Tagged[0] != "eth0" {
 		t.Fatalf("VLANs from the agent: %+v", vs)
 	}
 
 	// the device page shows the agent; watching a service tells the agent
-	r = c.get("/devices/1")
-	for _, want := range []string{"Debian GNU/Linux 12", "Test CPU", "nginx web server", "Watch services", `<meta name="passzit-device" content="127.0.0.1">`} {
+	r = c.get("/devices/" + itoa64(dev))
+	for _, want := range []string{"Debian GNU/Linux 12", "Test CPU", "nginx web server", "Watch services", `<meta name="passzit-device" content="10.9.8.7">`} {
 		if !strings.Contains(r.body, want) {
 			t.Fatalf("device page lacks %q", want)
 		}
 	}
-	if r := c.post("/devices/1/services", "service", "nginx", "service", "not-on-the-computer"); r.code != http.StatusSeeOther {
+	if r := c.post("/devices/"+itoa64(dev)+"/services", "service", "nginx", "service", "not-on-the-computer"); r.code != http.StatusSeeOther {
 		t.Fatalf("services: %d %s", r.code, r.body)
 	}
 	waitFor(t, "service check down", func() bool {
-		cs, _ := e.st.DeviceChecks(ctx, 1)
+		cs, _ := e.st.DeviceChecks(ctx, dev)
 		for _, x := range cs {
 			if x.Type == store.CheckAgentService && x.Params.Descr == "nginx" && x.Status == store.StatusDown && x.LastText == "failed" {
 				return true
@@ -186,10 +185,10 @@ func TestAgentEnrollAndReport(t *testing.T) {
 	if len(askedServices) != 1 || askedServices[0] != "nginx" {
 		t.Fatalf("agent watches %v", askedServices)
 	}
-	if dv, _ := e.st.DeviceByID(ctx, 1); dv.Status != store.StatusWarning {
+	if dv, _ := e.st.DeviceByID(ctx, dev); dv.Status != store.StatusWarning {
 		t.Fatalf("device status %s", dv.Status)
 	}
-	if r := c.get("/agents"); !strings.Contains(r.body, "file-server") || !strings.Contains(r.body, "Servers") {
+	if r := c.get("/agents"); !strings.Contains(r.body, cfg.Device) || !strings.Contains(r.body, "Servers") {
 		t.Fatal("agents page")
 	}
 
@@ -197,7 +196,7 @@ func TestAgentEnrollAndReport(t *testing.T) {
 	cancel()
 	<-done
 	waitFor(t, "agent offline", func() bool {
-		cs, _ := e.st.DeviceChecks(ctx, 1)
+		cs, _ := e.st.DeviceChecks(ctx, dev)
 		for _, x := range cs {
 			if x.Type == store.CheckAgent {
 				return x.Status == store.StatusDown && x.LastText == "agent offline"
@@ -207,10 +206,10 @@ func TestAgentEnrollAndReport(t *testing.T) {
 	})
 
 	// removing the agent makes the key unknown
-	if r := c.post("/devices/1/agent/remove"); r.code != http.StatusSeeOther {
+	if r := c.post("/devices/" + itoa64(dev) + "/agent/remove"); r.code != http.StatusSeeOther {
 		t.Fatalf("remove: %d", r.code)
 	}
-	if _, err := e.st.DeviceAgent(ctx, 1); err == nil {
+	if _, err := e.st.DeviceAgent(ctx, dev); err == nil {
 		t.Fatal("agent still on the device")
 	}
 	_ = os.RemoveAll(dir)

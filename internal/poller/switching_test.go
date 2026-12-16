@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/snmpmon"
@@ -88,7 +89,9 @@ func TestSwitchingChecks(t *testing.T) {
 		return o
 	}
 
-	// clock: 5 s ahead, the zone is reported
+	// clock: 5 s ahead, the zone is reported (set just before the run: a slow
+	// machine takes seconds for the setup above)
+	snmpmon.SetTestClock(agent, 5*time.Second)
 	o := run(store.CheckSNMPClock)
 	if off := o.res.Values["clock_offset_s"]; o.res.Status != store.StatusUp || off < 4 || off > 6.5 || !strings.Contains(o.res.Text, "clock +") {
 		t.Fatalf("clock: %+v", o.res)
