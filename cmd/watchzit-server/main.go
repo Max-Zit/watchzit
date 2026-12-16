@@ -430,9 +430,10 @@ func startEmbeddedDB(dir string) (*embeddedpostgres.EmbeddedPostgres, string, er
 	return pg, fmt.Sprintf("postgres://postgres:postgres@127.0.0.1:%d/watchzit?sslmode=disable", port), nil
 }
 
-// restoreBackup puts a console backup back (server stopped): the database
-// in one transaction, then the data files. The server migrates to its own
-// version when it starts.
+// restoreBackup puts a console backup back (server stopped): the whole file
+// is checked and its files staged first, then the database is restored in
+// one transaction and the files are moved into place (see backup.Restore).
+// The server migrates to its own version when it starts.
 func restoreBackup(ctx context.Context, file, passFile, dataDir, dbURL string) error {
 	pass := os.Getenv("WATCHZIT_BACKUP_PASSPHRASE")
 	if passFile != "" {

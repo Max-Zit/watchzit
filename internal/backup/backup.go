@@ -21,6 +21,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -169,30 +170,31 @@ func addFile(tw *tar.Writer, name string, f *os.File) error {
 	return err
 }
 
-// open returns the tar reader of a backup, decrypting it when needed.
-func open(r io.Reader, passphrase string) (*tar.Reader, error) {
+// open returns the tar reader of a backup, decrypting it when needed, and
+// the uncompressed stream under it (read to its end to check the whole file).
+func open(r io.Reader, passphrase string) (*tar.Reader, io.Reader, error) {
 	br := bufio.NewReader(r)
 	head, _ := br.Peek(len(encMagic))
 	var in io.Reader = br
 	if string(head) == encMagic {
 		if passphrase == "" {
-			return nil, errors.New("this backup is encrypted; give its passphrase")
+			return nil, nil, errors.New("this backup is encrypted; give its passphrase")
 		}
 		_, _ = br.Discard(len(encMagic))
 		dr, err := newDecReader(br, passphrase)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		in = dr
 	}
 	gz, err := gzip.NewReader(in)
 	if err != nil {
 		if errors.Is(err, ErrPassphrase) {
-			return nil, err
+			return nil, nil, err
 		}
-		return nil, errors.New("not a WatchZit backup")
+		return nil, nil, errors.New("not a WatchZit backup")
 	}
-	return tar.NewReader(gz), nil
+	return tar.NewReader(gz), gz, nil
 }
 
 // readManifest reads the first entry.
@@ -216,7 +218,7 @@ func readManifest(tr *tar.Reader) (*Manifest, error) {
 
 // Inspect reads the manifest of a backup (and checks the passphrase).
 func Inspect(r io.Reader, passphrase string) (*Manifest, error) {
-	tr, err := open(r, passphrase)
+	tr, _, err := open(r, passphrase)
 	if err != nil {
 		return nil, err
 	}
@@ -226,10 +228,19 @@ func Inspect(r io.Reader, passphrase string) (*Manifest, error) {
 // RestoreDB restores a database dump (store.RestoreDump).
 type RestoreDB func(ctx context.Context, r io.Reader) error
 
-// Restore puts a backup back: the database first (one transaction), then
-// the files into dataDir. The server must not run meanwhile.
+// stagingPrefix names the folder in the data directory where a restore
+// unpacks the backup before it changes anything.
+const stagingPrefix = ".restore-"
+
+// Restore puts a backup back. The server must not run meanwhile. The whole
+// backup is read first: decrypted and checked to its end, its files staged
+// in a folder next to them in dataDir and the database dump kept there. Only
+// then is the database restored (one transaction) and the staged files are
+// moved into place, so a damaged file, a wrong passphrase or a full disk
+// leaves the console as it was, and never the new database with partly old
+// files.
 func Restore(ctx context.Context, r io.Reader, passphrase, dataDir string, restoreDB RestoreDB) (*Manifest, error) {
-	tr, err := open(r, passphrase)
+	tr, rest, err := open(r, passphrase)
 	if err != nil {
 		return nil, err
 	}
@@ -241,32 +252,67 @@ func Restore(ctx context.Context, r io.Reader, passphrase, dataDir string, resto
 	if err != nil || h.Name != databaseName {
 		return nil, errors.New("the backup has no database")
 	}
-	if err := restoreDB(ctx, tr); err != nil {
-		return nil, fmt.Errorf("database: %w", err)
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
 	}
+	// in the data directory: the same file system, so the files are renamed
+	// into place, never copied
+	stage, err := os.MkdirTemp(dataDir, stagingPrefix)
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stage)
+	db, err := os.CreateTemp(stage, "db-*.tmp")
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	if _, err := io.Copy(db, tr); err != nil { // #nosec G110 -- our own backup; the size comes from its tar header
+		return nil, err
+	}
+	var files []string
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return m, nil
+			break
 		}
 		if err != nil {
 			return nil, err
 		}
-		if strings.Contains(h.Name, "..") {
-			return nil, fmt.Errorf("the backup holds an unexpected entry %q", h.Name)
-		}
 		rel, ok := strings.CutPrefix(h.Name, filesPrefix)
-		if !ok || h.Typeflag != tar.TypeReg || !safeRel(rel) {
+		if strings.Contains(h.Name, "..") || !ok || h.Typeflag != tar.TypeReg || !safeRel(rel) || slices.Contains(files, rel) {
 			return nil, fmt.Errorf("the backup holds an unexpected entry %q", h.Name)
 		}
-		dst := filepath.Join(dataDir, filepath.FromSlash(rel))
-		if inside, err := filepath.Rel(dataDir, dst); err != nil || strings.HasPrefix(inside, "..") {
-			return nil, fmt.Errorf("the backup holds an unexpected entry %q", h.Name)
-		}
-		if err := writeFile(dst, tr); err != nil {
+		if err := writeFile(filepath.Join(stage, "files", filepath.FromSlash(rel)), tr); err != nil {
 			return nil, err
 		}
+		files = append(files, rel)
 	}
+	// read to the very end: the gzip checksum and, when encrypted, the
+	// sealed last chunk prove the file is whole
+	if _, err := io.Copy(io.Discard, rest); err != nil {
+		return nil, err
+	}
+
+	if _, err := db.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	if err := restoreDB(ctx, bufio.NewReaderSize(db, 1<<20)); err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	for _, rel := range files {
+		dst := filepath.Join(dataDir, filepath.FromSlash(rel))
+		if inside, err := filepath.Rel(dataDir, dst); err != nil || strings.HasPrefix(inside, "..") {
+			return nil, fmt.Errorf("the backup holds an unexpected entry %q", rel)
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(filepath.Join(stage, "files", filepath.FromSlash(rel)), dst); err != nil {
+			return nil, fmt.Errorf("the database is restored, but %s could not be put in place: %w", rel, err)
+		}
+	}
+	return m, nil
 }
 
 // safeRel accepts a clean relative slash path inside one of DataFiles.

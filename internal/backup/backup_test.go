@@ -1,14 +1,18 @@
 package backup
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeDB string
@@ -81,4 +85,105 @@ func TestSafeRel(t *testing.T) {
 			t.Errorf("safeRel(%q) = %v", p, !ok)
 		}
 	}
+}
+
+// TestRestoreAllOrNothing: nothing is changed until the whole backup is read
+// and checked; the database goes first and the staged files follow, and the
+// staging folder is gone afterwards (A10).
+func TestRestoreAllOrNothing(t *testing.T) {
+	src := t.TempDir()
+	_ = os.WriteFile(filepath.Join(src, "secret.key"), []byte("NEW KEY"), 0o600)
+	_ = os.MkdirAll(filepath.Join(src, "tls"), 0o700)
+	_ = os.WriteFile(filepath.Join(src, "tls", "agent.key"), []byte("NEW AGENT"), 0o600)
+	var good bytes.Buffer
+	if _, err := Create(context.Background(), fakeDB("rows"), src, t.TempDir(), "1.9.0", "pass", &good); err != nil {
+		t.Fatal(err)
+	}
+	// a backup whose last entry is refused, after the database and a file
+	var bad bytes.Buffer
+	gz := gzip.NewWriter(&bad)
+	tw := tar.NewWriter(gz)
+	raw, _ := json.Marshal(Manifest{Format: 1, Product: manifestProduct})
+	now := time.Now()
+	_ = addBytes(tw, manifestName, raw, now)
+	_ = addBytes(tw, databaseName, []byte("rows"), now)
+	_ = addBytes(tw, filesPrefix+"secret.key", []byte("NEW KEY"), now)
+	_ = addBytes(tw, filesPrefix+"logs/evil", []byte("x"), now)
+	_ = tw.Close()
+	_ = gz.Close()
+
+	oldFiles := func(t *testing.T) string {
+		t.Helper()
+		dst := t.TempDir()
+		_ = os.WriteFile(filepath.Join(dst, "secret.key"), []byte("OLD KEY"), 0o600)
+		_ = os.MkdirAll(filepath.Join(dst, "tls"), 0o700)
+		_ = os.WriteFile(filepath.Join(dst, "tls", "agent.key"), []byte("OLD AGENT"), 0o600)
+		return dst
+	}
+	unchanged := func(t *testing.T, dst string) {
+		t.Helper()
+		a, _ := os.ReadFile(filepath.Join(dst, "secret.key"))
+		b, _ := os.ReadFile(filepath.Join(dst, "tls", "agent.key"))
+		if string(a) != "OLD KEY" || string(b) != "OLD AGENT" {
+			t.Fatalf("files changed: %q %q", a, b)
+		}
+	}
+	noStaging := func(t *testing.T, dst string) {
+		t.Helper()
+		if m, _ := filepath.Glob(filepath.Join(dst, stagingPrefix+"*")); len(m) != 0 {
+			t.Fatalf("staging left: %v", m)
+		}
+	}
+
+	for name, c := range map[string]struct {
+		data []byte
+		pass string
+	}{
+		"cut":             {good.Bytes()[:good.Len()-100], "pass"},
+		"wrong pass":      {good.Bytes(), "wrong"},
+		"refused entry":   {bad.Bytes(), ""},
+		"cut unencrypted": {bad.Bytes()[:bad.Len()-4], ""},
+	} {
+		dst := oldFiles(t)
+		called := false
+		_, err := Restore(context.Background(), bytes.NewReader(c.data), c.pass, dst, func(context.Context, io.Reader) error {
+			called = true
+			return nil
+		})
+		if err == nil || called {
+			t.Fatalf("%s: err %v, database restored %v", name, err, called)
+		}
+		unchanged(t, dst)
+		noStaging(t, dst)
+	}
+
+	// the database step fails: the files stay as they were
+	dst := oldFiles(t)
+	if _, err := Restore(context.Background(), bytes.NewReader(good.Bytes()), "pass", dst, func(_ context.Context, r io.Reader) error {
+		_, _ = io.ReadAll(r)
+		return errors.New("db down")
+	}); err == nil || !strings.Contains(err.Error(), "db down") {
+		t.Fatalf("database failure: %v", err)
+	}
+	unchanged(t, dst)
+	noStaging(t, dst)
+
+	// success: the database sees the whole dump before any file changes,
+	// then every file is replaced
+	dst = oldFiles(t)
+	var gotDB string
+	if _, err := Restore(context.Background(), bytes.NewReader(good.Bytes()), "pass", dst, func(_ context.Context, r io.Reader) error {
+		unchanged(t, dst)
+		b, err := io.ReadAll(r)
+		gotDB = string(b)
+		return err
+	}); err != nil || gotDB != "rows" {
+		t.Fatalf("restore: %v %q", err, gotDB)
+	}
+	a, _ := os.ReadFile(filepath.Join(dst, "secret.key"))
+	b, _ := os.ReadFile(filepath.Join(dst, "tls", "agent.key"))
+	if string(a) != "NEW KEY" || string(b) != "NEW AGENT" {
+		t.Fatalf("files not restored: %q %q", a, b)
+	}
+	noStaging(t, dst)
 }
