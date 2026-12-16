@@ -751,7 +751,7 @@ func (s *Store) DevicePorts(ctx context.Context, ids []int64) (map[int64]map[int
 		}
 	}
 	// traffic from the interface checks
-	rows, err = s.db.Query(ctx, `SELECT device_id, id, params, last_values, status, paused,
+	rows, err = s.db.Query(ctx, `SELECT device_id, id, type, params, last_values, status, last_text, paused,
 		COALESCE((SELECT s.id FROM series s WHERE s.check_id=checks.id AND s.metric='in_bps'),0), COALESCE((SELECT s.id FROM series s WHERE s.check_id=checks.id AND s.metric='out_bps'),0)
 		FROM checks WHERE type IN ($1, $3) AND device_id = ANY($2)`, CheckSNMPIf, ids, CheckAgentNet)
 	if err != nil {
@@ -761,10 +761,10 @@ func (s *Store) DevicePorts(ctx context.Context, ids []int64) (map[int64]map[int
 	for rows.Next() {
 		var dev, id int64
 		var rawP, rawV []byte
-		var status string
+		var typ, status, text string
 		var paused bool
 		var sin, sout int32
-		if err := rows.Scan(&dev, &id, &rawP, &rawV, &status, &paused, &sin, &sout); err != nil {
+		if err := rows.Scan(&dev, &id, &typ, &rawP, &rawV, &status, &text, &paused, &sin, &sout); err != nil {
 			return nil, err
 		}
 		var p CheckParams
@@ -778,6 +778,12 @@ func (s *Store) DevicePorts(ctx context.Context, ids []int64) (map[int64]map[int
 		if lp == nil {
 			lp = &LivePort{Name: p.IfName, Up: status == StatusUp, Admin: true}
 			out[dev][p.IfIndex] = lp
+		}
+		// the interface check reads the port's state every run, the interface
+		// list only at a device refresh: the check's latest result wins
+		if typ == CheckSNMPIf && !paused && (status == StatusUp || status == StatusDown) {
+			off := strings.HasPrefix(text, "disabled")
+			lp.Admin, lp.Up = !off, status == StatusUp && !off
 		}
 		lp.Check = id
 		lp.SIn, lp.SOut = sin, sout

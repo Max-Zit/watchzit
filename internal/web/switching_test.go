@@ -225,6 +225,25 @@ func TestSwitchingOnDevicePage(t *testing.T) {
 	if err != nil || !live[ctl][2].STPAll || live[ctl][1].STPAll {
 		t.Fatalf("live ports %+v %v", live[ctl], err)
 	}
+	// the interface check's latest result wins over the interface list read
+	// at the last device refresh: a port switched off, a link gone down
+	for _, tc := range []struct {
+		idx          int
+		status, text string
+		up, admin    bool
+	}{{1, store.StatusUp, "disabled", false, false}, {2, store.StatusDown, "link down", false, true}} {
+		id, err := e.st.CreateCheck(ctx, ctl, store.CheckInput{Type: store.CheckSNMPIf, Name: "if " + itoa64(int64(tc.idx)), Params: store.CheckParams{IfIndex: tc.idx}, IntervalS: 60})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.st.SaveResults(ctx, []store.CheckResult{{CheckID: id, At: e.now, Status: tc.status, Text: tc.text}}); err != nil {
+			t.Fatal(err)
+		}
+		live, _ := e.st.DevicePorts(ctx, []int64{ctl})
+		if p := live[ctl][tc.idx]; p.Up != tc.up || p.Admin != tc.admin {
+			t.Fatalf("port %d after %q: up %v admin %v", tc.idx, tc.text, p.Up, p.Admin)
+		}
+	}
 	// and the role and state of each port, and the root bridge (per VLAN with PVST+)
 	if r := live[ctl][2].STPRoles; len(r) != 1 || r[0].Role != store.STPAlternate || r[0].State != "discarding" || r[0].VLAN != 0 {
 		t.Fatalf("roles of port 2: %+v", r)
