@@ -2,9 +2,11 @@ package snmpmon
 
 import (
 	"context"
+	"encoding/hex"
 	"net"
 	"net/netip"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/max-zit/watchzit/internal/snmp"
 )
@@ -13,14 +15,15 @@ import (
 // MikroTik's own table (MNDP/CDP/LLDP neighbours of RouterOS) and
 // Cisco's CDP cache.
 var (
-	lldpLocPortID   = snmp.MustOID("1.0.8802.1.1.2.1.3.7.1.3")
-	lldpLocPortDesc = snmp.MustOID("1.0.8802.1.1.2.1.3.7.1.4")
-	lldpRemChassis  = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.5")
-	lldpRemPortSub  = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.6")
-	lldpRemPortID   = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.7")
-	lldpRemPortDesc = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.8")
-	lldpRemSysName  = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.9")
-	lldpRemManAddr  = snmp.MustOID("1.0.8802.1.1.2.1.4.2.1.3") // index carries the address
+	lldpLocPortID     = snmp.MustOID("1.0.8802.1.1.2.1.3.7.1.3")
+	lldpLocPortDesc   = snmp.MustOID("1.0.8802.1.1.2.1.3.7.1.4")
+	lldpRemChassisSub = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.4")
+	lldpRemChassis    = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.5")
+	lldpRemPortSub    = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.6")
+	lldpRemPortID     = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.7")
+	lldpRemPortDesc   = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.8")
+	lldpRemSysName    = snmp.MustOID("1.0.8802.1.1.2.1.4.1.1.9")
+	lldpRemManAddr    = snmp.MustOID("1.0.8802.1.1.2.1.4.2.1.3") // index carries the address
 
 	mtxrNbAddress  = snmp.MustOID("1.3.6.1.4.1.14988.1.1.11.1.1.2")
 	mtxrNbMAC      = snmp.MustOID("1.3.6.1.4.1.14988.1.1.11.1.1.3")
@@ -117,8 +120,9 @@ func lldpNeighbours(ctx context.Context, c *snmp.Client, ifs []Interface) ([]Nei
 		}
 		return n
 	}
-	var portSub = map[key]int64{}
-	for _, col := range []snmp.OID{lldpRemChassis, lldpRemPortSub, lldpRemPortID, lldpRemPortDesc, lldpRemSysName} {
+	var portSub, chassisSub = map[key]int64{}, map[key]int64{}
+	chassis := map[key]string{} // a chassis id that is no MAC, for neighbours without a name
+	for _, col := range []snmp.OID{lldpRemChassisSub, lldpRemChassis, lldpRemPortSub, lldpRemPortID, lldpRemPortDesc, lldpRemSysName} {
 		err := c.Walk(ctx, col, func(v snmp.Variable) error {
 			if len(v.OID) != len(col)+3 {
 				return nil
@@ -127,9 +131,16 @@ func lldpNeighbours(ctx context.Context, c *snmp.Client, ifs []Interface) ([]Nei
 			k := key{lp, ri}
 			n := get(k, lp)
 			switch col.String() {
+			case lldpRemChassisSub.String():
+				chassisSub[k] = v.Int
 			case lldpRemChassis.String():
-				if len(v.Bytes) == 6 {
+				// only subtype 4 is a MAC; a 6-byte name or address is not
+				// (an agent without the subtype column keeps the old guess)
+				sub, ok := chassisSub[k]
+				if len(v.Bytes) == 6 && (sub == 4 || !ok) {
 					n.MAC = net.HardwareAddr(v.Bytes).String()
+				} else {
+					chassis[k] = chassisText(sub, v.Bytes)
 				}
 			case lldpRemPortSub.String():
 				portSub[k] = v.Int
@@ -165,9 +176,40 @@ func lldpNeighbours(ctx context.Context, c *snmp.Client, ifs []Interface) ([]Nei
 	}
 	out := make([]Neighbour, 0, len(order))
 	for _, k := range order {
-		out = append(out, *rows[k])
+		n := *rows[k]
+		if n.Name == "" {
+			n.Name = chassis[k]
+		}
+		out = append(out, n)
 	}
 	return out, nil
+}
+
+// chassisText writes an LLDP chassis id that is not a MAC: a network
+// address (subtype 5: IANA family, then the address), text when
+// printable, hex otherwise.
+func chassisText(sub int64, b []byte) string {
+	if sub == 5 && len(b) > 1 {
+		if a, ok := netip.AddrFromSlice(b[1:]); ok && (b[0] == 1 && a.Is4() || b[0] == 2 && a.Is6()) {
+			return a.String()
+		}
+	}
+	if s := strings.TrimRight(string(b), "\x00"); s != "" && isPrintable(s) {
+		return strings.TrimSpace(s)
+	}
+	return hex.EncodeToString(b)
+}
+
+func isPrintable(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 func mikrotikNeighbours(ctx context.Context, c *snmp.Client) ([]Neighbour, error) {
