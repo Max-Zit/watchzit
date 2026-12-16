@@ -51,14 +51,19 @@ type NTPReading struct {
 // ntpEpoch is where NTP time stamps start.
 var ntpEpoch = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
 
-func ntpTime(b []byte) time.Time {
+// ntpTime reads a time stamp; 0 means "not set" (it would otherwise land
+// in era 1, 2036), so it is no time, as in snmpmon.NTPTime.
+func ntpTime(b []byte) (time.Time, bool) {
 	sec := binary.BigEndian.Uint32(b[:4])
 	frac := binary.BigEndian.Uint32(b[4:8])
+	if sec == 0 && frac == 0 {
+		return time.Time{}, false
+	}
 	t := ntpEpoch.Add(time.Duration(sec) * time.Second).Add(time.Duration(uint64(frac) * uint64(time.Second) >> 32)) // #nosec G115 -- < 1 s
 	if sec < 0x80000000 {
 		t = t.Add(1 << 32 * time.Second) // era 1, after 2036
 	}
-	return t
+	return t, true
 }
 
 // QueryNTP sends one client request; the transmit time stamp is random
@@ -116,8 +121,9 @@ func parseNTP(b, nonce []byte, t1, t4 time.Time) (NTPReading, bool) {
 	if r.Stratum == 0 {
 		return r, true // kiss-o'-death: the server refuses to say
 	}
-	t2, t3 := ntpTime(b[32:40]), ntpTime(b[40:48])
-	if t2.IsZero() || t3.Before(t2) {
+	t2, ok2 := ntpTime(b[32:40])
+	t3, ok3 := ntpTime(b[40:48])
+	if !ok2 || !ok3 || t3.Before(t2) {
 		return NTPReading{}, false
 	}
 	r.Offset = (t2.Sub(t1) + t3.Sub(t4)) / 2

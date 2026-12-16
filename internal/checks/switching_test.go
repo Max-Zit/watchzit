@@ -165,6 +165,33 @@ func TestCAPsMAN(t *testing.T) {
 	}
 }
 
+// Clients belong to a CAP only when its identity is a whole word of the
+// interface name: "cap1" does not count the clients of "cap10".
+func TestCAPInterfaceOf(t *testing.T) {
+	for _, c := range []struct {
+		ifc, identity string
+		want          bool
+	}{
+		{"cap1", "cap1", true},
+		{"cap1-2", "cap1", true},
+		{"wifi-CAP1", "cap1", true},
+		{"cap10", "cap1", false},
+		{"cap10-1", "cap1", false},
+		{"mycap1", "cap1", false},
+		{"cap10-cap1-1", "cap1", true},
+		{"cap1", "", false},
+	} {
+		if got := capInterfaceOf(c.ifc, c.identity); got != c.want {
+			t.Errorf("%q of %q: %v", c.ifc, c.identity, got)
+		}
+	}
+	r := parseCAPsMAN([]map[string]any{{"identity": "cap1"}, {"identity": "cap10"}},
+		[]map[string]any{{"interface": "cap1-1"}, {"interface": "cap10-1"}, {"interface": "cap10-2"}})
+	if r.APs[0].Clients != 1 || r.APs[1].Clients != 2 {
+		t.Fatalf("%+v", r.APs)
+	}
+}
+
 func TestUniFi(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -247,6 +274,22 @@ func TestNTP(t *testing.T) {
 	// an answer that does not echo the request is ignored (spoofing)
 	if _, ok := parseNTP(make([]byte, 48), []byte{1, 2, 3, 4, 5, 6, 7, 8}, time.Now(), time.Now()); ok {
 		t.Fatal("answer without the nonce accepted")
+	}
+	// a zero receive or transmit time stamp is no time (it would read as
+	// 2036, "+9 years", and up)
+	nonce := []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	now := time.Now()
+	for _, zero := range []int{32, 40} {
+		b := make([]byte, 48)
+		b[0], b[1] = 0x24, 2 // version 4, server, stratum 2
+		copy(b[24:32], nonce)
+		sec := uint32(now.Sub(ntpEpoch) / time.Second)
+		binary.BigEndian.PutUint32(b[32:], sec)
+		binary.BigEndian.PutUint32(b[40:], sec)
+		clear(b[zero : zero+8])
+		if r, ok := parseNTP(b, nonce, now, now); ok {
+			t.Fatalf("zero time stamp at %d accepted: %+v", zero, r)
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()

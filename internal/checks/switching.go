@@ -392,13 +392,39 @@ func parseCAPsMAN(caps, regs []map[string]any) *SwitchRead {
 		ap := store.WirelessAP{MAC: mac, Name: name, Model: str(c, "board-name", "board"), Address: addr,
 			Up: !strings.Contains(st, "fail") && !strings.Contains(st, "disconn") && !strings.Contains(st, "reject")}
 		for _, g := range regs {
-			if ifc := str(g, "interface"); name != "" && strings.Contains(strings.ToLower(ifc), strings.ToLower(name)) {
+			if capInterfaceOf(str(g, "interface"), name) {
 				ap.Clients++
 			}
 		}
 		r.APs = append(r.APs, ap)
 	}
 	return r
+}
+
+// capInterfaceOf tells whether a CAPsMAN interface belongs to the CAP of
+// that identity. Interfaces named after the identity (name-format identity
+// or prefix-identity, %I in the wifi package) hold it as a whole word: at
+// the start or after a separator, and at the end or before one
+// ("cap-lobby-1", "wifi-cap-lobby"). A bare substring is not enough:
+// "cap1" is not part of "cap10".
+func capInterfaceOf(ifc, identity string) bool {
+	if identity == "" {
+		return false
+	}
+	ifc, identity = strings.ToLower(ifc), strings.ToLower(identity)
+	sep := func(s string, i int) bool { return i < 0 || i >= len(s) || strings.IndexByte("-_.:@ ", s[i]) >= 0 }
+	for from := 0; from <= len(ifc)-len(identity); {
+		i := strings.Index(ifc[from:], identity)
+		if i < 0 {
+			return false
+		}
+		i += from
+		if sep(ifc, i-1) && sep(ifc, i+len(identity)) {
+			return true
+		}
+		from = i + 1
+	}
+	return false
 }
 
 // ---- UniFi
