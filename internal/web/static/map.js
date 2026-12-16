@@ -283,7 +283,9 @@
     if (!known && nodeStatus(a) === "down" && nodeStatus(b) === "down") down = true;
     // spanning tree blocks one end: in every tree of the port (dashed), or in some VLANs
     var stp = (pa && pa.stp) || (pb && pb.stp) || null, stpAll = !!((pa && pa.stp_all) || (pb && pb.stp_all));
-    return { a: pa, b: pb, ab: ab, ba: ba, speed: speed, util: util, down: down, known: known, stp: stp, stpAll: stpAll };
+    // off: an end is switched off (not an alarm, but no traffic passes)
+    var off = !!((pa && !pa.admin) || (pb && !pb.admin));
+    return { a: pa, b: pb, ab: ab, ba: ba, speed: speed, util: util, down: down, off: off, known: known, stp: stp, stpAll: stpAll };
   }
   // ---- spanning tree: the role of each port, the root bridge
   var STP_ROLE = { root: "Root port", designated: "Designated", alternate: "Alternate (blocked)", backup: "Backup (blocked)", disabled: "Disabled" };
@@ -1732,7 +1734,11 @@
   function placeOf(id) { var n = nodeByID(id), g = n && haOf(n); return g ? "g" + g.id : "n" + id; }
   function pathEdges() {
     var out = [];
-    layout.links.forEach(function (k) { if (k.kind !== "ha") out.push({ a: k.a, b: k.b, k: k.id, stp: stpOnWay(k), down: linkState(k).down }); });
+    layout.links.forEach(function (k) {
+      if (k.kind === "ha") return;
+      var s = linkState(k);
+      out.push({ a: k.a, b: k.b, k: k.id, stp: stpOnWay(k), down: s.down || s.off });
+    });
     layout.nodes.forEach(function (n) {
       var h = hostOf(n);
       if (h) out.push({ a: n.id, b: h.id });
