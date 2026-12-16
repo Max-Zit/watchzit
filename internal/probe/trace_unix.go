@@ -3,6 +3,7 @@
 package probe
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -179,6 +180,11 @@ func (t *tracer) parse(b []byte, round int) (probeReply, bool) {
 		if m.Type != ipv4.ICMPTypeEchoReply && m.Type != ipv6.ICMPTypeEchoReply {
 			return probeReply{}, false
 		}
+		// an echo reply carries our data back: the random token must match,
+		// the 16-bit ID alone is easy to guess for a forged reply
+		if !bytes.Equal(body.Data, t.token) {
+			return probeReply{}, false
+		}
 		return t.match(body.ID, body.Seq, round, true)
 	case *icmp.TimeExceeded:
 		quoted = body.Data
@@ -202,6 +208,11 @@ func (t *tracer) parse(b []byte, round int) (probeReply, bool) {
 	}
 	e := quoted[off:]
 	if (t.p4 != nil && e[0] != 8) || (t.p6 != nil && e[0] != 128) {
+		return probeReply{}, false
+	}
+	// RFC 792 routers quote only 8 bytes of our request; when more is
+	// quoted (RFC 1812), the token in it must be ours
+	if len(e) >= 8+len(t.token) && !bytes.Equal(e[8:8+len(t.token)], t.token) {
 		return probeReply{}, false
 	}
 	return t.match(int(binary.BigEndian.Uint16(e[4:])), int(binary.BigEndian.Uint16(e[6:])), round, final)

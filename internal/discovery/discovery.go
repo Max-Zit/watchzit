@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // Ports tried on every address: SSH, Telnet, HTTP, HTTPS, RDP, WinBox,
@@ -64,7 +65,7 @@ func (h Host) Kind() string {
 		return "switch"
 	case strings.Contains(d, "printer") || strings.Contains(d, "laserjet") || has(9100):
 		return "printer"
-	case strings.Contains(d, "ups") || strings.Contains(d, "apc"):
+	case isUPS(d):
 		return "ups"
 	case strings.Contains(d, "windows") || has(3389):
 		if strings.Contains(d, "server") {
@@ -75,6 +76,21 @@ func (h Host) Kind() string {
 		return "server"
 	}
 	return "other"
+}
+
+// isUPS tells a UPS by whole words or known names: a substring would
+// match "supports" or "groups".
+func isUPS(d string) bool {
+	if strings.Contains(d, "american power conversion") || strings.Contains(d, "smartups") {
+		return true
+	}
+	for _, w := range strings.FieldsFunc(d, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		switch w {
+		case "ups", "apc", "symmetra", "powerchute", "powerware":
+			return true
+		}
+	}
+	return false
 }
 
 // Prober does the network work (tests replace it).
