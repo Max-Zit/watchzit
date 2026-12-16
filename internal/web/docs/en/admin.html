@@ -5,7 +5,7 @@
 <table>
   <tr><th>Role</th><th>May</th></tr>
   <tr><td>Administrator</td><td>everything, including users and settings</td></tr>
-  <tr><td>Operator</td><td>manage devices, checks, maps, triggers, maintenance, dashboards</td></tr>
+  <tr><td>Operator</td><td>manage devices, checks, maps, triggers, maintenance, dashboards (not the SNMP profiles, and not the address of a device that stored passwords go to — an operator never sees those passwords, so may not send them elsewhere)</td></tr>
   <tr><td>Viewer</td><td>look only</td></tr>
 </table>
 <p>Every user signs in with a password and two-factor sign-in (an authenticator app); recovery codes help when the phone is lost. Administrators add users under <a href="/users">Users</a>, reset passwords and two-factor sign-in. <a href="/audit">Audit log</a> records every change; its entries are chained so changes to the log show.</p>

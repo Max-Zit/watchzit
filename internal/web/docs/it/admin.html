@@ -5,7 +5,7 @@
 <table>
   <tr><th>Ruolo</th><th>Può</th></tr>
   <tr><td>Amministratore</td><td>tutto, inclusi utenti e impostazioni</td></tr>
-  <tr><td>Operatore</td><td>gestire dispositivi, controlli, mappe, trigger, manutenzioni, dashboard</td></tr>
+  <tr><td>Operatore</td><td>gestire dispositivi, controlli, mappe, trigger, manutenzioni, dashboard (non i profili SNMP né l'indirizzo di un dispositivo a cui vanno password salvate: l'operatore non vede mai quelle password, quindi non può inviarle altrove)</td></tr>
   <tr><td>Osservatore</td><td>solo guardare</td></tr>
 </table>
 <p>Ogni utente accede con una password e l'accesso a due fattori (un'app di autenticazione); i codici di recupero aiutano quando si perde il telefono. Gli amministratori aggiungono utenti in <a href="/users">Utenti</a> e reimpostano password e accesso a due fattori. Il <a href="/audit">Registro di controllo</a> registra ogni modifica; le sue voci sono concatenate, così qualsiasi alterazione del registro diventa visibile.</p>
