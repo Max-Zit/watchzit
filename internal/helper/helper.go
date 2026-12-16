@@ -150,7 +150,11 @@ func (h *Helper) Handle(ctx context.Context) error {
 	// takes away a link, never its target).
 	_ = os.Remove(reqPath)
 	if err != nil {
-		return err
+		// a refused request (a link, a FIFO, too big) is answered, not an
+		// error of the helper: failed runs would make systemd stop starting
+		// it (start limit) and block the next real request
+		h.logf("request refused: %v", err)
+		return h.finish(Result{Action: "unknown", Status: "failed", Message: "request refused: " + err.Error(), Started: time.Now().UTC()})
 	}
 	var req Request
 	if err := json.Unmarshal(b, &req); err != nil {

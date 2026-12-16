@@ -201,6 +201,22 @@ func TestTimeZoneAndNetwork(t *testing.T) {
 	}
 }
 
+// refused: the message of the failed result a refused request leaves (the
+// helper itself ends without an error, see Handle).
+func refused(t *testing.T, h *Helper) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(h.dir(), ResultFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Result
+	_ = json.Unmarshal(b, &r)
+	if r.Status != "failed" || !strings.HasPrefix(r.Message, "request refused") {
+		return ""
+	}
+	return r.Message
+}
+
 // TestRequestTooLarge: an oversize request is dropped unread.
 func TestRequestTooLarge(t *testing.T) {
 	h, fs := newHelper(t)
@@ -208,8 +224,11 @@ func TestRequestTooLarge(t *testing.T) {
 	_ = os.MkdirAll(d, 0o750)
 	big := `{"action":"timezone","timezone":"Europe/Belgrade","requested_by":"` + strings.Repeat("x", maxRequest) + `"}`
 	_ = os.WriteFile(filepath.Join(d, RequestFile), []byte(big), 0o600)
-	if err := h.Handle(context.Background()); err == nil || !strings.Contains(err.Error(), "too large") {
-		t.Fatalf("oversize request: %v", err)
+	if err := h.Handle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if m := refused(t, h); !strings.Contains(m, "too large") {
+		t.Fatalf("oversize request: %q", m)
 	}
 	if Pending(h.DataDir) || fs.ran("timedatectl") {
 		t.Fatalf("oversize request handled or kept: %v", fs.cmds)

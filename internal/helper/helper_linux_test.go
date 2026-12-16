@@ -23,8 +23,11 @@ func TestRequestLink(t *testing.T) {
 	if err := os.Symlink(secret, filepath.Join(d, RequestFile)); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Handle(context.Background()); err == nil || !strings.Contains(err.Error(), "regular") {
-		t.Fatalf("link: %v", err)
+	if err := h.Handle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if m := refused(t, h); !strings.Contains(m, "regular") {
+		t.Fatalf("link: %q", m)
 	}
 	if fs.ran("timedatectl") || Pending(h.DataDir) {
 		t.Fatalf("link followed or kept: %v", fs.cmds)
@@ -54,8 +57,8 @@ func TestRequestFIFO(t *testing.T) {
 	go func() { done <- h.Handle(context.Background()) }()
 	select {
 	case err := <-done:
-		if err == nil {
-			t.Fatal("FIFO accepted")
+		if err != nil || refused(t, h) == "" {
+			t.Fatalf("FIFO accepted: %v", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the helper hangs on a FIFO")
