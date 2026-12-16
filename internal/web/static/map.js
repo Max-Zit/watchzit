@@ -1718,8 +1718,8 @@
     if (!found) { showHint(T("These two are not connected on this map.")); return; }
     path = found;
     if (b) b.classList.add("on");
-    var stpNote = found.onlyBlocked ? " " + T("Only cables that spanning tree blocks join them: no traffic passes there now.")
-      : Object.keys(found.standby).length ? " " + T("Greyed: the standby path, blocked by spanning tree.") : "";
+    var stpNote = found.onlyBlocked ? " " + T(found.downOnWay ? "Only cables that are down or blocked by spanning tree join them: no traffic passes there now." : "Only cables that spanning tree blocks join them: no traffic passes there now.")
+      : Object.keys(found.standby).length ? " " + T(found.downOnWay ? "Greyed: cables that are down or blocked by spanning tree." : "Greyed: the standby path, blocked by spanning tree.") : "";
     if (found.stpVLANs.length) stpNote += " " + T("Spanning tree blocks a cable on the way in VLAN") + " " + ranges(found.stpVLANs) + "; " + T("choose the VLAN to see its way.");
     showHint(nodeName(a) + " → " + nodeName(n) + ": " + found.hops + " " + (found.hops === 1 ? T("cable") : T("cables")) + (found.routes > 1 && !found.onlyBlocked ? ", " + found.routes + " " + T("equal routes") : "") + "." + stpNote + " " + T("Click Path or press Esc to show the whole map."));
     selected = null; closePanel();
@@ -1732,7 +1732,7 @@
   function placeOf(id) { var n = nodeByID(id), g = n && haOf(n); return g ? "g" + g.id : "n" + id; }
   function pathEdges() {
     var out = [];
-    layout.links.forEach(function (k) { if (k.kind !== "ha") out.push({ a: k.a, b: k.b, k: k.id, stp: stpOnWay(k) }); });
+    layout.links.forEach(function (k) { if (k.kind !== "ha") out.push({ a: k.a, b: k.b, k: k.id, stp: stpOnWay(k), down: linkState(k).down }); });
     layout.nodes.forEach(function (n) {
       var h = hostOf(n);
       if (h) out.push({ a: n.id, b: h.id });
@@ -1750,20 +1750,21 @@
     return vlan ? "" : "some";
   }
   // findPath: the way traffic takes between two nodes — over the cables
-  // spanning tree lets through; the standby way over blocked cables is kept
+  // that are up and that spanning tree lets through; the standby way over blocked cables is kept
   // apart (standby: shown greyed), and when only blocked cables join the
   // two, that way is shown with onlyBlocked
   function findPath(from, to) {
-    var all = pathEdges(), active = all.filter(function (e) { return e.stp !== "block"; });
+    var all = pathEdges(), active = all.filter(function (e) { return e.stp !== "block" && !e.down; });
     var res = pathOver(from, to, active), wide = active.length < all.length ? pathOver(from, to, all) : null;
     if (!res && !wide) return null;
     if (!res) { res = wide; res.onlyBlocked = true; }
-    res.standby = {};
+    res.standby = {}; res.downOnWay = false;
     if (wide) {
       all.forEach(function (e) {
         if (e.k === undefined || !wide.links[e.k]) return;
-        if (res.onlyBlocked ? e.stp !== "block" : res.links[e.k]) return;
+        if (res.onlyBlocked ? e.stp !== "block" && !e.down : res.links[e.k]) return;
         res.standby[e.k] = res.links[e.k] = true;
+        if (e.down) res.downOnWay = true;
       });
       Object.keys(wide.nodes).forEach(function (id) { res.nodes[id] = true; });
       Object.keys(wide.hostlinks).forEach(function (id) { res.hostlinks[id] = true; });
