@@ -12,6 +12,7 @@
 [![Downloads](https://img.shields.io/github/downloads/Max-Zit/watchzit/total)](https://github.com/Max-Zit/watchzit/releases)
 [![CI](https://github.com/Max-Zit/watchzit/actions/workflows/ci.yml/badge.svg)](https://github.com/Max-Zit/watchzit/actions/workflows/ci.yml)
 [![Security scan](https://github.com/Max-Zit/watchzit/actions/workflows/security.yml/badge.svg)](https://github.com/Max-Zit/watchzit/actions/workflows/security.yml)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18234/badge)](https://www.bestpractices.dev/projects/18234)
 
 **Free, open-source, self-hosted network and infrastructure monitoring** — a network map like The Dude, metrics and alerts like Zabbix, dashboards like Grafana, in one web console that is easy to install.
 
