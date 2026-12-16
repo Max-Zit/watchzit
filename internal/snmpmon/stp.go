@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"net"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -223,17 +224,69 @@ func walkLast(ctx context.Context, c *snmp.Client, root snmp.OID) (map[int]snmp.
 	return m, err
 }
 
-// rootKey sums up the root bridges of all trees: the root itself for one
-// tree, a short hash for many (changes are what matter).
+// rootKey sums up the root bridges of the trees for the check's saved
+// parameters: the root itself for one tree, else "#" and each VLAN with a
+// short hash of its root ("#1=0a1b2c3d,10=…"), so that roots can be
+// compared VLAN by VLAN.
 func rootKey(ts []store.STPTree) string {
-	if len(ts) == 1 {
+	if len(ts) == 1 && ts[0].VLAN == 0 {
 		return ts[0].RootID
 	}
-	h := fnv.New32a()
-	for _, t := range ts {
-		fmt.Fprintf(h, "%d=%s;", t.VLAN, t.RootID)
+	sorted := append([]store.STPTree(nil), ts...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].VLAN < sorted[j].VLAN })
+	var b strings.Builder
+	b.WriteByte('#')
+	for i, t := range sorted {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(t.RootID)) // a hash never fails
+		fmt.Fprintf(&b, "%d=%08x", t.VLAN, h.Sum32())
 	}
-	return fmt.Sprintf("#%08x", h.Sum32())
+	return b.String()
+}
+
+// vlanRoots reads a per-VLAN key of rootKey; anything else (a single
+// root, the older "#hash" form, an entry cut off where saving the check
+// keeps only 64 characters) gives none, so it is never a false change.
+func vlanRoots(key string) map[int]string {
+	rest, ok := strings.CutPrefix(key, "#")
+	if !ok {
+		return nil
+	}
+	m := map[int]string{}
+	for _, e := range strings.Split(rest, ",") {
+		id, h, ok := strings.Cut(e, "=")
+		n, err := strconv.Atoi(id)
+		if ok && err == nil && len(h) == 8 {
+			m[n] = h
+		}
+	}
+	return m
+}
+
+// rootChanges compares the saved key with this run's trees. Only trees
+// read in both runs count: a PVST+ VLAN that failed to read, came back or
+// was picked differently by the maxPVSTTrees cap is no root change. One
+// tree compares its root (changed); many give the VLANs whose root changed.
+func rootChanges(prev string, ts []store.STPTree) (changed bool, vlans []int) {
+	key := rootKey(ts)
+	if prev == "" || prev == key {
+		return false, nil
+	}
+	if !strings.HasPrefix(key, "#") {
+		// one tree: a change unless the last run read VLAN trees instead
+		return !strings.HasPrefix(prev, "#"), nil
+	}
+	old, cur := vlanRoots(prev), vlanRoots(key)
+	for id, h := range cur {
+		if o, ok := old[id]; ok && o != h {
+			vlans = append(vlans, id)
+		}
+	}
+	sort.Ints(vlans)
+	return len(vlans) > 0, vlans
 }
 
 // pollSTP reads spanning tree for a check: topology changes as a counter,
@@ -269,12 +322,19 @@ func pollSTP(ctx context.Context, c *snmp.Client, ch *store.Check, r *Reading) e
 		r.Text += fmt.Sprintf(", %d blocked", blocked)
 	}
 	if prev := ch.Params.Root; prev != key {
-		if prev != "" {
+		if changed, vlans := rootChanges(prev, ts); changed {
 			r.Gauges["root_changed"] = 1
-			if len(ts) == 1 {
+			switch {
+			case len(vlans) == 0:
 				r.Text = fmt.Sprintf("%s: %s → %s · %s", stpRootChangedText, prev, key, r.Text)
-			} else {
-				r.Text = stpRootChangedPlacesText + "s · " + r.Text
+			case len(vlans) == 1:
+				r.Text = fmt.Sprintf("%s %d · %s", stpRootChangedPlacesText, vlans[0], r.Text)
+			default:
+				ids := make([]string, len(vlans))
+				for i, v := range vlans {
+					ids[i] = strconv.Itoa(v)
+				}
+				r.Text = fmt.Sprintf("%ss %s · %s", stpRootChangedPlacesText, strings.Join(ids, ", "), r.Text)
 			}
 		}
 		p := ch.Params
