@@ -253,7 +253,8 @@ func pollSTP(ctx context.Context, c *snmp.Client, ch *store.Check, r *Reading) e
 			}
 		}
 	}
-	r.Counters["topology_changes"] = Counter{changes, 64, 3600}
+	// the sum is only comparable between runs that read the same trees
+	r.Counters["topology_changes"] = Counter{V: changes, Bits: 64, Mul: 3600, Set: treeSet(ts)}
 	r.Gauges["blocked_ports"] = float64(blocked)
 	r.Gauges["root_changed"] = 0
 	key := rootKey(ts)
@@ -283,4 +284,26 @@ func pollSTP(ctx context.Context, c *snmp.Client, ch *store.Check, r *Reading) e
 	r.STP = ts
 	r.Up = true
 	return nil
+}
+
+// treeSet names the trees a reading covers: the VLAN ids in order ("" for
+// a single tree). A PVST+ VLAN that failed to read, or one added or
+// dropped by the maxPVSTTrees cap, changes it.
+func treeSet(ts []store.STPTree) string {
+	if len(ts) == 1 && ts[0].VLAN == 0 {
+		return ""
+	}
+	ids := make([]int, 0, len(ts))
+	for _, t := range ts {
+		ids = append(ids, t.VLAN)
+	}
+	sort.Ints(ids)
+	var b strings.Builder
+	for i, id := range ids {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprint(&b, id)
+	}
+	return b.String()
 }

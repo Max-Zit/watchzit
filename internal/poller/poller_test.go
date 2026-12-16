@@ -194,6 +194,12 @@ func TestRate(t *testing.T) {
 	if _, ok := rate(c(500, 64), c(100, 64), 10); ok { // reset
 		t.Fatal("reset counted")
 	}
+	// a sum over other sources (a PVST+ VLAN tree came back) is no rate
+	prev, cur := c(100, 64), c(5000, 64)
+	prev.Set, cur.Set = "1,20", "1,10,20"
+	if _, ok := rate(prev, cur, 10); ok {
+		t.Fatal("rate across a changed counter set")
+	}
 	if _, ok := rate(c(1, 32), c(2, 32), 0.5); ok {
 		t.Fatal("too short interval counted")
 	}

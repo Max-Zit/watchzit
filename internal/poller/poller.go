@@ -457,8 +457,9 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 
 // rate turns two counter readings into a change per second. A 32-bit
 // counter that went backwards wrapped; a 64-bit one was reset (reboot).
+// A sum over a different set of sources than last time gives no rate.
 func rate(prev, cur snmpmon.Counter, dt float64) (float64, bool) {
-	if dt < 1 {
+	if dt < 1 || prev.Set != cur.Set {
 		return 0, false
 	}
 	var d uint64

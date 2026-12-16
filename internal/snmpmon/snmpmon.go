@@ -286,6 +286,10 @@ type Counter struct {
 	V    uint64
 	Bits int     // 32 or 64
 	Mul  float64 // the rate is multiplied by it (octets → bits)
+	// Set names what V is summed over (e.g. the VLAN trees read). When it
+	// differs from the previous run the difference is not a rate: a tree
+	// that came back would add its whole lifetime count at once.
+	Set string
 }
 
 var errMissing = errors.New("the device does not report this value (any more)")
@@ -322,17 +326,17 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 			return r, fmt.Errorf("interface %d not found on the device", p.IfIndex)
 		}
 		if vs[0].Exists() && vs[1].Exists() {
-			r.Counters["in_bps"] = Counter{vs[0].Uint, 64, 8}
-			r.Counters["out_bps"] = Counter{vs[1].Uint, 64, 8}
+			r.Counters["in_bps"] = Counter{V: vs[0].Uint, Bits: 64, Mul: 8}
+			r.Counters["out_bps"] = Counter{V: vs[1].Uint, Bits: 64, Mul: 8}
 		} else {
-			r.Counters["in_bps"] = Counter{vs[2].Uint, 32, 8}
-			r.Counters["out_bps"] = Counter{vs[3].Uint, 32, 8}
+			r.Counters["in_bps"] = Counter{V: vs[2].Uint, Bits: 32, Mul: 8}
+			r.Counters["out_bps"] = Counter{V: vs[3].Uint, Bits: 32, Mul: 8}
 		}
 		if vs[4].Exists() {
-			r.Counters["in_err"] = Counter{vs[4].Uint, 32, 1}
+			r.Counters["in_err"] = Counter{V: vs[4].Uint, Bits: 32, Mul: 1}
 		}
 		if vs[5].Exists() {
-			r.Counters["out_err"] = Counter{vs[5].Uint, 32, 1}
+			r.Counters["out_err"] = Counter{V: vs[5].Uint, Bits: 32, Mul: 1}
 		}
 		admin, oper := vs[6].Int, vs[7].Int
 		switch {
@@ -463,7 +467,7 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 			if mul == 0 {
 				mul = 1
 			}
-			r.Counters["value"] = Counter{v.Uint, bits, mul}
+			r.Counters["value"] = Counter{V: v.Uint, Bits: bits, Mul: mul}
 			r.Up, r.Text = true, "counter "+v.String()
 			break
 		}
