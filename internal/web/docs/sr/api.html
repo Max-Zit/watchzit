@@ -2,7 +2,7 @@
 <p class="lead">Skripte i drugi sistemi čitaju uređaje, provere, grafike i probleme, potvrđuju probleme i zakazuju održavanje preko JSON API-ja.</p>
 
 <h2 id="tokens">Tokeni</h2>
-<p>Napravite token u <a href="/account#api">Moj nalog → API tokeni</a>: naziv i koliko dana važi. Prikazuje se samo jednom. Token radi kao vi, sa vašom ulogom (token korisnika koji samo gleda može samo da čita); opozovite ga kada više nije potreban. Neispravni tokeni se računaju kao neuspele prijave i na neko vreme blokiraju adresu.</p>
+<p>Napravite token u <a href="/account#api">Moj nalog → API tokeni</a>: naziv i koliko dana važi. Prikazuje se samo jednom. Token radi kao vi, sa vašom ulogom (token korisnika koji samo gleda može samo da čita); opozovite ga kada više nije potreban. Neispravni tokeni se računaju kao neuspele prijave i na neko vreme blokiraju adresu. Kada administrator korisniku postavi novu lozinku, tokeni tog korisnika prestaju da rade.</p>
 <p>Šaljite ga u zaglavlju; API nikad ne prihvata kolačić sesije konzole:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
 

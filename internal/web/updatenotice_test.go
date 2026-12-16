@@ -113,6 +113,15 @@ func TestUpdateNotice(t *testing.T) {
 	if r := admin.get("/devices"); !strings.Contains(r.body, "WatchZit 1.5.1 is available") {
 		t.Fatal("notice not back for a newer version")
 	}
+	// × hides the version the notice showed (the form names it): a page shown
+	// before a newer version was found does not hide the newer one
+	admin.post("/settings/version/hide-notice", "back", "/", "version", "1.5.0")
+	if r := admin.get("/devices"); !strings.Contains(r.body, "WatchZit 1.5.1 is available") {
+		t.Fatal("hiding the version shown before hid the newer one")
+	}
+	if r := admin.get("/devices"); !strings.Contains(r.body, `name="version" value="1.5.1"`) {
+		t.Fatal("the hide form does not name the version shown")
+	}
 
 	// without the helper: no Install button, how to install it instead
 	helperOK = false

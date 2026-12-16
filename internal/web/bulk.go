@@ -34,7 +34,14 @@ func (s *Server) handleDevicesBulk(w http.ResponseWriter, r *http.Request) {
 	var n int
 	var err error
 	switch action {
-	case store.BulkGroup, store.BulkSNMP, store.BulkParent:
+	case store.BulkSNMP:
+		// the profile's password goes to the devices: administrators only
+		if !userFrom(r).IsAdmin() {
+			s.forbidden(w, r)
+			return
+		}
+		n, err = s.store.BulkUpdate(ctx, ids, action, num(action), "")
+	case store.BulkGroup, store.BulkParent:
 		n, err = s.store.BulkUpdate(ctx, ids, action, num(action), "")
 	case store.BulkKind:
 		n, err = s.store.BulkUpdate(ctx, ids, action, 0, r.FormValue("kind"))

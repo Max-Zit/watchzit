@@ -56,11 +56,16 @@ func (sc *scans) busy() map[int64]bool {
 }
 
 // prober is the real network prober; tests set Server.Prober.
-func (s *Server) prober(ctx context.Context) *discovery.Prober {
+// prober scans; with snmp it asks with every SNMP profile (their passwords
+// go to each address: only for ranges an administrator added).
+func (s *Server) prober(ctx context.Context, withSNMP bool) *discovery.Prober {
 	if s.Prober != nil {
 		return s.Prober
 	}
-	profiles, _ := s.store.SNMPProfiles(ctx)
+	var profiles []*store.SNMPProfile
+	if withSNMP {
+		profiles, _ = s.store.SNMPProfiles(ctx)
+	}
 	return &discovery.Prober{
 		Ping: func(ctx context.Context, a netip.Addr) (time.Duration, bool) {
 			r, err := probe.Ping(ctx, a, 1, time.Second)
@@ -109,7 +114,11 @@ func (s *Server) scanRange(ctx context.Context, r *store.DiscoveryRange) error {
 	var found []discovery.Host
 	if r.CollectorID != 0 {
 		// a network of a remote site: its collector scans it
-		res, err := s.collectorJob(ctx, r.CollectorID, poller.RemoteJob{Kind: poller.JobDiscover, CIDR: r.CIDR, SNMP: s.snmpProfiles(ctx, 0)}, 16*time.Minute)
+		sent := map[int64]poller.RemoteSNMP{}
+		if r.SNMP {
+			sent = s.snmpProfiles(ctx, 0)
+		}
+		res, err := s.collectorJob(ctx, r.CollectorID, poller.RemoteJob{Kind: poller.JobDiscover, CIDR: r.CIDR, SNMP: sent}, 16*time.Minute)
 		if err != nil {
 			return err
 		}
@@ -117,7 +126,6 @@ func (s *Server) scanRange(ctx context.Context, r *store.DiscoveryRange) error {
 		for _, a := range addrs {
 			in[a] = true
 		}
-		sent := s.snmpProfiles(ctx, 0)
 		for _, h := range res.Hosts {
 			if in[h.Address] {
 				if _, ok := sent[h.SNMP]; !ok {
@@ -130,7 +138,7 @@ func (s *Server) scanRange(ctx context.Context, r *store.DiscoveryRange) error {
 			}
 		}
 	} else {
-		found = s.prober(ctx).Scan(ctx, addrs)
+		found = s.prober(ctx, r.SNMP).Scan(ctx, addrs)
 	}
 	var hosts []store.DiscoveredHost
 	for _, h := range found {
@@ -236,7 +244,7 @@ func (s *Server) handleDiscoveryRangeAdd(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	id, err := s.store.CreateDiscoveryRange(r.Context(), cidr, r.FormValue("every"), coll)
+	id, err := s.store.CreateDiscoveryRange(r.Context(), cidr, r.FormValue("every"), coll, userFrom(r).IsAdmin())
 	if err != nil {
 		s.redirectErr(w, r, back, storeErr(err))
 		return

@@ -486,6 +486,10 @@ func (s *Server) handleDeviceCreate(w http.ResponseWriter, r *http.Request) {
 		s.showDeviceForm(w, r, http.StatusBadRequest, d, err.Error())
 		return
 	}
+	if d.In.SNMP != 0 && !userFrom(r).IsAdmin() {
+		s.showDeviceForm(w, r, http.StatusForbidden, d, errSNMPAdmin)
+		return
+	}
 	id, err := s.store.CreateDevice(ctx, d.In)
 	if err != nil {
 		s.showDeviceForm(w, r, http.StatusBadRequest, d, storeErr(err))
@@ -524,6 +528,30 @@ func (s *Server) handleDeviceCreate(w http.ResponseWriter, r *http.Request) {
 	s.redirect(w, r, "/devices/"+strconv.FormatInt(id, 10), "Device added. The first results come within a minute.")
 }
 
+// Stored passwords go to a device's address (its checks, SNMP profile,
+// configuration backup), and operators never see them: only an
+// administrator may choose an SNMP profile or move a device that holds
+// passwords to another address.
+var (
+	errSNMPAdmin  = errors.New("only an administrator can choose the SNMP profile: its password goes to the device's address").Error()
+	errAddrSecret = errors.New("only an administrator can change the address: the device's checks, SNMP profile or configuration backup send stored passwords to it").Error()
+)
+
+func (s *Server) secretsGuard(r *http.Request, dev *store.Device, in store.DeviceInput) string {
+	if userFrom(r).IsAdmin() {
+		return ""
+	}
+	if in.SNMP != dev.SNMPProfile {
+		return errSNMPAdmin
+	}
+	if !strings.EqualFold(strings.TrimSpace(in.Address), dev.Address) {
+		if held, err := s.store.DeviceHoldsSecrets(r.Context(), dev.ID); err != nil || held {
+			return errAddrSecret
+		}
+	}
+	return ""
+}
+
 func (s *Server) handleDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 	dev := s.loadDevice(w, r)
 	if dev == nil {
@@ -536,6 +564,10 @@ func (s *Server) handleDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if !launch.ValidUser(d.Access.User) {
 		s.showDeviceForm(w, r, http.StatusBadRequest, d, "the user name may contain letters, digits and . _ @ \\ - only")
+		return
+	}
+	if msg := s.secretsGuard(r, dev, d.In); msg != "" {
+		s.showDeviceForm(w, r, http.StatusForbidden, d, msg)
 		return
 	}
 	if err := s.store.UpdateDevice(r.Context(), dev.ID, d.In); err != nil {

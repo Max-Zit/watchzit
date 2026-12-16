@@ -34,7 +34,7 @@
     <span class="small muted">{{.T "Change selected:"}}</span>
     <select name="action" data-switch="bulk" aria-label="{{.T "Change"}}">
       <option value="group">{{.T "Group"}}</option>
-      <option value="snmp">{{.T "SNMP profile"}}</option>
+      {{if .User.IsAdmin}}<option value="snmp">{{.T "SNMP profile"}}</option>{{end}}
       <option value="parent">{{.T "Depends on"}}</option>
       <option value="kind">{{.T "Type"}}</option>
       {{if .Data.Templates}}<option value="template">{{.T "Apply template"}}</option>{{end}}

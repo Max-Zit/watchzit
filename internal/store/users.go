@@ -173,6 +173,11 @@ func (s *Store) SetPassword(ctx context.Context, userID int64, password string, 
 		return ErrNotFound
 	}
 	_, err = s.db.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2`, userID, keepSession)
+	if err == nil && mustChange {
+		// an administrator's reset (the account may be in wrong hands): its
+		// API tokens stop too
+		_, err = s.db.Exec(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, userID)
+	}
 	return err
 }
 

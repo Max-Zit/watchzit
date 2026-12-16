@@ -42,9 +42,14 @@ type agentConn struct {
 	vlanHash string // the VLANs last stored
 	vxHash   string // the VXLANs last stored
 	guHash   string // the machines or containers last stored
-	// what the agent said in its hello
+	// what the agent said in its hello (set by the read loop, read by the
+	// "update agent" handlers)
+	hmu               sync.Mutex
 	version, os, arch string
-	coll              collectorState // what it runs as a remote collector
+	// reports: a few at once, then one per reportGap (read loop only)
+	reportTokens float64
+	reportAt     time.Time
+	coll         collectorState // what it runs as a remote collector
 }
 
 func newHub() *hub { return &hub{conns: map[int64]*agentConn{}} }
@@ -271,7 +276,9 @@ func (s *Server) agentMessage(ctx context.Context, c *agentConn, env proto.Envel
 		if err := s.store.AgentSeen(ctx, c.deviceID, h.AgentVersion, h.OS, ip, true); err != nil {
 			return err
 		}
+		c.hmu.Lock()
 		c.version, c.os, c.arch = h.AgentVersion, h.OS, h.Arch
+		c.hmu.Unlock()
 		if err := s.welcome(ctx, c); err != nil {
 			return err
 		}
@@ -282,6 +289,9 @@ func (s *Server) agentMessage(ctx context.Context, c *agentConn, env proto.Envel
 		go s.syncCollectors() // #nosec G118 -- a backup hands its devices back; own timeout, outlives this message
 		return nil
 	case proto.TypeReport:
+		if !c.reportAllowed(time.Now()) {
+			return nil // faster than any agent reports: dropped
+		}
 		var r proto.Report
 		if err := json.Unmarshal(env.Data, &r); err != nil {
 			return err
@@ -351,6 +361,33 @@ func pct(used, total uint64) float64 {
 	return round2(float64(used) / float64(total) * 100)
 }
 
+// An agent reports every minute; a burst of reportBurst is let through (a
+// reconnect), then one per reportGap, so a broken or hostile agent cannot
+// flood the database.
+const (
+	reportBurst = 5
+	reportGap   = 10 * time.Second
+)
+
+func (c *agentConn) reportAllowed(now time.Time) bool {
+	if c.reportAt.IsZero() {
+		c.reportTokens = reportBurst
+	} else {
+		c.reportTokens = min(reportBurst, c.reportTokens+now.Sub(c.reportAt).Seconds()/reportGap.Seconds())
+	}
+	c.reportAt = now
+	if c.reportTokens < 1 {
+		return false
+	}
+	c.reportTokens--
+	return true
+}
+
+// maxAgentChecks: the disks and interfaces made from reports, per device
+// and kind (a machine with more is rare; a hostile agent could send
+// endless new names).
+const maxAgentChecks = 128
+
 // agentChecks are the checks the agent's report fills; missing ones are
 // made automatically (interfaces only when they have a link or traffic).
 func (s *Server) agentReport(ctx context.Context, c *agentConn, r *proto.Report) error {
@@ -373,10 +410,17 @@ func (s *Server) agentReport(ctx context.Context, c *agentConn, r *proto.Report)
 			byKey[key(x.Type, x.Params)] = x
 		}
 	}
+	made := map[string]int{}
+	for _, x := range cs {
+		made[x.Type]++
+	}
 	created := false
 	ensure := func(typ string, p store.CheckParams, name string) *store.Check {
 		if x := byKey[key(typ, p)]; x != nil {
 			return x
+		}
+		if (typ == store.CheckAgentDisk || typ == store.CheckAgentNet) && made[typ] >= maxAgentChecks {
+			return nil
 		}
 		id, err := s.store.CreateCheck(ctx, c.deviceID, store.CheckInput{Type: typ, Name: name, Params: p, IntervalS: AgentInterval})
 		if err != nil {
@@ -389,6 +433,7 @@ func (s *Server) agentReport(ctx context.Context, c *agentConn, r *proto.Report)
 		}
 		byKey[key(typ, p)] = x
 		created = true
+		made[typ]++
 		return x
 	}
 	at := s.now()

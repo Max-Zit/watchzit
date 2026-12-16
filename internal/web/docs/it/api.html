@@ -2,7 +2,7 @@
 <p class="lead">Script e altri sistemi leggono dispositivi, controlli, grafici e problemi, prendono in carico i problemi e pianificano manutenzioni tramite un'API JSON.</p>
 
 <h2 id="tokens">Token</h2>
-<p>Crea un token in <a href="/account#api">Il mio account → Token API</a>: un nome e per quanti giorni è valido. Viene mostrato una sola volta. Un token agisce come te, con il tuo ruolo (il token di un osservatore può solo leggere); revocalo quando non serve più. I token errati contano come accessi falliti e bloccano l'indirizzo per un po'.</p>
+<p>Crea un token in <a href="/account#api">Il mio account → Token API</a>: un nome e per quanti giorni è valido. Viene mostrato una sola volta. Un token agisce come te, con il tuo ruolo (il token di un osservatore può solo leggere); revocalo quando non serve più. I token errati contano come accessi falliti e bloccano l'indirizzo per un po'. Quando un amministratore imposta una nuova password a un utente, i token di quell'utente smettono di funzionare.</p>
 <p>Invialo in un'intestazione; l'API non accetta mai il cookie di sessione della console:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
 

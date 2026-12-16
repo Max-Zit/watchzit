@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/max-zit/watchzit/internal/alert"
@@ -62,7 +63,7 @@ type Server struct {
 	DevNo2FA bool
 	// Container: the server runs in the container image (updated by pulling a new image).
 	Container  bool
-	setupToken string
+	setupToken atomic.Value // string: the first-start token ("" once used); requests read it concurrently
 	// DataDir is the server's data directory (the root helper's requests).
 	DataDir string
 	// HelperAvailable replaces the check for the root helper (tests).
@@ -115,7 +116,9 @@ func New(ctx context.Context, st *store.Store, db *tsdb.DB, p *poller.Poller, lo
 func (s *Server) SetClock(now func() time.Time) { s.now = now }
 
 // SetSetupToken sets the token the first-run setup requires.
-func (s *Server) SetSetupToken(tok string) { s.setupToken = tok }
+func (s *Server) SetSetupToken(tok string) { s.setupToken.Store(tok) }
+
+func (s *Server) setupTok() string { t, _ := s.setupToken.Load().(string); return t }
 
 // ---- network settings
 

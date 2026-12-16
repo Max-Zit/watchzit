@@ -2,7 +2,7 @@
 <p class="lead">Scripts en andere systemen lezen via een JSON-API apparaten, controles, grafieken en problemen uit, bevestigen problemen en plannen onderhoud.</p>
 
 <h2 id="tokens">Tokens</h2>
-<p>Maak een token aan onder <a href="/account#api">Mijn account → API-tokens</a>: een naam en hoeveel dagen het geldig is. Het wordt één keer getoond. Een token handelt als u, met uw rol (het token van een kijker kan alleen lezen); trek het in wanneer het niet meer nodig is. Mislukte tokens tellen als mislukte aanmeldingen en blokkeren het adres een tijdlang.</p>
+<p>Maak een token aan onder <a href="/account#api">Mijn account → API-tokens</a>: een naam en hoeveel dagen het geldig is. Het wordt één keer getoond. Een token handelt als u, met uw rol (het token van een kijker kan alleen lezen); trek het in wanneer het niet meer nodig is. Mislukte tokens tellen als mislukte aanmeldingen en blokkeren het adres een tijdlang. Als een beheerder een nieuw wachtwoord voor een gebruiker instelt, werken de tokens van die gebruiker niet meer.</p>
 <p>Stuur het mee in een header; de API accepteert nooit de sessiecookie van de console:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
 

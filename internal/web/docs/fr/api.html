@@ -2,7 +2,7 @@
 <p class="lead">Les scripts et autres systèmes lisent les appareils, les contrôles, les graphiques et les problèmes, prennent en charge des problèmes et planifient des maintenances via une API JSON.</p>
 
 <h2 id="tokens">Jetons</h2>
-<p>Créez un jeton dans <a href="/account#api">Mon compte → Jetons d'API</a> : un nom et sa durée de validité en jours. Il n'est affiché qu'une fois. Un jeton agit en votre nom, avec votre rôle (le jeton d'un lecteur ne peut que lire) ; révoquez-le lorsqu'il n'est plus nécessaire. Les jetons refusés comptent comme des connexions échouées et bloquent l'adresse pendant un moment.</p>
+<p>Créez un jeton dans <a href="/account#api">Mon compte → Jetons d'API</a> : un nom et sa durée de validité en jours. Il n'est affiché qu'une fois. Un jeton agit en votre nom, avec votre rôle (le jeton d'un lecteur ne peut que lire) ; révoquez-le lorsqu'il n'est plus nécessaire. Les jetons refusés comptent comme des connexions échouées et bloquent l'adresse pendant un moment. Quand un administrateur définit un nouveau mot de passe pour un utilisateur, les jetons de cet utilisateur cessent de fonctionner.</p>
 <p>Envoyez-le dans un en-tête ; l'API n'accepte jamais le cookie de session de la console :</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
 

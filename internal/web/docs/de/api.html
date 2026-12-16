@@ -2,7 +2,7 @@
 <p class="lead">Skripte und andere Systeme lesen über eine JSON-API Geräte, Prüfungen, Diagramme und Probleme, bestätigen Probleme und planen Wartungen.</p>
 
 <h2 id="tokens">Tokens</h2>
-<p>Legen Sie unter <a href="/account#api">Mein Konto → API-Token</a> ein Token an: einen Namen und wie viele Tage es gültig ist. Es wird einmal angezeigt. Ein Token handelt in Ihrem Namen, mit Ihrer Rolle (das Token eines Betrachters kann nur lesen); widerrufen Sie es, wenn es nicht mehr gebraucht wird. Fehlgeschlagene Tokens zählen wie fehlgeschlagene Anmeldungen und sperren die Adresse für eine Weile.</p>
+<p>Legen Sie unter <a href="/account#api">Mein Konto → API-Token</a> ein Token an: einen Namen und wie viele Tage es gültig ist. Es wird einmal angezeigt. Ein Token handelt in Ihrem Namen, mit Ihrer Rolle (das Token eines Betrachters kann nur lesen); widerrufen Sie es, wenn es nicht mehr gebraucht wird. Fehlgeschlagene Tokens zählen wie fehlgeschlagene Anmeldungen und sperren die Adresse für eine Weile. Setzt ein Administrator einem Benutzer ein neues Passwort, funktionieren dessen Tokens nicht mehr.</p>
 <p>Senden Sie es in einem Header; die API akzeptiert nie das Sitzungscookie der Konsole:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
 

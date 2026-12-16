@@ -2,7 +2,7 @@
 <p class="lead">Betikler ve diğer sistemler bir JSON API üzerinden cihazları, kontrolleri, grafikleri ve sorunları okur, sorunları üstlenir ve bakım planlar.</p>
 
 <h2 id="tokens">Belirteçler</h2>
-<p><a href="/account#api">Hesabım → API belirteçleri</a> altında bir belirteç oluşturun: bir ad ve kaç gün geçerli olduğu. Bir kez gösterilir. Belirteç sizin adınıza, sizin rolünüzle çalışır (bir izleyicinin belirteci yalnızca okuyabilir); artık gerekmediğinde iptal edin. Başarısız belirteçler başarısız girişler gibi sayılır ve adresi bir süreliğine engeller.</p>
+<p><a href="/account#api">Hesabım → API belirteçleri</a> altında bir belirteç oluşturun: bir ad ve kaç gün geçerli olduğu. Bir kez gösterilir. Belirteç sizin adınıza, sizin rolünüzle çalışır (bir izleyicinin belirteci yalnızca okuyabilir); artık gerekmediğinde iptal edin. Başarısız belirteçler başarısız girişler gibi sayılır ve adresi bir süreliğine engeller. Bir yönetici bir kullanıcıya yeni parola belirlediğinde o kullanıcının token'ları çalışmaz olur.</p>
 <p>Belirteci bir başlıkta gönderin; API konsolun oturum çerezini hiçbir zaman kabul etmez:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
 

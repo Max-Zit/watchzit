@@ -27,7 +27,7 @@ sudo systemctl start watchzit-agent</pre>
   <li><b>Poruke o greškama</b> sistema — kritični događaji i greške iz Windows logova <b>System</b> i <b>Application</b>, i poruke prioriteta <i>err</i> i gore iz systemd journal-a — idu u <a href="/logs?kind=agent">Logove</a> (vrsta <b>Agenti</b>) sa svakim izveštajem; okidač na poruke sa izvorom <b>Agenti</b> otvara probleme iz njih.</li>
   <li id="clock-offset"><b>Odstupanje sata</b> mašine od sata konzole, uz svaki izveštaj (vrednost provere Agent; prate ga okidači Sat ne radi tačno i Sat mnogo odstupa).</li>
 </ul>
-<p>Ako uređaj sa istom adresom ili imenom već postoji, agent mu se pridružuje; inače se pravi novi uređaj.</p>
+<p>Ako uređaj bez agenta ima adresu sa koje se računar povezuje (u grupi koda, ako je kod ima), agent mu se pridružuje; inače se pravi novi uređaj. Adrese i ime koje računar sam prijavi nikada ne biraju postojeći uređaj.</p>
 
 <h2 id="updates">Ažuriranje agenata</h2>
 <p>Agent stariji od servera dobija agenta verzije servera kada se poveže (najviše jednom na sat): preuzima instalaciju sa servera preko svoje šifrovane, zakucane veze, proverava veličinu i SHA-256 i instalira je. Windows agenti instalirani preko MSI-ja pokreću novi MSI; Linux agenti (systemd) provere da novi program radi, zamene sebe i systemd ih ponovo pokrene. Stranica <a href="/agents">Agenti</a> označava starije agente; administratori tu pod <b>Ažuriranja agenata</b> isključuju automatska ažuriranja i jednim klikom ažuriraju sve agente na mreži. Agenti pre 1.2 još ne znaju za ažuriranja i jednom se ažuriraju ručno.</p>

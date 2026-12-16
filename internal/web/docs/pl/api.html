@@ -2,7 +2,7 @@
 <p class="lead">Skrypty i inne systemy odczytują przez API JSON urządzenia, sprawdzenia, wykresy i problemy, potwierdzają problemy i planują konserwację.</p>
 
 <h2 id="tokens">Tokeny</h2>
-<p>Utwórz token w <a href="/account#api">Moje konto → Tokeny API</a>: nazwę i liczbę dni ważności. Jest wyświetlany tylko raz. Token działa w twoim imieniu, z twoją rolą (token obserwatora może tylko odczytywać); unieważnij go, gdy przestanie być potrzebny. Nieudane tokeny liczą się jak nieudane logowania i na pewien czas blokują adres.</p>
+<p>Utwórz token w <a href="/account#api">Moje konto → Tokeny API</a>: nazwę i liczbę dni ważności. Jest wyświetlany tylko raz. Token działa w twoim imieniu, z twoją rolą (token obserwatora może tylko odczytywać); unieważnij go, gdy przestanie być potrzebny. Nieudane tokeny liczą się jak nieudane logowania i na pewien czas blokują adres. Gdy administrator ustawi użytkownikowi nowe hasło, tokeny tego użytkownika przestają działać.</p>
 <p>Wysyłaj go w nagłówku; API nigdy nie akceptuje ciasteczka sesji konsoli:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
 

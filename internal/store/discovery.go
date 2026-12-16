@@ -18,6 +18,7 @@ type DiscoveryRange struct {
 	LastFound   int
 	CollectorID int64  // scanned by this remote collector (0: the console)
 	Collector   string // its name
+	SNMP        bool   // the scan tries the SNMP profiles (added by an administrator)
 }
 
 // Due reports whether a scheduled range should run at now.
@@ -54,7 +55,7 @@ type DiscoveredHost struct {
 
 // DiscoveryRanges lists the ranges.
 func (s *Store) DiscoveryRanges(ctx context.Context) ([]*DiscoveryRange, error) {
-	rows, err := s.db.Query(ctx, `SELECT r.id, r.cidr, r.every, r.last_run, r.last_found, COALESCE(r.collector_id,0), COALESCE(d.name,'')
+	rows, err := s.db.Query(ctx, `SELECT r.id, r.cidr, r.every, r.last_run, r.last_found, COALESCE(r.collector_id,0), COALESCE(d.name,''), r.snmp
 		FROM discovery_ranges r LEFT JOIN devices d ON d.id=r.collector_id ORDER BY r.cidr`)
 	if err != nil {
 		return nil, err
@@ -63,7 +64,7 @@ func (s *Store) DiscoveryRanges(ctx context.Context) ([]*DiscoveryRange, error) 
 	var out []*DiscoveryRange
 	for rows.Next() {
 		r := &DiscoveryRange{}
-		if err := rows.Scan(&r.ID, &r.CIDR, &r.Every, &r.LastRun, &r.LastFound, &r.CollectorID, &r.Collector); err != nil {
+		if err := rows.Scan(&r.ID, &r.CIDR, &r.Every, &r.LastRun, &r.LastFound, &r.CollectorID, &r.Collector, &r.SNMP); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -72,12 +73,13 @@ func (s *Store) DiscoveryRanges(ctx context.Context) ([]*DiscoveryRange, error) 
 }
 
 // CreateDiscoveryRange adds a range (already checked by the caller).
-func (s *Store) CreateDiscoveryRange(ctx context.Context, cidr, every string, collectorID int64) (int64, error) {
+// With snmp the scans try the SNMP profiles' passwords on its addresses.
+func (s *Store) CreateDiscoveryRange(ctx context.Context, cidr, every string, collectorID int64, snmp bool) (int64, error) {
 	if every != "" && every != "day" && every != "week" {
 		return 0, errors.New("unknown schedule")
 	}
 	var id int64
-	err := s.db.QueryRow(ctx, `INSERT INTO discovery_ranges(cidr, every, collector_id) VALUES($1,$2,$3) RETURNING id`, cidr, every, nullID(collectorID)).Scan(&id)
+	err := s.db.QueryRow(ctx, `INSERT INTO discovery_ranges(cidr, every, collector_id, snmp) VALUES($1,$2,$3,$4) RETURNING id`, cidr, every, nullID(collectorID), snmp).Scan(&id)
 	if isUnique(err) {
 		return 0, ErrConflict
 	}

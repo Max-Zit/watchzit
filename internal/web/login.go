@@ -168,7 +168,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	p := &Page{Title: "Set up WatchZit", Data: &setupData{NeedToken: s.setupToken != ""}}
+	p := &Page{Title: "Set up WatchZit", Data: &setupData{NeedToken: s.setupTok() != ""}}
 	if r.Method == http.MethodGet {
 		s.render(w, r, http.StatusOK, "setup", p)
 		return
@@ -184,7 +184,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		fail("Too many failed attempts from your address. Try again later.")
 		return
 	}
-	if s.setupToken != "" && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(r.FormValue("token"))), []byte(s.setupToken)) != 1 {
+	if tok := s.setupTok(); tok != "" && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(r.FormValue("token"))), []byte(tok)) != 1 {
 		s.guard.fail(r.Context(), ip, "", "setup token")
 		fail("The setup token is wrong. It is in the file setup-token.txt in the server's data directory.")
 		return
@@ -198,7 +198,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		fail(err.Error())
 		return
 	}
-	s.setupToken = ""
+	s.setupToken.Store("")
 	if s.SetupTokenFile != "" {
 		_ = os.Remove(s.SetupTokenFile)
 	}

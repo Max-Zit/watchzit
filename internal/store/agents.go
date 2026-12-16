@@ -130,8 +130,11 @@ func KeyID(pub []byte) string {
 }
 
 // EnrollAgent joins a computer: the token is checked and counted; an
-// existing device with one of the computer's addresses or its host name
-// (and no agent yet) gets the agent, otherwise a new device is made.
+// existing device (without an agent, in the token's group when it has one)
+// whose address is the one the computer connects from gets the agent,
+// otherwise a new device is made. The addresses and the host name the
+// computer reports are its own word: they never pick an existing device,
+// or anyone with an enrollment code could take over the core router's.
 func (s *Store) EnrollAgent(ctx context.Context, token string, pub []byte, hostname, osName, version string, addrs []string, ip string) (*AgentInfo, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -166,11 +169,14 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, pub []byte, hostn
 			valid = append(valid, ap.String())
 		}
 	}
-	// an existing device without an agent: same address, else same name
+	// an existing device without an agent at the address it connects from
 	var id int64
 	var name string
-	err = tx.QueryRow(ctx, `SELECT id, name FROM devices WHERE agent_key IS NULL AND (address = ANY($1) OR lower(name)=lower($2))
-		ORDER BY (address = ANY($1)) DESC, id LIMIT 1`, valid, hostname).Scan(&id, &name)
+	err = pgx.ErrNoRows
+	if from, perr := netip.ParseAddr(ip); perr == nil {
+		err = tx.QueryRow(ctx, `SELECT id, name FROM devices WHERE agent_key IS NULL AND address = $1
+			AND ($2::bigint IS NULL OR group_id = $2) ORDER BY id LIMIT 1`, from.Unmap().String(), group).Scan(&id, &name)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		addr := ip
 		if len(valid) > 0 {

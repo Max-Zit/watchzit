@@ -321,6 +321,17 @@ func (s *Store) UpdateDevice(ctx context.Context, id int64, in DeviceInput) erro
 	return err
 }
 
+// DeviceHoldsSecrets reports whether stored passwords go to the device's
+// address: a check with a password or token, its SNMP profile, its
+// configuration backup.
+func (s *Store) DeviceHoldsSecrets(ctx context.Context, id int64) (bool, error) {
+	var held bool
+	err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM checks WHERE device_id=$1 AND COALESCE(params->>'secret','') <> '')
+		OR EXISTS(SELECT 1 FROM devices WHERE id=$1 AND snmp_profile_id IS NOT NULL)
+		OR EXISTS(SELECT 1 FROM device_backup WHERE device_id=$1 AND (secret <> '' OR key <> ''))`, id).Scan(&held)
+	return held, err
+}
+
 // DeleteDevice removes a device and its checks; it returns the series
 // whose samples must be deleted too.
 func (s *Store) DeleteDevice(ctx context.Context, id int64) ([]int32, error) {

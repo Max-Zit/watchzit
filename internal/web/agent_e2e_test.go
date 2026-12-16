@@ -58,7 +58,10 @@ func TestAgentEnrollAndReport(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	c, _ := e.setupAdmin("192.168.1.10")
-	c.post("/devices/new", "name", "file-server", "address", "10.9.8.7")
+	// the agent connects from 127.0.0.1 (the address it joins by); the
+	// router is the address it will claim
+	c.post("/devices/new", "name", "file-server", "address", "127.0.0.1")
+	c.post("/devices/new", "name", "core-router", "address", "10.9.8.7")
 	url, fp := agentServer(t, e)
 	e.srv.AgentFingerprint = fp
 
@@ -89,7 +92,8 @@ func TestAgentEnrollAndReport(t *testing.T) {
 	if _, err := agent.Enroll(ctx, t.TempDir(), pin); err == nil || !strings.Contains(err.Error(), "fingerprint") {
 		t.Fatalf("wrong pin: %v", err)
 	}
-	// the agent names the existing device's address: it joins that device
+	// the agent claims the router's address: it still joins the device at the
+	// address it connects from, never the one it names
 	cfg, err := enrollWithAddresses(ctx, dir, d, []string{"10.9.8.7"})
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +166,7 @@ func TestAgentEnrollAndReport(t *testing.T) {
 
 	// the device page shows the agent; watching a service tells the agent
 	r = c.get("/devices/1")
-	for _, want := range []string{"Debian GNU/Linux 12", "Test CPU", "nginx web server", "Watch services", `<meta name="passzit-device" content="10.9.8.7">`} {
+	for _, want := range []string{"Debian GNU/Linux 12", "Test CPU", "nginx web server", "Watch services", `<meta name="passzit-device" content="127.0.0.1">`} {
 		if !strings.Contains(r.body, want) {
 			t.Fatalf("device page lacks %q", want)
 		}

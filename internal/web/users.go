@@ -123,8 +123,8 @@ func (s *Server) handleUserPassword(w http.ResponseWriter, r *http.Request) {
 		s.showUser(w, r, http.StatusBadRequest, u, storeErr(err))
 		return
 	}
-	s.audit(r, "user.password", "user:"+u.Username, "password set by an administrator; all sessions of the user ended")
-	s.redirect(w, r, "/users/"+strconv.FormatInt(u.ID, 10), "Password set. The user must change it at the next sign-in.")
+	s.audit(r, "user.password", "user:"+u.Username, "password set by an administrator; all sessions and API tokens of the user ended")
+	s.redirect(w, r, "/users/"+strconv.FormatInt(u.ID, 10), "Password set. The user must change it at the next sign-in; the user's sessions and API tokens no longer work.")
 }
 
 func (s *Server) handleUserReset2FA(w http.ResponseWriter, r *http.Request) {
@@ -180,8 +180,27 @@ func (s *Server) showAccount(w http.ResponseWriter, r *http.Request, status int,
 	s.render(w, r, status, "account", p)
 }
 
+// accountLocked: the current password and the authenticator code are
+// guessed here as at sign-in, so the same stop applies: a blocked address or
+// a user with too many failures loses the session (a stolen session or a
+// forgotten open browser cannot keep trying).
+func (s *Server) accountLocked(w http.ResponseWriter, r *http.Request) bool {
+	if until := s.guard.blocked(r.Context(), clientIP(r)); until.IsZero() && !s.guard.userThrottled(userFrom(r).Username) {
+		return false
+	}
+	if x := sessionFrom(r); x != nil {
+		_ = s.store.DeleteSession(r.Context(), x.Hash)
+	}
+	s.clearSessionCookie(w, r)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	return true
+}
+
 func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
+	if s.accountLocked(w, r) {
+		return
+	}
 	if _, err := s.store.CheckPassword(r.Context(), u.Username, r.FormValue("current")); err != nil {
 		s.guard.fail(r.Context(), clientIP(r), u.Username, "password change")
 		s.showAccount(w, r, http.StatusBadRequest, &accountData{}, "The current password is wrong.")
@@ -207,6 +226,9 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 // authenticator code, so a forgotten open browser is not enough.
 func (s *Server) handleAccountRecovery(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
+	if s.accountLocked(w, r) {
+		return
+	}
 	tf, err := s.store.GetTwoFactor(r.Context(), u.ID)
 	if err != nil {
 		s.serverError(w, r, err)

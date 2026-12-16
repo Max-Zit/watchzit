@@ -358,7 +358,13 @@ func (s *Server) lang(r *http.Request, u *store.User) string {
 
 const flashCookie = "wzflash"
 
+// flashMax: the longest message kept, in characters.
+const flashMax = 350 // up to 3 bytes each, escaped ×3: under 4 KB
+
 func (s *Server) flash(w http.ResponseWriter, r *http.Request, msg string) {
+	// long lists (devices that could not be added) are cut, not lost: the
+	// cookie must stay well under 4 KB after escaping
+	msg = cut(msg, flashMax)
 	// #nosec G124 -- Secure whenever the request came over TLS; plain HTTP is only the loopback dev listener
 	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: url.QueryEscape(msg), Path: "/", MaxAge: 60,
 		HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
@@ -372,8 +378,8 @@ func (s *Server) takeFlash(w http.ResponseWriter, r *http.Request) string {
 	// #nosec G124 -- Secure whenever the request came over TLS; plain HTTP is only the loopback dev listener
 	http.SetCookie(w, &http.Cookie{Name: flashCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	msg, _ := url.QueryUnescape(c.Value)
-	if len(msg) > 300 {
-		return ""
+	if len([]rune(msg)) > flashMax {
+		return "" // not ours
 	}
 	if strings.HasPrefix(msg, "!") {
 		return msg // an error, translated when it was set

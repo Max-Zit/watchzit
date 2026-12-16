@@ -281,8 +281,16 @@
     if (pb) { if (ab === null || ab === undefined) ab = pb.in; if (ba === null || ba === undefined) ba = pb.out; speed = speed || pb.speed || 0; if (pb.admin && !pb.up) down = true; }
     var util = speed > 0 ? Math.max(ab || 0, ba || 0) / speed : 0;
     if (!known && nodeStatus(a) === "down" && nodeStatus(b) === "down") down = true;
-    // spanning tree blocks one end: in every tree of the port (dashed), or in some VLANs
-    var stp = (pa && pa.stp) || (pb && pb.stp) || null, stpAll = !!((pa && pa.stp_all) || (pb && pb.stp_all));
+    // spanning tree blocks the cable: at either end, in every tree of the
+    // port (dashed), or in some VLANs — with PVST+ / MSTP the two ends may
+    // block different VLANs, so both count, and a cable blocked in each of
+    // its VLANs (at one end or the other) carries none of them
+    var stp = null, stpAll = !!((pa && pa.stp_all) || (pb && pb.stp_all));
+    [pa, pb].forEach(function (p) { ((p && p.stp) || []).forEach(function (v) { stp = stp || []; if (stp.indexOf(v) < 0) stp.push(v); }); });
+    if (stp && !stpAll && stp.indexOf(0) < 0) {
+      var lv = linkVLANs(k, { a: pa, b: pb });
+      if (lv.length && lv.every(function (v) { return stp.indexOf(v.id) >= 0; })) stpAll = true;
+    }
     // off: an end is switched off (not an alarm, but no traffic passes)
     var off = !!((pa && !pa.admin) || (pb && !pb.admin));
     return { a: pa, b: pb, ab: ab, ba: ba, speed: speed, util: util, down: down, off: off, known: known, stp: stp, stpAll: stpAll };

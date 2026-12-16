@@ -57,10 +57,13 @@ func (s *Server) agentOutdated(version string) bool {
 // offerAgentUpdate sends the update to an outdated agent; force skips the
 // setting and the once-an-hour limit.
 func (s *Server) offerAgentUpdate(ctx context.Context, c *agentConn, force bool) bool {
-	if !s.agentOutdated(c.version) || (!force && s.agentUpdateSettings(ctx).Manual) {
+	c.hmu.Lock()
+	version, osName, arch := c.version, c.os, c.arch
+	c.hmu.Unlock()
+	if !s.agentOutdated(version) || (!force && s.agentUpdateSettings(ctx).Manual) {
 		return false
 	}
-	f, ok := s.agentPackage(c.os, c.arch)
+	f, ok := s.agentPackage(osName, arch)
 	if !ok {
 		return false
 	}
@@ -81,7 +84,7 @@ func (s *Server) offerAgentUpdate(ctx context.Context, c *agentConn, force bool)
 	if force {
 		by = "admin"
 	}
-	_ = s.store.Audit(ctx, by, "", "agent.update", "device:"+strconv.FormatInt(c.deviceID, 10), "agent "+c.version+" asked to update to "+s.Version+" ("+f.Name+")")
+	_ = s.store.Audit(ctx, by, "", "agent.update", "device:"+strconv.FormatInt(c.deviceID, 10), "agent "+version+" asked to update to "+s.Version+" ("+f.Name+")")
 	return true
 }
 

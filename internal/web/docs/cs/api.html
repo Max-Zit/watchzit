@@ -2,7 +2,7 @@
 <p class="lead">Skripty a jiné systémy přes JSON API čtou zařízení, kontroly, grafy a problémy, potvrzují problémy a plánují údržbu.</p>
 
 <h2 id="tokens">Tokeny</h2>
-<p>Token vytvořte v <a href="/account#api">Můj účet → API tokeny</a>: název a kolik dní platí. Zobrazí se jen jednou. Token jedná za vás, s vaší rolí (token pozorovatele může jen číst); když už ho nepotřebujete, odvolejte ho. Neplatné tokeny se počítají jako neúspěšná přihlášení a na čas adresu zablokují.</p>
+<p>Token vytvořte v <a href="/account#api">Můj účet → API tokeny</a>: název a kolik dní platí. Zobrazí se jen jednou. Token jedná za vás, s vaší rolí (token pozorovatele může jen číst); když už ho nepotřebujete, odvolejte ho. Neplatné tokeny se počítají jako neúspěšná přihlášení a na čas adresu zablokují. Když správce uživateli nastaví nové heslo, tokeny tohoto uživatele přestanou fungovat.</p>
 <p>Posílejte ho v hlavičce; API nikdy nepřijímá cookie relace konzole:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
 

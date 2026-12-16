@@ -2,7 +2,7 @@
 <p class="lead">Scripts and other systems read devices, checks, graphs and problems, acknowledge problems and plan maintenance over a JSON API.</p>
 
 <h2 id="tokens">Tokens</h2>
-<p>Create a token under <a href="/account#api">My account → API tokens</a>: a name and how many days it is valid. It is shown once. A token acts as you, with your role (a viewer's token can only read); revoke it when it is no longer needed. Failed tokens count like failed sign-ins and block the address for a while.</p>
+<p>Create a token under <a href="/account#api">My account → API tokens</a>: a name and how many days it is valid. It is shown once. A token acts as you, with your role (a viewer's token can only read); revoke it when it is no longer needed. Failed tokens count like failed sign-ins and block the address for a while. When an administrator sets a new password for a user, that user's tokens stop working.</p>
 <p>Send it in a header; the API never accepts the console's session cookie:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
 

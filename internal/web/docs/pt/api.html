@@ -2,7 +2,7 @@
 <p class="lead">Scripts e outros sistemas leem dispositivos, verificações, gráficos e problemas, reconhecem problemas e planeiam manutenções através de uma API JSON.</p>
 
 <h2 id="tokens">Tokens</h2>
-<p>Crie um token em <a href="/account#api">Minha conta → Tokens de API</a>: um nome e quantos dias é válido. É mostrado uma única vez. Um token age em seu nome, com a sua função (o token de um observador só pode ler); revogue-o quando já não for necessário. Tokens inválidos contam como inícios de sessão falhados e bloqueiam o endereço durante algum tempo.</p>
+<p>Crie um token em <a href="/account#api">Minha conta → Tokens de API</a>: um nome e quantos dias é válido. É mostrado uma única vez. Um token age em seu nome, com a sua função (o token de um observador só pode ler); revogue-o quando já não for necessário. Tokens inválidos contam como inícios de sessão falhados e bloqueiam o endereço durante algum tempo. Quando um administrador define uma nova palavra-passe para um utilizador, os tokens desse utilizador deixam de funcionar.</p>
 <p>Envie-o num cabeçalho; a API nunca aceita o cookie de sessão da consola:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
 

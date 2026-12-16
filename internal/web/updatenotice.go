@@ -84,6 +84,10 @@ func (s *Server) updateNoticeFor(ctx context.Context, u *store.User, path string
 // returns to the page the notice was on (the form names it; else the Referer).
 func (s *Server) handleUpdateNoticeHide(w http.ResponseWriter, r *http.Request) {
 	if u, v := userFrom(r), s.availableRelease(); u != nil && v != "" {
+		// the version the notice showed: a newer one found since then still shows
+		if shown := r.FormValue("version"); shown != "" && len(shown) <= 32 {
+			v = shown
+		}
 		if err := s.store.HideUpdateNotice(r.Context(), u.ID, v, s.now().Add(updateNoticePause)); err != nil {
 			s.serverError(w, r, err)
 			return
