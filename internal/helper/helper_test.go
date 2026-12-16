@@ -120,7 +120,7 @@ func TestUpdateInstalls(t *testing.T) {
 	if r.Status != "done" {
 		t.Fatalf("result %+v", r)
 	}
-	if !fs.ran("apt-get install -y -q --allow-downgrades "+filepath.Join(h.CacheDir, "packages")) || !fs.ran("systemctl restart watchzit-server") {
+	if !fs.ran("apt-get install --reinstall -y -q --allow-downgrades "+filepath.Join(h.CacheDir, "packages")) || !fs.ran("systemctl restart watchzit-server") {
 		t.Fatalf("commands %v", fs.cmds)
 	}
 	backups, _ := os.ReadDir(filepath.Join(h.CacheDir, "backups"))
@@ -198,5 +198,41 @@ func TestTimeZoneAndNetwork(t *testing.T) {
 	}
 	if r := h.submit(t, Request{Action: ActionNetwork, Network: &NetworkConfig{Address: "192.168.1.20/24", Gateway: "10.0.0.1", DNS: []string{"1.1.1.1"}}}); r.Status != "failed" {
 		t.Fatalf("gateway outside the network: %+v", r)
+	}
+}
+
+// TestRequestTooLarge: an oversize request is dropped unread.
+func TestRequestTooLarge(t *testing.T) {
+	h, fs := newHelper(t)
+	d := filepath.Join(h.DataDir, "helper")
+	_ = os.MkdirAll(d, 0o750)
+	big := `{"action":"timezone","timezone":"Europe/Belgrade","requested_by":"` + strings.Repeat("x", maxRequest) + `"}`
+	_ = os.WriteFile(filepath.Join(d, RequestFile), []byte(big), 0o600)
+	if err := h.Handle(context.Background()); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("oversize request: %v", err)
+	}
+	if Pending(h.DataDir) || fs.ran("timedatectl") {
+		t.Fatalf("oversize request handled or kept: %v", fs.cmds)
+	}
+}
+
+// TestApplianceMarker: the marker is in a root-only place, not in the
+// console's data directory, and must be a regular file.
+func TestApplianceMarker(t *testing.T) {
+	if strings.HasPrefix(ApplianceMarker, "/var/lib/watchzit") {
+		t.Fatalf("marker in the console's data directory: %s", ApplianceMarker)
+	}
+	root := t.TempDir()
+	if IsAppliance(root) {
+		t.Fatal("appliance without a marker")
+	}
+	_ = os.MkdirAll(filepath.Join(root, ApplianceMarker), 0o755) // a directory is not the marker
+	if IsAppliance(root) {
+		t.Fatal("a directory counts as the marker")
+	}
+	_ = os.Remove(filepath.Join(root, ApplianceMarker))
+	_ = os.WriteFile(filepath.Join(root, ApplianceMarker), nil, 0o644)
+	if !IsAppliance(root) {
+		t.Fatal("marker not found")
 	}
 }

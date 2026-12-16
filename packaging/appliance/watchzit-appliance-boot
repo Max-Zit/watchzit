@@ -49,9 +49,13 @@ grow_root() {
 # write_issue shows the console's address and, until the first
 # administrator exists, the setup token.
 write_issue() {
-    tok=/var/lib/watchzit/setup-token.txt
-    if [ -f "$tok" ]; then
-        setup="Setup token:   $(cat "$tok")
+    # The token file is in the console's directory: read it as watchzit (a
+    # link there must not make root copy e.g. /etc/shadow into the
+    # world-readable /etc/issue), not much of it, and only the token's
+    # characters (base64url).
+    t=$(cd / && timeout 10 runuser -u watchzit -- head -c 200 -- /var/lib/watchzit/setup-token.txt 2>/dev/null | tr -dc 'A-Za-z0-9_-')
+    if [ -n "$t" ]; then
+        setup="Setup token:   $t
                  Open the console, enter the token and create the first
                  administrator."
     else

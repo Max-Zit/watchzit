@@ -56,9 +56,12 @@ func (h *Helper) timeZone(ctx context.Context, req Request, res Result) Result {
 
 // ---- network (the WatchZit appliance only)
 
-// ApplianceMarker exists on the WatchZit appliance (written at its first
-// start). Elsewhere the server's network belongs to its administrator.
-const ApplianceMarker = "/var/lib/watchzit/.appliance"
+// ApplianceMarker exists on the WatchZit appliance (written by its
+// installer; older appliances get it from the package's postinstall).
+// Elsewhere the server's network belongs to its administrator. It lives
+// where only root can write: it unlocks root actions (network, SSH), so the
+// console user must not be able to create it.
+const ApplianceMarker = "/etc/watchzit/appliance"
 
 // NetworkFile is the systemd-networkd file the appliance uses.
 const NetworkFile = "/etc/systemd/network/50-watchzit.network"
@@ -103,8 +106,8 @@ func (c *NetworkConfig) Validate() error {
 
 // IsAppliance reports whether this is the WatchZit appliance.
 func IsAppliance(root string) bool {
-	_, err := os.Stat(filepath.Join(root, ApplianceMarker))
-	return err == nil
+	fi, err := os.Lstat(filepath.Join(root, ApplianceMarker))
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // networkFile renders the systemd-networkd file.

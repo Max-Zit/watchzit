@@ -100,11 +100,18 @@ func (h *Helper) update(ctx context.Context, req Request, res Result) Result {
 	}
 	h.prune(bdir)
 	h.logf("installing %s", f.Name)
+	// After a rollback the package database still records the new version
+	// (only the program and the data went back), so a plain install of the
+	// same version again would do nothing: reinstall it.
 	var ierr error
 	if format == "deb" {
-		_, ierr = h.Run(ctx, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "-q", "--allow-downgrades", pkg)
+		_, ierr = h.Run(ctx, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "--reinstall", "-y", "-q", "--allow-downgrades", pkg)
 	} else {
-		_, ierr = h.Run(ctx, "dnf", "install", "-y", "-q", pkg)
+		verb := "install"
+		if out, err := h.Run(ctx, "rpm", "-q", "--qf", "%{VERSION}", "watchzit-server"); err == nil && strings.TrimSpace(string(out)) == m.Version {
+			verb = "reinstall"
+		}
+		_, ierr = h.Run(ctx, "dnf", verb, "-y", "-q", pkg)
 	}
 	if ierr == nil {
 		_, ierr = h.Run(ctx, "systemctl", "restart", "watchzit-server")
@@ -202,21 +209,68 @@ func (h *Helper) dumpDB(ctx context.Context, dbURL, path string) error {
 	return os.Chmod(path, 0o600)
 }
 
+// cleanSQL empties the console's database before the backup goes back in:
+// "pg_restore --clean" only drops what is in the backup and would leave the
+// tables the new version's migrations made. The objects all belong to the
+// console's database user; public itself stays unless that user owns it.
+const cleanSQL = `\set ON_ERROR_STOP on
+DO $wz$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'public' AND pg_get_userbyid(nspowner) = current_user) THEN
+    EXECUTE 'DROP SCHEMA public CASCADE';
+    EXECUTE 'CREATE SCHEMA public';
+  ELSE
+    EXECUTE 'DROP OWNED BY CURRENT_USER';
+  END IF;
+END
+$wz$;
+`
+
+// restoreDB puts the backup back: the clean-up and the whole backup run in
+// one transaction (psql --single-transaction), so a failure anywhere leaves
+// the database as it was.
 func (h *Helper) restoreDB(ctx context.Context, dbURL, path string) error {
 	env, err := pgEnv(dbURL)
 	if err != nil {
 		return err
 	}
-	var db string
-	for _, e := range env {
-		if v, ok := strings.CutPrefix(e, "PGDATABASE="); ok {
-			db = v
-		}
+	// Never empty the database without a usable backup.
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+		return fmt.Errorf("the database backup %s is missing or empty; the database was not touched", path)
 	}
-	cmd := exec.CommandContext(ctx, "pg_restore", "--clean", "--if-exists", "--no-owner", "-d", db, path) // #nosec G204 -- fixed program, our own path
-	cmd.Env = env
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("pg_restore: %v: %s", err, lastLines(string(out), 3))
+	list := exec.CommandContext(ctx, "pg_restore", "-l", path) // #nosec G204 -- fixed program, our own path
+	list.Env = env
+	if out, err := list.CombinedOutput(); err != nil {
+		return fmt.Errorf("the database backup is unreadable, the database was not touched: pg_restore: %v: %s", err, lastLines(string(out), 3))
+	}
+	// pg_restore writes the backup as SQL (no connection), psql runs the
+	// clean-up and that SQL as one transaction.
+	gen := exec.CommandContext(ctx, "pg_restore", "--no-owner", "-f", "-", path) // #nosec G204 -- fixed program, our own path
+	gen.Env = env
+	var genErr strings.Builder
+	gen.Stderr = &genErr
+	script, err := gen.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	apply := exec.CommandContext(ctx, "psql", "-X", "-q", "--single-transaction", "-v", "ON_ERROR_STOP=1", "-f", "-") // #nosec G204 -- fixed program
+	apply.Env = env
+	apply.Stdin = io.MultiReader(strings.NewReader(cleanSQL), script)
+	var applyOut strings.Builder
+	apply.Stdout, apply.Stderr = &applyOut, &applyOut
+	if err := gen.Start(); err != nil {
+		return fmt.Errorf("pg_restore: %v", err)
+	}
+	aerr := apply.Run()
+	// psql may stop early (ON_ERROR_STOP): let pg_restore end, its output
+	// then goes nowhere.
+	_, _ = io.Copy(io.Discard, script)
+	gerr := gen.Wait()
+	if aerr != nil {
+		return fmt.Errorf("psql: %v: %s", aerr, lastLines(applyOut.String(), 3))
+	}
+	if gerr != nil {
+		return fmt.Errorf("pg_restore: %v: %s", gerr, lastLines(genErr.String(), 3))
 	}
 	return nil
 }

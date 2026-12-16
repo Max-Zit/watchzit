@@ -5,12 +5,21 @@ if ! getent passwd watchzit >/dev/null; then
       || useradd --system --home-dir /var/lib/watchzit --shell /sbin/nologin watchzit
 fi
 install -d -m 0700 -o watchzit -g watchzit /var/lib/watchzit
-install -d -m 0750 -o watchzit -g watchzit /var/lib/watchzit/downloads /var/lib/watchzit/helper
+# Inside /var/lib/watchzit everything belongs to the console user, which may
+# have put links there: root never writes, copies or changes modes through
+# those paths. The directories and the agent installers are made as
+# watchzit; chown -h repairs a directory root made once, never a link's
+# target.
+cd /
+for d in downloads helper; do
+    runuser -u watchzit -- mkdir -p /var/lib/watchzit/$d || true
+    chown -h watchzit:watchzit /var/lib/watchzit/$d 2>/dev/null || true
+    runuser -u watchzit -- chmod 0750 /var/lib/watchzit/$d || true
+done
 install -d -m 0700 -o root -g root /var/cache/watchzit
 # The agent installers of this version, offered in the console right away.
 if [ -d /usr/share/watchzit/downloads ]; then
-    cp -f /usr/share/watchzit/downloads/* /var/lib/watchzit/downloads/ 2>/dev/null || true
-    chown -R watchzit:watchzit /var/lib/watchzit/downloads
+    runuser -u watchzit -- sh -c 'cp -f /usr/share/watchzit/downloads/* /var/lib/watchzit/downloads/' 2>/dev/null || true
 fi
 chown root:watchzit /etc/watchzit/server.env
 chmod 640 /etc/watchzit/server.env
@@ -25,9 +34,20 @@ if grep -q 'CHANGE_ME' /etc/watchzit/server.env; then
     echo "WatchZit server installed. Set WATCHZIT_DB in /etc/watchzit/server.env,"
     echo "then: systemctl start watchzit-server (or use install.sh, which does all of it)."
 fi
+# The appliance marker is /etc/watchzit/appliance (root only). Older
+# appliances have it in the console's data directory, where the console
+# user could have made it too: move it only when the appliance's installer
+# left its root-owned first-start files (never installed by this package),
+# and drop the old one everywhere.
+root_file() { [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u -- "$1")" = 0 ]; }
+if [ ! -e /etc/watchzit/appliance ] && [ -e /var/lib/watchzit/.appliance ] &&
+    root_file /usr/local/sbin/watchzit-firstboot && root_file /etc/systemd/system/watchzit-firstboot.service; then
+    install -m 0644 -o root -g root /dev/null /etc/watchzit/appliance
+fi
+rm -f /var/lib/watchzit/.appliance
 # The WatchZit appliance (not other servers): the setup menu on its
 # screen, the start-up script and hardened SSH.
-if [ -f /var/lib/watchzit/.appliance ]; then
+if root_file /etc/watchzit/appliance; then
     a=/usr/share/watchzit/appliance
     install -m 0755 $a/watchzit-setup /usr/local/sbin/watchzit-setup
     install -m 0755 $a/watchzit-appliance-boot /usr/local/sbin/watchzit-appliance-boot

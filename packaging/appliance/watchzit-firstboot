@@ -22,4 +22,6 @@ sed -i "s#^WATCHZIT_DB=.*#WATCHZIT_DB=postgres://watchzit:$DB_PASS@127.0.0.1:543
 systemctl enable --now watchzit-server
 for i in $(seq 60); do [ -f /var/lib/watchzit/setup-token.txt ] && break; sleep 1; done
 /usr/local/sbin/watchzit-appliance-boot issue || true
-touch /var/lib/watchzit/.appliance-ready
+# Made as watchzit: root must not touch a path in the console's directory
+# (it could be a link).
+runuser -u watchzit -- touch /var/lib/watchzit/.appliance-ready

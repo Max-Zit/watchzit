@@ -3,9 +3,10 @@
 set -e
 cd /root/watchzit-install
 # The appliance marker first: the package then installs the setup menu and
-# the start-up script of the appliance.
-mkdir -p /var/lib/watchzit
-touch /var/lib/watchzit/.appliance
+# the start-up script of the appliance. It lives in /etc (root only), not in
+# the console's data directory, which the console user could write.
+install -d -m 0755 -o root -g root /etc/watchzit
+install -m 0644 -o root -g root /dev/null /etc/watchzit/appliance
 dpkg -i watchzit-server_*.deb
 install -m 0755 watchzit-firstboot /usr/local/sbin/watchzit-firstboot
 install -m 0644 watchzit-firstboot.service /etc/systemd/system/watchzit-firstboot.service

@@ -5,29 +5,48 @@
 DATA=/var/lib/watchzit
 HELPER=$DATA/helper
 T="WatchZit appliance"
+# The commands run as watchzit below must be able to stay in the directory.
+cd / || exit 1
 
 msg() { whiptail --title "$T" --msgbox "$1" 16 74; }
 
+# Everything under $DATA belongs to the watchzit user (the console), which
+# may have put links or FIFOs there: this script never writes, reads, moves
+# or removes anything there as root, only as watchzit (as_wz), so a planted
+# link reaches nothing the console could not reach anyway.
+as_wz() { runuser -u watchzit -- "$@"; }
+
+# wz_write FILE: stdin into FILE, written as watchzit (mode 0600).
+wz_write() { as_wz sh -c 'umask 077; cat > "$1"' sh "$1"; }
+
+# wz_read FILE: the first 64 KiB of FILE, read as watchzit.
+wz_read() { timeout 10 runuser -u watchzit -- head -c 65536 -- "$1" 2>/dev/null; }
+
 # ask_helper JSON: hands a request to the helper and shows its answer.
 ask_helper() {
-    mkdir -p "$HELPER"
-    before=$(stat -c %Y "$HELPER/result.json" 2>/dev/null || echo 0)
-    printf '%s' "$1" > "$HELPER/request.json.tmp" && mv "$HELPER/request.json.tmp" "$HELPER/request.json"
-    chown watchzit:watchzit "$HELPER/request.json" 2>/dev/null
+    as_wz mkdir -p "$HELPER"
+    before=$(as_wz stat -c %Y "$HELPER/result.json" 2>/dev/null || echo 0)
+    printf '%s' "$1" | wz_write "$HELPER/request.json.tmp" &&
+        as_wz mv -f "$HELPER/request.json.tmp" "$HELPER/request.json" ||
+        { msg "Cannot hand the request to the helper."; return; }
     # The helper starts by itself (watchzit-helper.path); run it here too
-    # in case the path unit is not active.
-    /usr/bin/watchzit-server --helper --data-dir "$DATA" >/dev/null 2>&1
+    # only when the path unit is not active (the helper's lock keeps two
+    # runs from handling the same request anyway).
+    systemctl is-active --quiet watchzit-helper.path ||
+        /usr/bin/watchzit-server --helper --data-dir "$DATA" >/dev/null 2>&1
     i=0
+    res=""
     while [ $i -lt 90 ]; do
-        now=$(stat -c %Y "$HELPER/result.json" 2>/dev/null || echo 0)
-        if [ "$now" != "$before" ] && ! grep -q '"status": "running"' "$HELPER/result.json"; then
+        now=$(as_wz stat -c %Y "$HELPER/result.json" 2>/dev/null || echo 0)
+        res=$(wz_read "$HELPER/result.json")
+        if [ "$now" != "$before" ] && ! printf '%s\n' "$res" | grep -q '"status": "running"'; then
             break
         fi
         sleep 1
         i=$((i + 1))
     done
-    status=$(sed -n 's/.*"status": "\([^"]*\)".*/\1/p' "$HELPER/result.json")
-    text=$(sed -n 's/.*"message": "\(.*\)",*$/\1/p' "$HELPER/result.json")
+    status=$(printf '%s\n' "$res" | sed -n 's/.*"status": "\([^"]*\)".*/\1/p')
+    text=$(printf '%s\n' "$res" | sed -n 's/.*"message": "\(.*\)",*$/\1/p')
     msg "Result: $status
 
 $text"
@@ -99,29 +118,59 @@ admin_password() {
 
 console_info() {
     tok=""
-    [ -f "$DATA/setup-token.txt" ] && tok="
-Setup token: $(cat "$DATA/setup-token.txt")
+    # Read as watchzit, short, and only the token's characters (base64url).
+    t=$(wz_read "$DATA/setup-token.txt" | head -c 200 | tr -dc 'A-Za-z0-9_-')
+    [ -n "$t" ] && tok="
+Setup token: $t
 Open the console, enter the token and create the first administrator."
     msg "Web console: https://$(current_ip | cut -d/ -f1):8443
 Agents connect to port 8444.
 $tok"
 }
 
+# wz_owned PATH: PATH or a directory above it belongs to watchzit (then the
+# console could swap it for a link to a root-only file).
+wz_owned() {
+    p=$1
+    while [ -n "$p" ] && [ "$p" != / ] && [ "$p" != . ]; do
+        [ "$(stat -c %U -- "$p" 2>/dev/null)" = watchzit ] && return 0
+        p=$(dirname -- "$p")
+    done
+    return 1
+}
+
 restore_backup() {
-    newest=$(ls -1t "$DATA"/backups/watchzit-backup-*.wzb 2>/dev/null | head -1)
+    newest=$(as_wz sh -c 'ls -1t "$1"/backups/watchzit-backup-*.wzb 2>/dev/null | head -1' sh "$DATA")
     f=$(whiptail --title "$T" --inputbox "Backup file to restore (copy it to the appliance first, e.g. with scp to /tmp)" 10 74 "$newest" 3>&1 1>&2 2>&3) || return
-    [ -f "$f" ] || { msg "No such file: $f"; return; }
+    # The real file, no link: a link could point root at a file the console
+    # must not read (the copy below is handed to watchzit).
+    rp=$(readlink -e -- "$f") && [ -f "$rp" ] && [ ! -L "$f" ] || { msg "No such file (or a link): $f"; return; }
     pass=$(whiptail --title "$T" --passwordbox "Passphrase of the backup (empty when it is not encrypted)" 10 74 3>&1 1>&2 2>&3) || return
     whiptail --title "$T" --yesno "Replace the whole console (database, measurements, keys, certificates) with this backup?
 
-$f" 12 74 || return
-    work=$(mktemp -d "$DATA/restore.XXXXXX") && chown watchzit "$work" && chmod 700 "$work" || { msg "Cannot prepare the restore."; return; }
-    cp "$f" "$work/backup.wzb" && printf '%s' "$pass" > "$work/pass" && chown watchzit "$work/backup.wzb" "$work/pass" && chmod 600 "$work/pass"
+$rp" 12 74 || return
+    # The work directory and every file in it are made by watchzit.
+    work=$(as_wz mktemp -d "$DATA/restore.XXXXXX") && [ -n "$work" ] || { msg "Cannot prepare the restore."; return; }
+    if wz_owned "$rp"; then
+        # In the console's own area: copied as watchzit, never read by root.
+        as_wz cp -- "$rp" "$work/backup.wzb"
+    else
+        # Elsewhere (e.g. scp to /tmp as wzadmin) watchzit may not be able
+        # to read it: root reads it, without following a link.
+        dd if="$rp" iflag=nofollow bs=1M status=none | wz_write "$work/backup.wzb"
+    fi
+    size=$(stat -c %s -- "$rp" 2>/dev/null)
+    if [ "$(as_wz stat -c %s -- "$work/backup.wzb" 2>/dev/null)" != "$size" ] ||
+        ! printf '%s' "$pass" | wz_write "$work/pass"; then
+        as_wz rm -rf -- "$work"
+        msg "Cannot copy the backup file; nothing was changed."
+        return
+    fi
     systemctl stop watchzit-server
     if out=$(su watchzit -s /bin/sh -c "set -a; . /etc/watchzit/server.env; /usr/bin/watchzit-server --data-dir $DATA --restore $work/backup.wzb --restore-passphrase-file $work/pass" 2>&1); then
-        rm -rf "$work"; systemctl start watchzit-server; msg "$out"
+        as_wz rm -rf -- "$work"; systemctl start watchzit-server; msg "$out"
     else
-        rm -rf "$work"; systemctl start watchzit-server; msg "The restore failed:
+        as_wz rm -rf -- "$work"; systemctl start watchzit-server; msg "The restore failed:
 
 $(echo "$out" | tail -5)"
     fi

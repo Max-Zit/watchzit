@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,20 +123,34 @@ func (h *Helper) logf(format string, args ...any) {
 	}
 }
 
+// LockFile keeps two helper runs (the path unit and the appliance's setup
+// menu) from handling the same request; /run is writable by root only.
+const LockFile = "/run/watchzit-helper.lock"
+
+// maxRequest is the largest request the helper reads.
+const maxRequest = 64 << 10
+
 // Handle processes a pending request, if any.
 func (h *Helper) Handle(ctx context.Context) error {
+	lp := h.path(LockFile)
+	if err := os.MkdirAll(filepath.Dir(lp), 0o755); err != nil { // #nosec G301 -- /run
+		return err
+	}
+	unlock, err := lockFile(lp)
+	if err != nil {
+		return fmt.Errorf("helper lock: %w", err)
+	}
+	defer unlock()
 	reqPath := filepath.Join(h.dir(), RequestFile)
-	b, err := os.ReadFile(reqPath) // #nosec G304 -- the console's helper directory
+	b, err := h.readRequest(reqPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+	// Remove it first: a request is handled once, even if it fails (Remove
+	// takes away a link, never its target).
+	_ = os.Remove(reqPath)
 	if err != nil {
 		return err
-	}
-	// Remove it first: a request is handled once, even if it fails.
-	_ = os.Remove(reqPath)
-	if len(b) > 64<<10 {
-		return errors.New("request too large")
 	}
 	var req Request
 	if err := json.Unmarshal(b, &req); err != nil {
@@ -171,6 +186,47 @@ func (h *Helper) Handle(ctx context.Context) error {
 		_, _ = h.Run(ctx, "systemctl", "reboot")
 	}
 	return err
+}
+
+// readRequest reads request.json without trusting the directory: the
+// console user owns it and could put a link to a root-only file, a FIFO or
+// a huge file there. Only a regular file of the console user (or root) is
+// read, never through a link, and at most maxRequest bytes.
+func (h *Helper) readRequest(p string) ([]byte, error) {
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, errors.New("request is not a regular file")
+	}
+	ref, err := os.Stat(h.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	if !ownedBy(fi, ref) {
+		return nil, errors.New("request belongs to another user")
+	}
+	if fi.Size() > maxRequest {
+		return nil, errors.New("request too large")
+	}
+	f, err := os.OpenFile(p, os.O_RDONLY|noFollow|nonBlock, 0) // #nosec G304 -- the console's helper directory, checked above
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	// The name may have been swapped since Lstat: check what was opened.
+	if ofi, err := f.Stat(); err != nil || !os.SameFile(fi, ofi) {
+		return nil, errors.New("request changed while it was read")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxRequest+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxRequest {
+		return nil, errors.New("request too large")
+	}
+	return b, nil
 }
 
 func (h *Helper) finish(res Result) error {
