@@ -55,7 +55,7 @@
 </ul>
 
 <h2 id="logs">Syslog 和 SNMP trap</h2>
-<p>设备可以将其日志消息和 SNMP trap 发送到 WatchZit。在<a href="/settings/logs">设置 → Syslog 和 trap</a>中开启：默认情况下，syslog 使用 UDP 514，trap（SNMP v1 和 v2c，会应答 inform）使用 UDP 162，可选择只接收指定团体名的 trap，保留 30 天。请在服务器防火墙中开放这些端口，并在设备上将 WatchZit 设为目标，例如在 MikroTik 上使用 <code>/system logging action set remote remote=&lt;服务器&gt;</code> 以及动作为 <code>remote</code> 的日志规则，在 FortiGate 上使用 <code>config log syslogd setting</code>，在 Linux 上添加一行 rsyslog 配置 <code>*.* @&lt;服务器&gt;:514</code>。</p>
+<p>设备可以将其日志消息和 SNMP trap 发送到 WatchZit。在<a href="/settings/logs">设置 → Syslog 和 trap</a>中开启：默认情况下，syslog 使用 UDP 514，trap（SNMP v1 和 v2c，会应答 WatchZit 中设备发来的 inform）使用 UDP 162，可选择只接收指定团体名的 trap，保留 30 天。请在服务器防火墙中开放这些端口，并在设备上将 WatchZit 设为目标，例如在 MikroTik 上使用 <code>/system logging action set remote remote=&lt;服务器&gt;</code> 以及动作为 <code>remote</code> 的日志规则，在 FortiGate 上使用 <code>config log syslogd setting</code>，在 Linux 上添加一行 rsyslog 配置 <code>*.* @&lt;服务器&gt;:514</code>。</p>
 <ul>
   <li><a href="/logs">日志</a>按从新到旧的顺序列出消息，可按搜索内容、设备、来源（syslog 或 trap）以及最低重要级别（0 emergency … 7 debug）筛选。来自非设备地址的消息会显示其地址。每个设备页面都有一个<b>日志</b>按钮。</li>
   <li>类别为 <b>Syslog 消息或 trap</b> 的触发器会在消息包含某段文本（或匹配斜杠之间的正则表达式，例如 <code>/link (down|failure)/</code>）且级别不低于所选级别时产生问题。只要此类消息持续到来，问题就保持未解决；在触发器设定的时间内没有此类消息时，问题关闭。这些问题在报告中不计为停机时间。</li>

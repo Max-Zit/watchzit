@@ -162,7 +162,10 @@ func (r *Receiver) serve(c net.PacketConn, trap bool) {
 			if err != nil || !r.community(t.Community) {
 				continue
 			}
-			if a := t.InformAnswer(); a != nil {
+			// UDP sources can be spoofed: answer informs only from known
+			// devices, so the port cannot reflect traffic at others (an
+			// inform from an unknown address is still kept when allowed)
+			if a := t.InformAnswer(); a != nil && r.known(src) {
 				_, _ = c.WriteTo(a, from)
 			}
 			m.Kind, m.Facility, m.Severity, m.Message = store.LogTrap, -1, 4, t.Text()
@@ -193,6 +196,13 @@ func (r *Receiver) community(c string) bool {
 		}
 	}
 	return false
+}
+
+// known tells whether an address belongs to a device.
+func (r *Receiver) known(a netip.Addr) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.addrs[a] != 0
 }
 
 func (r *Receiver) enqueue(m store.LogMessage) {

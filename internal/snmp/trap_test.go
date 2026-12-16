@@ -35,6 +35,9 @@ func TestTraps(t *testing.T) {
 	}
 	if _, _, p, err := decCommunity(tr.InformAnswer()); err != nil || p.typ != pduResponse || len(p.vars) != 4 {
 		t.Fatalf("inform answer: %v", err)
+	} else if p.vars[0].Uint != 4200 || p.vars[3].String() != "ether5" {
+		// RFC 3416: the response carries the inform's values, not NULLs
+		t.Fatalf("inform answer values: %v", p.vars)
 	}
 	v1 := EncodeTrapV1("private", MustOID("1.3.6.1.4.1.14988"), netip.MustParseAddr("10.0.0.7"), 6, 42, 100)
 	tr, err = ParseTrap(v1)

@@ -55,7 +55,7 @@
 </ul>
 
 <h2 id="logs">Syslog と SNMP トラップ</h2>
-<p>デバイスはログメッセージと SNMP トラップを WatchZit に送信できます。<a href="/settings/logs">設定 → Syslog とトラップ</a>でオンにします：既定では Syslog は UDP 514、トラップ（SNMP v1 と v2c。inform には応答します）は UDP 162 で受信し、必要に応じて特定のコミュニティのトラップのみに限定でき、30 日間保存されます。サーバーのファイアウォールでこれらのポートを開け、デバイスで送信先を WatchZit に設定します。例：MikroTik では <code>/system logging action set remote remote=&lt;サーバー&gt;</code> とアクション <code>remote</code> のロギングルール、FortiGate では <code>config log syslogd setting</code>、Linux では rsyslog の <code>*.* @&lt;サーバー&gt;:514</code> の行。</p>
+<p>デバイスはログメッセージと SNMP トラップを WatchZit に送信できます。<a href="/settings/logs">設定 → Syslog とトラップ</a>でオンにします：既定では Syslog は UDP 514、トラップ（SNMP v1 と v2c。WatchZit に登録済みのデバイスからの inform には応答します）は UDP 162 で受信し、必要に応じて特定のコミュニティのトラップのみに限定でき、30 日間保存されます。サーバーのファイアウォールでこれらのポートを開け、デバイスで送信先を WatchZit に設定します。例：MikroTik では <code>/system logging action set remote remote=&lt;サーバー&gt;</code> とアクション <code>remote</code> のロギングルール、FortiGate では <code>config log syslogd setting</code>、Linux では rsyslog の <code>*.* @&lt;サーバー&gt;:514</code> の行。</p>
 <ul>
   <li><a href="/logs">ログ</a>には、メッセージが新しい順に一覧表示され、検索、デバイス、ソース（Syslog またはトラップ）、最低の重要度レベル（0 emergency … 7 debug）で絞り込めます。デバイスではないアドレスからのメッセージは、そのアドレスとともに表示されます。各デバイスページには<b>ログ</b>ボタンがあります。</li>
   <li>種類 <b>Syslog メッセージまたはトラップ</b>のトリガーは、選択したレベル以上の重要度で、メッセージがテキストを含む（またはスラッシュで囲んだ正規表現に一致する。例：<code>/link (down|failure)/</code>）ときに問題を発生させます。このようなメッセージが届き続ける間は問題が未解決のままで、トリガーの時間内にメッセージが届かなければ閉じます。これらの問題は、レポートではダウンタイムとして数えられません。</li>

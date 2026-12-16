@@ -26,7 +26,7 @@ type Trap struct {
 	Vars      []Variable // without sysUpTime.0 and snmpTrapOID.0
 	Inform    bool
 	reqID     int32
-	vars      []Variable // all of them, for the answer to an inform
+	varList   []byte // the raw variable bindings, echoed in the answer to an inform
 }
 
 var (
@@ -118,11 +118,15 @@ func ParseTrap(b []byte) (*Trap, error) {
 		return t, nil
 	case ver == 1 && (typ == pduTrapV2 || typ == pduInform):
 		t.Version, t.Inform = 2, typ == pduInform
+		raw, err := rawVarList(r)
+		if err != nil {
+			return nil, err
+		}
 		p, err := decPDU(r)
 		if err != nil {
 			return nil, err
 		}
-		t.reqID, t.vars = p.reqID, p.vars
+		t.reqID, t.varList = p.reqID, raw
 		for _, v := range p.vars {
 			switch {
 			case v.OID.Compare(oidSysUpTime) == 0:
@@ -140,18 +144,34 @@ func ParseTrap(b []byte) (*Trap, error) {
 	return nil, errNotTrap
 }
 
-// InformAnswer is the response an inform asks for (nil for traps).
+// rawVarList returns (a copy of) the variable binding list of the PDU at
+// r, without moving r.
+func rawVarList(r *reader) ([]byte, error) {
+	c := *r
+	pr, err := c.sub(c.b[c.pos])
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < 3; i++ { // request id, error status, error index
+		if _, err := pr.int(); err != nil {
+			return nil, err
+		}
+	}
+	start := pr.pos
+	if _, _, err := pr.expect(tagSequence); err != nil {
+		return nil, err
+	}
+	return append([]byte(nil), pr.b[start:pr.pos]...), nil
+}
+
+// InformAnswer is the response an inform asks for (nil for traps): the
+// same variable bindings (RFC 3416 4.2.7).
 func (t *Trap) InformAnswer() []byte {
 	if !t.Inform {
 		return nil
 	}
-	p := &pdu{typ: pduResponse, reqID: t.reqID}
-	var vbs [][]byte
-	for _, v := range t.vars {
-		vbs = append(vbs, tlv(tagSequence, encOID(v.OID), []byte{tagNull, 0}))
-	}
 	return tlv(tagSequence, encInt(tagInteger, 1), encOctets([]byte(t.Community)),
-		tlv(p.typ, encInt(tagInteger, int64(p.reqID)), encInt(tagInteger, 0), encInt(tagInteger, 0), tlv(tagSequence, vbs...)))
+		tlv(pduResponse, encInt(tagInteger, int64(t.reqID)), encInt(tagInteger, 0), encInt(tagInteger, 0), t.varList))
 }
 
 // Text is the trap as one line: its name or OID and its values.

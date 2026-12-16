@@ -119,3 +119,40 @@ func TestReceive(t *testing.T) {
 		}
 	}
 }
+
+// An inform from an address no device has is not answered (a spoofed
+// source would get the answer), though it is kept when unknown senders are.
+func TestInformFromUnknownNotAnswered(t *testing.T) {
+	st := &memStore{}
+	rt := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := rt.Apply(Config{Traps: true, TrapPort: 0, Unknown: true}); err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	// no Refresh: 127.0.0.1 is no device
+	inf := snmp.EncodeTrapV2("public", snmp.MustOID("1.3.6.1.6.3.1.1.5.3"), 1)
+	for i := range inf {
+		if inf[i] == 0xa7 {
+			inf[i] = 0xa6
+			break
+		}
+	}
+	c, err := net.Dial("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(rt.Addr(true).(*net.UDPAddr).Port)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Write(inf); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	if n, err := c.Read(make([]byte, 1500)); err == nil {
+		t.Fatalf("an inform from an unknown address was answered (%d bytes)", n)
+	}
+	_ = rt.Flush(context.Background())
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if len(st.got) != 1 {
+		t.Fatalf("stored %d messages", len(st.got))
+	}
+}
