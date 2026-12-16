@@ -450,6 +450,10 @@ type RouterVLAN struct {
 	Tagged bool
 }
 
+// maxRouterVLANs caps the port/VLAN pairs of one router: each row is
+// bounded (4094 ids), but rows × ids × ports is not.
+const maxRouterVLANs = 100000
+
 // RouterOSVLANs reads the VLANs of the bridges (bridge VLAN filtering) with
 // the ports that currently carry them; names come from the VLAN interfaces
 // or the comments. The bridge itself (the router's own port) is left out.
@@ -479,6 +483,9 @@ func RouterOSVLANs(ctx context.Context, p store.CheckParams, t Target) ([]Router
 			comment = "" // "added by pvid" and the like
 		}
 		for _, id := range rosIDs(fmt.Sprint(r["vlan-ids"])) {
+			if len(out) >= maxRouterVLANs {
+				return out, nil
+			}
 			name := names[id]
 			if name == "" {
 				name = comment
@@ -490,6 +497,9 @@ func RouterOSVLANs(ctx context.Context, p store.CheckParams, t Target) ([]Router
 			}{{"current-tagged", true}, {"current-untagged", false}} {
 				list, _ := r[part.key].(string)
 				for _, port := range strings.Split(list, ",") {
+					if len(out) >= maxRouterVLANs {
+						return out, nil
+					}
 					if port = strings.TrimSpace(port); port != "" && port != bridge {
 						out = append(out, RouterVLAN{ID: id, Name: name, Port: port, Tagged: part.tagged})
 					}

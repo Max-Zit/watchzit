@@ -19,6 +19,13 @@ var (
 	dot1qPvid                     = snmp.MustOID("1.3.6.1.2.1.17.7.1.4.5.1.1") // .bridgePort
 )
 
+// Bounds on what a device can make us hold: rows are bounded one by one,
+// so the total needs its own cap (4094 VLANs × thousands of ports).
+const (
+	maxVLANPorts     = 100000 // port/VLAN pairs per device
+	maxPortListBytes = 512    // 4096 ports, more than any switch has
+)
+
 // VLANs reads the VLANs of a switch and the ports that carry them. The
 // current (operational) tables are preferred to the configured ones;
 // bridge ports are turned into interface indexes. A device without a VLAN
@@ -78,21 +85,43 @@ func VLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 	for id := range egress {
 		ids[id] = true
 	}
-	var out []store.VLANPort
+	list := make([]int, 0, len(ids))
 	for id := range ids {
-		if id < 1 || id > 4094 {
-			continue
+		if id >= 1 && id <= 4094 {
+			list = append(list, id)
+		}
+	}
+	sort.Ints(list) // in order, so the cap keeps the same VLANs every run
+	ports := make([]int, 0, len(pvid))
+	for port := range pvid {
+		ports = append(ports, port)
+	}
+	sort.Ints(ports)
+	native := map[int][]int{} // ports by their native VLAN
+	for _, port := range ports {
+		v := whole(pvid[port])
+		native[v] = append(native[v], port)
+	}
+	var out []store.VLANPort
+	for _, id := range list {
+		if len(out) >= maxVLANPorts {
+			break
 		}
 		name := str(names[id])
 		members := portList(egress[id].Bytes)
+		in := map[int]bool{}
+		for _, p := range members {
+			in[p] = true
+		}
 		plain := map[int]bool{}
 		for _, p := range portList(untagged[id].Bytes) {
 			plain[p] = true
 		}
 		// ports whose native VLAN this is count as untagged members
-		for port, v := range pvid {
-			if whole(v) == id && !contains(members, port) {
+		for _, port := range native[id] {
+			if !in[port] {
 				members = append(members, port)
+				in[port] = true
 				plain[port] = true
 			}
 		}
@@ -100,6 +129,9 @@ func VLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 			out = append(out, store.VLANPort{VLAN: id, Name: name})
 		}
 		for _, p := range members {
+			if len(out) >= maxVLANPorts {
+				break
+			}
 			out = append(out, store.VLANPort{VLAN: id, Name: name, IfIndex: ifIndex(p), Tagged: !plain[p]})
 		}
 	}
@@ -112,8 +144,12 @@ func VLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 	return out, nil
 }
 
-// portList reads a PortList: bit 7 of the first octet is port 1.
+// portList reads a PortList: bit 7 of the first octet is port 1. Only the
+// first maxPortListBytes count.
 func portList(b []byte) []int {
+	if len(b) > maxPortListBytes {
+		b = b[:maxPortListBytes]
+	}
 	var ports []int
 	for i, o := range b {
 		for bit := 0; bit < 8; bit++ {
@@ -131,15 +167,6 @@ func whole(v snmp.Variable) int {
 		return int(v.Int)
 	}
 	return int(v.Uint) // #nosec G115 -- VLAN and port numbers
-}
-
-func contains(list []int, x int) bool {
-	for _, y := range list {
-		if y == x {
-			return true
-		}
-	}
-	return false
 }
 
 // CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB: Catalyst switches, which
@@ -176,7 +203,7 @@ func ciscoVLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 	exists := func(id int) bool { _, ok := names[id]; return ok && (id < 1002 || id > 1005) }
 	var out []store.VLANPort
 	add := func(id, idx int, tagged bool) {
-		if exists(id) {
+		if exists(id) && len(out) < maxVLANPorts {
 			out = append(out, store.VLANPort{VLAN: id, Name: str(names[id]), IfIndex: idx, Tagged: tagged})
 		}
 	}
@@ -184,7 +211,8 @@ func ciscoVLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 	if err != nil {
 		return nil, err
 	}
-	for idx, v := range access {
+	for _, idx := range sortedKeys(access) { // in order, so the cap keeps the same ports every run
+		v := access[idx]
 		add(whole(v), idx, false)
 	}
 	status, err := walk(vlanTrunkPortDynamicStatus)
@@ -198,7 +226,8 @@ func ciscoVLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 			return nil, err
 		}
 	}
-	for idx, s := range status {
+	for _, idx := range sortedKeys(status) {
+		s := status[idx]
 		if whole(s) != 1 {
 			continue
 		}
@@ -206,6 +235,9 @@ func ciscoVLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 		add(nat, idx, false)
 		for block, m := range maps {
 			for _, bit := range portList(m[idx].Bytes) {
+				if bit > 1024 {
+					break // each column holds 1024 VLANs
+				}
 				if id := block*1024 + bit - 1; id != nat {
 					add(id, idx, true)
 				}
@@ -217,7 +249,7 @@ func ciscoVLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 		used[v.VLAN] = true
 	}
 	for id := range names {
-		if exists(id) && !used[id] {
+		if exists(id) && !used[id] && len(out) < maxVLANPorts {
 			out = append(out, store.VLANPort{VLAN: id, Name: str(names[id])})
 		}
 	}
@@ -228,4 +260,13 @@ func ciscoVLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 		return out[i].IfIndex < out[j].IfIndex
 	})
 	return out, nil
+}
+
+func sortedKeys(m map[int]snmp.Variable) []int {
+	keys := make([]int, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Ints(keys)
+	return keys
 }

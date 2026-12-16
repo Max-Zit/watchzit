@@ -219,6 +219,33 @@ func TestRouterOSVLANs(t *testing.T) {
 	}
 }
 
+// One row with every VLAN on many ports is cut at maxRouterVLANs pairs.
+func TestRouterOSVLANsCapped(t *testing.T) {
+	ports := make([]string, 30)
+	for i := range ports {
+		ports[i] = fmt.Sprintf("ether%d", i+1)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rest/interface/bridge/vlan" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]string{
+			{"bridge": "br1", "vlan-ids": "1-4094", "current-tagged": strings.Join(ports, ","), "disabled": "false"},
+		})
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+	vs, err := RouterOSVLANs(context.Background(), store.CheckParams{Port: port, User: "monitor"}, Target{Host: "127.0.0.1", Secret: "s3cret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vs) != maxRouterVLANs {
+		t.Fatalf("%d port/VLAN pairs", len(vs))
+	}
+}
+
 func TestRouterOSVXLANs(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

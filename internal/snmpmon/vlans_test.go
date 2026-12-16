@@ -98,3 +98,40 @@ func TestCiscoVLANs(t *testing.T) {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }
+
+// Rows are bounded one by one; the total is capped too, and a PortList
+// counts only its first 512 octets (4096 ports).
+func TestVLANsCapped(t *testing.T) {
+	big := make([]byte, 2000)
+	for i := range big {
+		big[i] = 0xff
+	}
+	if n := len(portList(big)); n != 4096 {
+		t.Fatalf("port list of 2000 octets gave %d ports", n)
+	}
+
+	a, err := snmp.NewTestAgent("pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	c, err := snmp.Dial(a.Addr(), snmp.Config{Version: 2, Community: "pub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// 30 VLANs on all 4096 ports: 122,880 pairs
+	for id := uint32(1); id <= 30; id++ {
+		a.Set(snmp.Variable{OID: dot1qVlanCurrentEgressPorts.Append(0, id), Kind: snmp.KindOctetString, Bytes: big})
+	}
+	vs, err := VLANs(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vs) != maxVLANPorts {
+		t.Fatalf("%d port/VLAN pairs", len(vs))
+	}
+	if vs[0].VLAN != 1 || vs[len(vs)-1].VLAN != 25 {
+		t.Fatalf("the cap did not keep the lowest VLANs: %d … %d", vs[0].VLAN, vs[len(vs)-1].VLAN)
+	}
+}
