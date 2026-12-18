@@ -226,9 +226,18 @@ END
 $wz$;
 `
 
-// restoreDB puts the backup back: the clean-up and the whole backup run in
-// one transaction (psql --single-transaction), so a failure anywhere leaves
-// the database as it was.
+// pgCommand makes the pg_restore and psql commands of restoreDB (tests
+// replace it with fakes).
+var pgCommand = exec.CommandContext
+
+// restoreDB puts the backup back. pg_restore first writes the whole backup
+// as SQL into a file only root can read (after the clean-up), and only
+// when it ended without an error does psql run that file as one
+// transaction (--single-transaction, ON_ERROR_STOP), so a damaged or cut
+// backup, or a failure anywhere, leaves the database as it was. (Piping
+// pg_restore into psql would let psql commit a cleaned, half-filled
+// database when pg_restore died mid-way: psql only sees the end of its
+// input.)
 func (h *Helper) restoreDB(ctx context.Context, dbURL, path string) error {
 	env, err := pgEnv(dbURL)
 	if err != nil {
@@ -238,41 +247,62 @@ func (h *Helper) restoreDB(ctx context.Context, dbURL, path string) error {
 	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
 		return fmt.Errorf("the database backup %s is missing or empty; the database was not touched", path)
 	}
-	list := exec.CommandContext(ctx, "pg_restore", "-l", path) // #nosec G204 -- fixed program, our own path
+	list := pgCommand(ctx, "pg_restore", "-l", path) // #nosec G204 -- fixed program, our own path
 	list.Env = env
 	if out, err := list.CombinedOutput(); err != nil {
 		return fmt.Errorf("the database backup is unreadable, the database was not touched: pg_restore: %v: %s", err, lastLines(string(out), 3))
 	}
-	// pg_restore writes the backup as SQL (no connection), psql runs the
-	// clean-up and that SQL as one transaction.
-	gen := exec.CommandContext(ctx, "pg_restore", "--no-owner", "-f", "-", path) // #nosec G204 -- fixed program, our own path
-	gen.Env = env
-	var genErr strings.Builder
-	gen.Stderr = &genErr
-	script, err := gen.StdoutPipe()
+	// The SQL goes into the helper's own directory (root only), never
+	// next to the console's files.
+	dir := filepath.Dir(path)
+	if h.CacheDir != "" {
+		dir = filepath.Join(h.CacheDir, "tmp")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("the database was not touched: %v", err)
+		}
+	}
+	// Left over from a run that was killed: they hold database contents.
+	if old, _ := filepath.Glob(filepath.Join(dir, ".restore-*.sql")); len(old) > 0 {
+		for _, o := range old {
+			_ = os.Remove(o)
+		}
+	}
+	sqlFile, err := os.CreateTemp(dir, ".restore-*.sql") // mode 0600
 	if err != nil {
-		return err
+		return fmt.Errorf("the database was not touched: %v", err)
 	}
-	apply := exec.CommandContext(ctx, "psql", "-X", "-q", "--single-transaction", "-v", "ON_ERROR_STOP=1", "-f", "-") // #nosec G204 -- fixed program
+	sqlPath := sqlFile.Name()
+	defer func() { _ = os.Remove(sqlPath) }()
+	if err := writeRestoreSQL(ctx, env, path, sqlFile); err != nil {
+		_ = sqlFile.Close()
+		return fmt.Errorf("the database was not touched: %v", err)
+	}
+	if err := sqlFile.Close(); err != nil {
+		return fmt.Errorf("the database was not touched: %v", err)
+	}
+	apply := pgCommand(ctx, "psql", "-X", "-q", "--single-transaction", "-v", "ON_ERROR_STOP=1", "-f", sqlPath) // #nosec G204 -- fixed program, our own file
 	apply.Env = env
-	apply.Stdin = io.MultiReader(strings.NewReader(cleanSQL), script)
-	var applyOut strings.Builder
-	apply.Stdout, apply.Stderr = &applyOut, &applyOut
-	if err := gen.Start(); err != nil {
-		return fmt.Errorf("pg_restore: %v", err)
-	}
-	aerr := apply.Run()
-	// psql may stop early (ON_ERROR_STOP): let pg_restore end, its output
-	// then goes nowhere.
-	_, _ = io.Copy(io.Discard, script)
-	gerr := gen.Wait()
-	if aerr != nil {
-		return fmt.Errorf("psql: %v: %s", aerr, lastLines(applyOut.String(), 3))
-	}
-	if gerr != nil {
-		return fmt.Errorf("pg_restore: %v: %s", gerr, lastLines(genErr.String(), 3))
+	if out, err := apply.CombinedOutput(); err != nil {
+		return fmt.Errorf("psql: %v: %s", err, lastLines(string(out), 3))
 	}
 	return nil
+}
+
+// writeRestoreSQL writes the clean-up and then the backup as SQL (pg_restore
+// without a connection) to f, and fails when pg_restore did not finish.
+func writeRestoreSQL(ctx context.Context, env []string, path string, f *os.File) error {
+	if _, err := io.WriteString(f, cleanSQL); err != nil {
+		return err
+	}
+	gen := pgCommand(ctx, "pg_restore", "--no-owner", "-f", "-", path) // #nosec G204 -- fixed program, our own path
+	gen.Env = env
+	gen.Stdout = f
+	var genErr strings.Builder
+	gen.Stderr = &genErr
+	if err := gen.Run(); err != nil {
+		return fmt.Errorf("pg_restore: %v: %s", err, lastLines(genErr.String(), 3))
+	}
+	return f.Sync()
 }
 
 // prune keeps the three newest database backups and programs.

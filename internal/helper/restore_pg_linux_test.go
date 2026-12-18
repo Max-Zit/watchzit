@@ -59,6 +59,28 @@ func TestRestoreDBRealPostgres(t *testing.T) {
 		t.Fatalf("an empty backup changed the database: %d devices", n)
 	}
 
+	// a cut backup (pg_restore dies mid-way) leaves the database as it was:
+	// never cleaned and half filled (R7)
+	full, err := os.ReadFile(dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, keep := range []int{len(full) / 2, len(full) - 16} {
+		cut := filepath.Join(t.TempDir(), "cut.dump")
+		if err := os.WriteFile(cut, full[:keep], 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.restoreDB(ctx, dbURL, cut); err == nil {
+			t.Fatalf("restored from a backup cut at %d of %d bytes", keep, len(full))
+		}
+		_ = db.QueryRow(ctx, `SELECT count(*) FROM devices`).Scan(&n)
+		var later int
+		_ = db.QueryRow(ctx, `SELECT count(*) FROM added_later`).Scan(&later)
+		if n != 3 || later != 1 {
+			t.Fatalf("a backup cut at %d bytes changed the database: %d devices, %d added_later rows", keep, n, later)
+		}
+	}
+
 	if err := h.restoreDB(ctx, dbURL, dump); err != nil {
 		t.Fatal(err)
 	}
