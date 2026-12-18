@@ -4,10 +4,10 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -33,19 +33,19 @@ func TestFakePG(t *testing.T) {
 		fmt.Print("\\.\n")
 		os.Exit(0)
 	case prog == "psql":
-		file := pargs[len(pargs)-1]
-		b, err := os.ReadFile(file)
+		// reads its whole input, as psql does, and writes what it got
+		b, err := io.ReadAll(os.Stdin)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-		mode := "-"
-		if fi, err := os.Stat(file); err == nil {
-			mode = fi.Mode().Perm().String()
-		}
-		out := "args: " + strings.Join(pargs, " ") + "\nmode: " + mode + "\n" + string(b)
+		out := "args: " + strings.Join(pargs, " ") + "\n" + string(b)
 		if err := os.WriteFile(record, []byte(out), 0o600); err != nil {
 			os.Exit(2)
+		}
+		if mode == "psqlfail" {
+			fmt.Fprintln(os.Stderr, `psql:<stdin>:12: ERROR:  relation "devices" already exists`)
+			os.Exit(3)
 		}
 		os.Exit(0)
 	}
@@ -85,30 +85,44 @@ func leftovers(t *testing.T, h *Helper) []string {
 
 const fakeDB = "postgres://wz:pw@127.0.0.1:5432/wz?sslmode=disable"
 
-// A backup pg_restore cannot read to its end never reaches psql: before
-// R7 the cut SQL was piped into psql, which committed a cleaned,
-// half-filled database at the end of its input.
-func TestRestoreDBTruncatedBackupNeverRunsPsql(t *testing.T) {
+func readRecord(t *testing.T, record string) string {
+	t.Helper()
+	b, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatalf("psql did not run: %v", err)
+	}
+	return string(b)
+}
+
+// A backup pg_restore cannot read to its end never gets a COMMIT: psql's
+// input ends inside the transaction and the server rolls it back (before
+// R7 psql committed a cleaned, half-filled database at the end of its
+// input).
+func TestRestoreDBTruncatedBackupNoCommit(t *testing.T) {
 	h, dump := restoreFixture(t)
 	record := fakePG(t, "truncated")
 	err := h.restoreDB(context.Background(), fakeDB, dump)
 	if err == nil {
 		t.Fatal("a cut backup was restored")
 	}
-	if !strings.Contains(err.Error(), "pg_restore") || !strings.Contains(err.Error(), "not touched") {
+	if !strings.Contains(err.Error(), "pg_restore") || !strings.Contains(err.Error(), "rolled back") {
 		t.Fatalf("error: %v", err)
 	}
-	if _, err := os.Stat(record); err == nil {
-		t.Fatal("psql ran with a cut backup")
+	got := readRecord(t, record)
+	if !strings.HasPrefix(strings.SplitN(got, "\n", 2)[1], "BEGIN;\n") {
+		t.Fatalf("no BEGIN first:\n%s", got)
 	}
-	if l := leftovers(t, h); len(l) != 0 {
-		t.Fatalf("SQL file left behind: %v", l)
+	if strings.Contains(got, "COMMIT") {
+		t.Fatalf("COMMIT sent after a cut backup:\n%s", got)
+	}
+	if strings.Contains(got, "--single-transaction") {
+		t.Fatalf("--single-transaction commits at the end of any input:\n%s", got)
 	}
 }
 
-func TestRestoreDBRunsCleanupAndBackupAsOneFile(t *testing.T) {
+func TestRestoreDBCommitsLast(t *testing.T) {
 	h, dump := restoreFixture(t)
-	// a file a killed run left behind is removed
+	// a SQL file an older version's killed run left behind is removed
 	if err := os.MkdirAll(filepath.Join(h.CacheDir, "tmp"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -118,28 +132,38 @@ func TestRestoreDBRunsCleanupAndBackupAsOneFile(t *testing.T) {
 	if err := h.restoreDB(context.Background(), fakeDB, dump); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatalf("psql did not run: %v", err)
-	}
-	got := string(b)
-	for _, want := range []string{"--single-transaction", "ON_ERROR_STOP=1", "-X", "-f "} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("psql arguments miss %q:\n%s", want, got)
+	got := readRecord(t, record)
+	args, sql, _ := strings.Cut(got, "\n")
+	for _, want := range []string{"-X", "-q", "ON_ERROR_STOP=1", "-f -"} {
+		if !strings.Contains(args, want) {
+			t.Fatalf("psql arguments miss %q: %s", want, args)
 		}
 	}
-	// the clean-up first, in the same file (same transaction), then the
-	// complete backup
-	ci := strings.Index(got, "DROP SCHEMA public CASCADE")
-	bi := strings.Index(got, "CREATE TABLE devices")
-	if ci < 0 || bi < 0 || ci > bi || !strings.Contains(got, "\\.\n") {
-		t.Fatalf("SQL given to psql:\n%s", got)
+	if strings.Contains(args, "--single-transaction") {
+		t.Fatalf("psql arguments: %s", args)
 	}
-	if runtime.GOOS != "windows" && !strings.Contains(got, "mode: -rw-------") {
-		t.Fatalf("the SQL file is readable by others:\n%s", got)
+	// BEGIN, the clean-up, the complete backup, COMMIT last (the clean-up
+	// has no transaction control of its own: its BEGIN is PL/pgSQL)
+	ci := strings.Index(sql, "DROP SCHEMA public CASCADE")
+	bi := strings.Index(sql, "CREATE TABLE devices")
+	if !strings.HasPrefix(sql, "BEGIN;\n") || ci < 0 || bi < 0 || ci > bi || !strings.Contains(sql, "\\.\n") || !strings.HasSuffix(sql, "\\.\nCOMMIT;\n") {
+		t.Fatalf("SQL given to psql:\n%s", sql)
+	}
+	if strings.Count(sql, "BEGIN;") != 1 || strings.Count(sql, "COMMIT") != 1 || strings.Contains(sql, "ROLLBACK") {
+		t.Fatalf("transaction control in the clean-up:\n%s", sql)
 	}
 	if l := leftovers(t, h); len(l) != 0 {
 		t.Fatalf("SQL file left behind: %v", l)
+	}
+}
+
+// psql stopping on an error (ON_ERROR_STOP) is a failed restore.
+func TestRestoreDBPsqlError(t *testing.T) {
+	h, dump := restoreFixture(t)
+	fakePG(t, "psqlfail")
+	err := h.restoreDB(context.Background(), fakeDB, dump)
+	if err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("error: %v", err)
 	}
 }
 
