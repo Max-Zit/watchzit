@@ -266,3 +266,41 @@ func TestCounterRatesNoFalseSpikes(t *testing.T) {
 		t.Fatalf("unknown speed dropped the rate %v", got)
 	}
 }
+
+// TestCounterRatesFullLink: a 64-bit counter on a fully loaded link keeps its
+// samples although the poll's wall-clock span jittered (a scheduled start a
+// bit late or early) and the rate is above the reported interface speed; the
+// span comes from sysUpTime when both readings carry it. A normal 32-bit wrap
+// within the speed is kept as well.
+func TestCounterRatesFullLink(t *testing.T) {
+	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	c64 := func(v uint64) snmpmon.Counter { return snmpmon.Counter{V: v, Bits: 64, Mul: 8, Max: 1e9} } // 1 Gbit/s
+	// 60 s at line rate: 7.5 GB
+	prev := &counterState{at: at, uptime: 1_000_000, vals: map[string]snmpmon.Counter{"in_bps": c64(1 << 40)}}
+	cur := snmpmon.Reading{Uptime: 1_006_000, Counters: map[string]snmpmon.Counter{"in_bps": c64(1<<40 + 7_500_000_000)}}
+	// the poll ran 1.5 s late, wall clock says 58.5 s: sysUpTime says 60 s
+	got := counterRates(prev, at.Add(58500*time.Millisecond), cur)
+	if got["in_bps"] != 1e9 {
+		t.Fatalf("line rate with jitter (uptime span) %v", got)
+	}
+	// without sysUpTime the wall clock gives a little more than the speed: kept
+	prev.uptime, cur.Uptime = 0, 0
+	got = counterRates(prev, at.Add(50*time.Second), cur)
+	if v, ok := got["in_bps"]; !ok || v != 1.2e9 {
+		t.Fatalf("a 64-bit rate above the reported speed was dropped %v", got)
+	}
+	// a 32-bit counter that wrapped normally at a rate within the speed
+	c32 := func(v uint64) snmpmon.Counter { return snmpmon.Counter{V: v, Bits: 32, Mul: 8, Max: 1e9} }
+	prev = &counterState{at: at, vals: map[string]snmpmon.Counter{"out_bps": c32(4_000_000_000)}}
+	cur = snmpmon.Reading{Counters: map[string]snmpmon.Counter{"out_bps": c32(4_000_000_000 + 2_000_000_000 - 1<<32)}}
+	got = counterRates(prev, at.Add(40*time.Second), cur) // 2 GB in 40 s
+	if got["out_bps"] != 400e6 {
+		t.Fatalf("32-bit wrap %v", got)
+	}
+	// a 32-bit counter that did not wrap is not capped either
+	cur = snmpmon.Reading{Counters: map[string]snmpmon.Counter{"out_bps": c32(4_000_000_000 + 290_000_000)}}
+	got = counterRates(prev, at.Add(2*time.Second), cur)
+	if _, ok := got["out_bps"]; !ok {
+		t.Fatalf("32-bit forward rate above the speed dropped %v", got)
+	}
+}

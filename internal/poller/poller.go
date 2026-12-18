@@ -452,22 +452,37 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 
 // counterRates turns the counters of a reading into rates against the
 // previous one. Nothing when the device restarted meanwhile (its sysUpTime
-// went back: the counters began again, a 32-bit one would look wrapped), and
-// no rate above what the counter can make (an interface's speed, with a
-// little room for timing): that is a misread wrap, not a traffic spike.
+// went back: the counters began again, a 32-bit one would look wrapped).
+// When both readings carry sysUpTime, its difference is the time span: it is
+// read in the same request as the counters, so free of the poller's own
+// timing jitter. A 32-bit counter that went backwards counts as a wrap only
+// when the rate that gives fits the interface's speed (with a little room);
+// a higher one is a misread wrap (a restart without sysUpTime), not traffic.
+// Every other rate is kept as read, also above the nominal speed: a fully
+// loaded link or an interface that reports a lower speed than it carries.
 func counterRates(prev *counterState, now time.Time, r snmpmon.Reading) map[string]float64 {
 	rates := map[string]float64{}
 	if r.Uptime > 0 && prev.uptime > 0 && r.Uptime < prev.uptime {
 		return rates
 	}
 	dt := now.Sub(prev.at).Seconds()
+	if r.Uptime > 0 && prev.uptime > 0 {
+		// hundredths of a second; only when it is a sane match for the wall
+		// clock (a device clock that stalls or races is not trusted)
+		if up := float64(r.Uptime-prev.uptime) / 100; up >= 1 && up >= dt/2 && up <= dt*2 {
+			dt = up
+		}
+	}
 	for m, cur := range r.Counters {
 		old, ok := prev.vals[m]
 		if !ok {
 			continue
 		}
 		v, ok := rate(old, cur, dt)
-		if !ok || (cur.Max > 0 && v > cur.Max*1.1) {
+		if !ok {
+			continue
+		}
+		if cur.Bits == 32 && cur.V < old.V && cur.Max > 0 && v > cur.Max*1.1 {
 			continue
 		}
 		rates[m] = v
