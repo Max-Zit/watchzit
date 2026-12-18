@@ -40,7 +40,7 @@ func TestCreateRestore(t *testing.T) {
 			t.Fatalf("files %v", m.Files)
 		}
 		if pass != "" {
-			if bytes.Contains(buf.Bytes(), []byte("AGENT")) || !bytes.HasPrefix(buf.Bytes(), []byte(encMagic)) {
+			if bytes.Contains(buf.Bytes(), []byte("AGENT")) || !bytes.HasPrefix(buf.Bytes(), []byte(EncMagic)) {
 				t.Fatal("not encrypted")
 			}
 			if _, err := Inspect(bytes.NewReader(buf.Bytes()), "wrong"); !errors.Is(err, ErrPassphrase) {
@@ -186,4 +186,38 @@ func TestRestoreAllOrNothing(t *testing.T) {
 		t.Fatalf("files not restored: %q %q", a, b)
 	}
 	noStaging(t, dst)
+}
+
+// TestPruneNames: the SFTP folder may hold other files; only exact backup
+// names are pruned, the oldest first.
+func TestPruneNames(t *testing.T) {
+	names := []string{
+		"watchzit-backup-20261201-020000.wzb", "watchzit-backup-20261202-020000.wzb", "watchzit-backup-20261203-020000.wzb",
+		"watchzit-backup-20261101-020000.wzb.part", "watchzit-backup-notes.txt", "watchzit-backup-.wzb",
+		"watchzit-backup-20261101-020000.wzb.bak", "my-watchzit-backup-20261101-020000.wzb", "watchzit-backup-2026110-020000.wzb",
+	}
+	got := pruneNames(names, "watchzit-backup-", 2)
+	if len(got) != 1 || got[0] != "watchzit-backup-20261201-020000.wzb" {
+		t.Fatalf("pruned %q", got)
+	}
+	if got := pruneNames(names, "watchzit-backup-", 0); got != nil {
+		t.Fatalf("keep 0 pruned %q", got)
+	}
+}
+
+// TestWithin: the restore writes only inside its folders.
+func TestWithin(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "data")
+	for p, want := range map[string]bool{
+		filepath.Join(base, "tls", "agent.key"):    true,
+		filepath.Join(base, "..foo"):               true,
+		base:                                       false,
+		filepath.Join(base, ".."):                  false,
+		filepath.Join(base, "..", "etc", "x"):      false,
+		filepath.Join(filepath.Dir(base), "data2"): false,
+	} {
+		if within(base, p) != want {
+			t.Errorf("within(%s, %s) = %v", base, p, !want)
+		}
+	}
 }

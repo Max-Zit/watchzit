@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -463,7 +464,7 @@ func TestSFTP(ctx context.Context, c SFTP) (string, error) {
 }
 
 // UploadSFTP copies r to the folder as name and removes the oldest backups
-// there (names that start with prefix) beyond keep.
+// there (prefix-YYYYMMDD-HHMMSS.wzb, nothing else) beyond keep.
 func UploadSFTP(ctx context.Context, c SFTP, name, prefix string, keep int, r io.Reader) error {
 	cl, err := dialSFTP(ctx, c, nil)
 	if err != nil {
@@ -477,17 +478,30 @@ func UploadSFTP(ctx context.Context, c SFTP, name, prefix string, keep int, r io
 	if err != nil {
 		return nil // the copy is there; pruning can wait for the next one
 	}
+	for _, n := range pruneNames(names, prefix, keep) {
+		_ = cl.remove(path.Join(c.Dir, n))
+	}
+	return nil
+}
+
+// pruneNames picks the backups to delete in a folder listing: only names
+// that are exactly a backup's (prefix, YYYYMMDD-HHMMSS, Ext) — the folder may
+// hold other files — and of those all but the newest keep.
+func pruneNames(names []string, prefix string, keep int) []string {
+	if keep < 1 {
+		return nil
+	}
+	re := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `\d{8}-\d{6}` + regexp.QuoteMeta(Ext) + `$`)
 	var ours []string
 	for _, n := range names {
-		if strings.HasPrefix(n, prefix) && !strings.HasSuffix(n, ".part") {
+		if re.MatchString(n) {
 			ours = append(ours, n)
 		}
 	}
-	// The names hold the time (prefix-YYYYMMDD-HHMMSS), so they sort by age.
+	// The names hold the time, so they sort by age.
 	slices.Sort(ours)
-	for len(ours) > keep && keep > 0 {
-		_ = cl.remove(path.Join(c.Dir, ours[0]))
-		ours = ours[1:]
+	if len(ours) <= keep {
+		return nil
 	}
-	return nil
+	return ours[:len(ours)-keep]
 }

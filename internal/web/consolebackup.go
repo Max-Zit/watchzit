@@ -234,9 +234,9 @@ func (s *Server) localBackups() []consoleBackupFile {
 		}
 		bf := consoleBackupFile{Name: n, Size: uint64(info.Size()), At: info.ModTime()} // #nosec G115 -- a file size
 		if f, err := os.Open(filepath.Join(s.backupDir(), n)); err == nil {             // #nosec G304 -- our own folder
-			head := make([]byte, 7)
+			head := make([]byte, len(backup.EncMagic))
 			_, _ = io.ReadFull(f, head)
-			bf.Encrypted = string(head) == "CZENC1\n"
+			bf.Encrypted = string(head) == backup.EncMagic
 			_ = f.Close()
 		}
 		out = append(out, bf)
@@ -319,6 +319,10 @@ func (s *Server) handleConsoleBackup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleConsoleBackupSave(w http.ResponseWriter, r *http.Request) {
 	const back = "/settings/console-backup"
 	b := s.consoleBackupSettings(r.Context())
+	// the copy leaves the server with the stored passwords of the devices:
+	// new SFTP copies need a passphrase (a set-up from before keeps working,
+	// with a warning on the page, until the passphrase is removed)
+	wasCopying, hadPass := b.SFTP.Enabled, b.Passphrase != ""
 	b.Enabled = r.FormValue("enabled") == "1"
 	b.Hour, _ = strconv.Atoi(r.FormValue("hour"))
 	b.Keep, _ = strconv.Atoi(r.FormValue("keep"))
@@ -368,6 +372,10 @@ func (s *Server) handleConsoleBackupSave(w http.ResponseWriter, r *http.Request)
 	}
 	if b.SFTP.Port == 0 {
 		b.SFTP.Port = 22
+	}
+	if b.SFTP.Enabled && b.Passphrase == "" && (!wasCopying || hadPass) {
+		s.redirectErr(w, r, back, "The SFTP copy needs a backup passphrase: the backup holds the stored passwords of the devices.")
+		return
 	}
 	if b.SFTP.Enabled && (b.SFTP.Host == "" || b.SFTP.User == "" || (b.SFTP.Password == "" && b.SFTP.Key == "") || b.SFTP.Port < 1 || b.SFTP.Port > 65535) {
 		s.redirectErr(w, r, back, "The SFTP copy needs a server, a user and a password or key.")
@@ -462,10 +470,19 @@ func (s *Server) handleConsoleBackupDownload(w http.ResponseWriter, r *http.Requ
 	}
 	defer file.Close()
 	_ = s.store.Audit(r.Context(), userFrom(r).Username, clientIP(r), "backup.download", "settings", "downloaded the console backup "+f.Name)
+	// a backup with the metric history is large: over a slow line it takes
+	// far longer than the server's usual write timeout
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(downloadTime(f.Size)))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
 	w.Header().Set("Content-Length", strconv.FormatUint(f.Size, 10))
 	_, _ = io.Copy(w, file)
+}
+
+// downloadTime is how long a download of size bytes may take: ten minutes
+// plus the time at 64 KiB/s, at most a day.
+func downloadTime(size uint64) time.Duration {
+	return min(10*time.Minute+time.Duration(size>>16)*time.Second, 24*time.Hour) // #nosec G115 -- size>>16 is far below the int64 range
 }
 
 func (s *Server) handleConsoleBackupDelete(w http.ResponseWriter, r *http.Request) {

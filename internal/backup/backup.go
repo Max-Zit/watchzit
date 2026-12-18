@@ -174,13 +174,13 @@ func addFile(tw *tar.Writer, name string, f *os.File) error {
 // the uncompressed stream under it (read to its end to check the whole file).
 func open(r io.Reader, passphrase string) (*tar.Reader, io.Reader, error) {
 	br := bufio.NewReader(r)
-	head, _ := br.Peek(len(encMagic))
+	head, _ := br.Peek(len(EncMagic))
 	var in io.Reader = br
-	if string(head) == encMagic {
+	if string(head) == EncMagic {
 		if passphrase == "" {
 			return nil, nil, errors.New("this backup is encrypted; give its passphrase")
 		}
-		_, _ = br.Discard(len(encMagic))
+		_, _ = br.Discard(len(EncMagic))
 		dr, err := newDecReader(br, passphrase)
 		if err != nil {
 			return nil, nil, err
@@ -283,7 +283,11 @@ func Restore(ctx context.Context, r io.Reader, passphrase, dataDir string, resto
 		if strings.Contains(h.Name, "..") || !ok || h.Typeflag != tar.TypeReg || !safeRel(rel) || slices.Contains(files, rel) {
 			return nil, fmt.Errorf("the backup holds an unexpected entry %q", h.Name)
 		}
-		if err := writeFile(filepath.Join(stage, "files", filepath.FromSlash(rel)), tr); err != nil {
+		staged := filepath.Join(stage, "files", filepath.FromSlash(rel))
+		if !within(stage, staged) { // safeRel checked it; said again where the file is written
+			return nil, fmt.Errorf("the backup holds an unexpected entry %q", h.Name)
+		}
+		if err := writeFile(staged, tr); err != nil {
 			return nil, err
 		}
 		files = append(files, rel)
@@ -302,7 +306,7 @@ func Restore(ctx context.Context, r io.Reader, passphrase, dataDir string, resto
 	}
 	for _, rel := range files {
 		dst := filepath.Join(dataDir, filepath.FromSlash(rel))
-		if inside, err := filepath.Rel(dataDir, dst); err != nil || strings.HasPrefix(inside, "..") {
+		if !within(dataDir, dst) {
 			return nil, fmt.Errorf("the backup holds an unexpected entry %q", rel)
 		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
@@ -313,6 +317,12 @@ func Restore(ctx context.Context, r io.Reader, passphrase, dataDir string, resto
 		}
 	}
 	return m, nil
+}
+
+// within reports whether p lies inside the folder base (not base itself).
+func within(base, p string) bool {
+	inside, err := filepath.Rel(base, p)
+	return err == nil && inside != "." && inside != ".." && !strings.HasPrefix(inside, ".."+string(filepath.Separator)) && !filepath.IsAbs(inside)
 }
 
 // safeRel accepts a clean relative slash path inside one of DataFiles.

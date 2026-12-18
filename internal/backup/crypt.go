@@ -11,14 +11,14 @@ import (
 	"golang.org/x/crypto/scrypt"
 )
 
-// An encrypted backup starts with encMagic, a 16-byte salt and an 8-byte
+// An encrypted backup starts with EncMagic, a 16-byte salt and an 8-byte
 // nonce prefix. The key comes from the passphrase with scrypt. The data
 // follows in chunks of at most chunkSize bytes, each sealed with AES-256-GCM:
 // a 4-byte length, then the sealed chunk. The nonce is the prefix and the
 // chunk number; the additional data marks the last chunk, so a cut file is
 // noticed.
 const (
-	encMagic  = "WZENC1\n"
+	EncMagic  = "WZENC1\n" // the first bytes of an encrypted backup
 	chunkSize = 64 << 10
 )
 
@@ -60,7 +60,7 @@ func newEncWriter(w io.Writer, pass string) (io.WriteCloser, error) {
 	if e.aead, err = cipher.NewGCM(block); err != nil {
 		return nil, err
 	}
-	if _, err := io.WriteString(w, encMagic); err != nil {
+	if _, err := io.WriteString(w, EncMagic); err != nil {
 		return nil, err
 	}
 	if _, err := w.Write(salt[:]); err != nil {
@@ -134,7 +134,7 @@ type decReader struct {
 	last   bool
 }
 
-// newDecReader reads the header (after encMagic) and returns a reader of
+// newDecReader reads the header (after EncMagic) and returns a reader of
 // the opened data.
 func newDecReader(r io.Reader, pass string) (io.Reader, error) {
 	var salt [16]byte
