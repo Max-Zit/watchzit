@@ -47,10 +47,17 @@ func TestConsoleBackup(t *testing.T) {
 	backups := func() []string {
 		return uniq(names.FindAllString(admin.get("/settings/console-backup").body, -1))
 	}
+	// the clock moves below: wait until the background backup has fully ended
+	// (its audit entry reads the clock too)
+	idle := func() bool {
+		return !strings.Contains(admin.get("/settings/console-backup").body, "A backup is running")
+	}
 	e.srv.RunConsoleBackups(ctx) // the scheduled hour
 	waitFor(t, "the scheduled backup", func() bool { return len(backups()) == 1 })
+	waitFor(t, "the backup to end", idle)
 	e.srv.RunConsoleBackups(ctx) // once a day
 	time.Sleep(300 * time.Millisecond)
+	waitFor(t, "no second backup running", idle)
 	for i := 0; i < 2; i++ {
 		e.now = e.now.Add(time.Second)
 		admin.post("/settings/console-backup/run")
