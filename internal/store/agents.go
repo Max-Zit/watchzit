@@ -133,9 +133,10 @@ func KeyID(pub []byte) string {
 // EnrollAgent joins a computer: the token is checked and counted; an
 // existing device (without an agent, in the token's group when it has one)
 // whose address is the one the computer connects from, and one it reports
-// as its own, gets the agent; otherwise a new device is made. What the
-// computer reports alone never picks an existing device, or anyone with an
-// enrollment code could take over the core router's.
+// as its own, gets the agent when it is a computer without stored passwords;
+// otherwise a new device is made. What the computer reports alone never
+// picks an existing device, or anyone with an enrollment code could take
+// over the core router's.
 func (s *Store) EnrollAgent(ctx context.Context, token string, pub []byte, hostname, osName, version string, addrs []string, ip string) (*AgentInfo, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -172,13 +173,18 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, pub []byte, hostn
 	}
 	// an existing device without an agent: at the address the computer
 	// connects from, which is also one of its own (behind NAT a whole site
-	// connects from one address, e.g. that of its router: no match then)
+	// connects from one address, e.g. that of its router: no match then).
+	// The computer's own list is its word only — behind NAT it can name the
+	// site's public address — so only a computer (pc or server, where an
+	// agent runs) that no stored password goes to is joined; a router,
+	// firewall or device with passwords gets a new device instead.
 	var id int64
 	var name string
 	err = pgx.ErrNoRows
 	if from, perr := netip.ParseAddr(ip); perr == nil && slices.Contains(valid, from.Unmap().String()) {
 		err = tx.QueryRow(ctx, `SELECT id, name FROM devices WHERE agent_key IS NULL AND address = $1
-			AND ($2::bigint IS NULL OR group_id = $2) ORDER BY id LIMIT 1`, from.Unmap().String(), group).Scan(&id, &name)
+			AND ($2::bigint IS NULL OR group_id = $2) AND kind IN ('pc','server') AND NOT `+holdsSecretsSQL+`
+			ORDER BY id LIMIT 1`, from.Unmap().String(), group).Scan(&id, &name)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		addr := ip

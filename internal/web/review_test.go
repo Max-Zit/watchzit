@@ -195,4 +195,26 @@ func TestEnrollJoinsOnlyItsOwnAddress(t *testing.T) {
 	if id := enroll(siteB, []string{"10.1.0.5"}, "10.1.0.5"); id == fs {
 		t.Fatal("joined a device of another group")
 	}
+	// behind NAT a computer connects from the router's public address and
+	// names it as its own: never the router, firewall or a device that stored
+	// passwords go to — a new device instead
+	if id := enroll(0, []string{"10.9.9.8", "198.51.100.1"}, "198.51.100.1"); id == router {
+		t.Fatal("joined the router at the NAT address")
+	}
+	fw, _ := e.st.CreateDevice(ctx, store.DeviceInput{Name: "fw", Address: "198.51.100.2", Kind: "firewall"})
+	if id := enroll(0, []string{"198.51.100.2"}, "198.51.100.2"); id == fw {
+		t.Fatal("joined the firewall")
+	}
+	db, _ := e.st.CreateDevice(ctx, store.DeviceInput{Name: "db", Address: "198.51.100.3", Kind: "server"})
+	if _, err := e.st.CreateCheck(ctx, db, store.CheckInput{Type: store.CheckSSH, Params: store.CheckParams{User: "monitor", Secret: "ssh password", Port: 22}}); err != nil {
+		t.Fatal(err)
+	}
+	if id := enroll(0, []string{"198.51.100.3"}, "198.51.100.3"); id == db {
+		t.Fatal("joined a server that holds a password")
+	}
+	// a plain computer at its own address still joins
+	pc, _ := e.st.CreateDevice(ctx, store.DeviceInput{Name: "desk", Address: "10.1.0.7", Kind: "pc"})
+	if id := enroll(0, []string{"10.1.0.7"}, "10.1.0.7"); id != pc {
+		t.Fatalf("did not join the pc: %d", id)
+	}
 }

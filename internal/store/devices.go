@@ -326,11 +326,18 @@ func (s *Store) UpdateDevice(ctx context.Context, id int64, in DeviceInput) erro
 // configuration backup.
 func (s *Store) DeviceHoldsSecrets(ctx context.Context, id int64) (bool, error) {
 	var held bool
-	err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM checks WHERE device_id=$1 AND COALESCE(params->>'secret','') <> '')
-		OR EXISTS(SELECT 1 FROM devices WHERE id=$1 AND snmp_profile_id IS NOT NULL)
-		OR EXISTS(SELECT 1 FROM device_backup WHERE device_id=$1 AND (secret <> '' OR key <> ''))`, id).Scan(&held)
+	err := s.db.QueryRow(ctx, `SELECT `+holdsSecretsSQL+` FROM devices WHERE id=$1`, id).Scan(&held)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
 	return held, err
 }
+
+// holdsSecretsSQL is DeviceHoldsSecrets as an SQL condition on a row of
+// devices (the table not aliased).
+const holdsSecretsSQL = `(devices.snmp_profile_id IS NOT NULL
+	OR EXISTS(SELECT 1 FROM checks hc WHERE hc.device_id=devices.id AND COALESCE(hc.params->>'secret','') <> '')
+	OR EXISTS(SELECT 1 FROM device_backup hb WHERE hb.device_id=devices.id AND (hb.secret <> '' OR hb.key <> '')))`
 
 // DeleteDevice removes a device and its checks; it returns the series
 // whose samples must be deleted too.
