@@ -2,9 +2,19 @@
 <p class="lead">Skripte i drugi sistemi čitaju uređaje, provere, grafike i probleme, potvrđuju probleme i zakazuju održavanje preko JSON API-ja.</p>
 
 <h2 id="tokens">Tokeni</h2>
-<p>Napravite token u <a href="/account#api">Moj nalog → API tokeni</a>: naziv i koliko dana važi. Prikazuje se samo jednom. Token radi kao vi, sa vašom ulogom (token korisnika koji samo gleda može samo da čita); opozovite ga kada više nije potreban. Neispravni tokeni se računaju kao neuspele prijave i na neko vreme blokiraju adresu. Kada administrator korisniku postavi novu lozinku, tokeni tog korisnika prestaju da rade.</p>
+<p>Napravite token u <a href="/account#api">Moj nalog → API tokeni</a>: naziv, ulogu i koliko dana važi. Prikazuje se samo jednom; opozovite ga kada više nije potreban.</p>
+<ul>
+  <li><b>Potvrda:</b> novi token se potvrđuje trenutnim kodom iz aplikacije za autentifikaciju (svaki kod radi samo jednom). Nalozi bez WatchZit-ovog drugog faktora potvrđuju lozinkom — nalozi iz Active Directory / LDAP-a lozinkom iz direktorijuma; nalozi jedinstvene prijave potvrđuju jedinstvenom prijavom iz poslednjih 10 minuta (stranica nudi <b>Prijavi se ponovo preko jedinstvene prijave</b>). Pogrešni odgovori se računaju kao neuspele prijave; pet pogrešnih odgovora u jednoj sesiji je odjavljuje.</li>
+  <li><b>Uloga:</b> posmatrač (samo čita), operater (još potvrđuje probleme i zakazuje održavanje) ili administrator — najviše vaša uloga. Token radi sa nižom od dve uloge: svojom i vašom trenutnom. Ako vam se uloga smanji, smanjuju se i vaši tokeni, a kada vam uloga poraste, oni ne dobijaju nova prava.</li>
+  <li><b>Važenje:</b> do 3650 dana, ili bez ograničenja. Tokeni naloga iz Active Directory / LDAP-a i naloga jedinstvene prijave važe najviše 90 dana, jer se direktorijum ne pita pri svakom API zahtevu.</li>
+  <li><b>Kada tokeni prestaju da važe:</b> kada administrator korisniku postavi novu lozinku, resetuje mu prijavu u dva koraka ili ga onemogući, brišu se svi tokeni tog korisnika. Administratori vide i opozivaju tokene korisnika na njegovoj stranici u <a href="/users">Korisnici</a>.</li>
+</ul>
 <p>Šaljite ga u zaglavlju; API nikad ne prihvata kolačić sesije konzole:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
+
+<h2 id="errors">Neuspeli tokeni</h2>
+<p>Pogrešan, opozvan ili istekao token dobija <code>401</code> sa zaglavljem koje kaže zašto: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, ili <code>error="expired_token"</code> za token kome je prošao datum važenja (napravite novi). Zahtev bez tokena dobija <code>WWW-Authenticate: Bearer</code>. Neuspeli tokeni se računaju kao neuspele prijave i na neko vreme blokiraju adresu (<code>429</code> sa <code>Retry-After</code>).</p>
+<p><b>Pouzdani API klijenti</b> (<a href="/settings/security#trusted-api">Podešavanja → Prijava i bezbednost</a>) su pojedinačne adrese sistema koji koriste API, na primer centralne konzole: njihovi neuspeli tokeni nikad ne blokiraju adresu, pa jedan loš token ne može da zaključa ljude koji rade iza iste adrese. Umesto toga, sa takve adrese se odgovara na najviše 30 neuspelih tokena u minutu; sledeći zahtevi dobijaju <code>429</code> dok minut ne istekne. Prijave u pregledaču sa ovih adresa zaštićene su kao i obično.</p>
 
 <h2 id="endpoints">Pozivi</h2>
 <table>
@@ -17,5 +27,12 @@
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>potvrda: <code>{"note": "…"}</code></td></tr>
   <tr><td><code>GET /api/v1/maintenance</code></td><td>periodi održavanja</td></tr>
   <tr><td><code>POST /api/v1/maintenance</code></td><td>zakazivanje: <code>{"name", "starts_at", "ends_at", "device_ids", "group_ids"}</code></td></tr>
+  <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>odmah završava jednokratni period koji je u toku; odgovor je taj period. Završavanje perioda koji se već završio daje isti odgovor; zakazani ili ponavljajući period dobija <code>409</code> (promenite ga u konzoli)</td></tr>
 </table>
-<p>Vremena su u RFC 3339 formatu (<code>2026-11-01T22:00:00+01:00</code>). Greške su <code>{"error": "…"}</code> sa odgovarajućim HTTP statusom. Izmene se upisuju u dnevnik aktivnosti sa imenom tokena.</p>
+<p>Zahtevi <code>POST</code> traže token sa ulogom operatera ili administratora. Vremena su u RFC 3339 formatu (<code>2026-11-01T22:00:00+01:00</code>). Greške su <code>{"error": "…"}</code> sa odgovarajućim HTTP statusom. Izmene se upisuju u dnevnik aktivnosti sa imenom tokena.</p>
+
+<h2 id="idempotency">Bezbedno ponavljanje: Idempotency-Key</h2>
+<p><code>POST</code> može da nosi zaglavlje <code>Idempotency-Key</code> (do 200 vidljivih ASCII znakova, na primer UUID). WatchZit čuva odgovor 24 sata po tokenu: kada se zahtev ponovo pošalje sa istim ključem — na primer posle isteka vremena — dobija isti odgovor (sa <code>Idempotent-Replayed: true</code>) i ništa se ne radi dvaput, pa ponavljanje nikad ne zakaže drugi period održavanja. Isti ključ sa drugačijim zahtevom dobija <code>422</code>; dok prvi zahtev još traje, ponavljanje dobija <code>409</code>.</p>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
+  -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
+  https://monitor.example.com:8443/api/v1/maintenance</pre>

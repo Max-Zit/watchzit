@@ -2,9 +2,19 @@
 <p class="lead">Skrypty i inne systemy odczytują przez API JSON urządzenia, sprawdzenia, wykresy i problemy, potwierdzają problemy i planują konserwację.</p>
 
 <h2 id="tokens">Tokeny</h2>
-<p>Utwórz token w <a href="/account#api">Moje konto → Tokeny API</a>: nazwę i liczbę dni ważności. Jest wyświetlany tylko raz. Token działa w twoim imieniu, z twoją rolą (token obserwatora może tylko odczytywać); unieważnij go, gdy przestanie być potrzebny. Nieudane tokeny liczą się jak nieudane logowania i na pewien czas blokują adres. Gdy administrator ustawi użytkownikowi nowe hasło, tokeny tego użytkownika przestają działać.</p>
+<p>Utwórz token w <a href="/account#api">Moje konto → Tokeny API</a>: nazwę, rolę i liczbę dni ważności. Jest wyświetlany tylko raz; odwołaj go, gdy przestanie być potrzebny.</p>
+<ul>
+  <li><b>Potwierdzenie:</b> nowy token potwierdza się aktualnym kodem z aplikacji uwierzytelniającej (każdy kod działa tylko raz). Konta bez drugiego składnika WatchZit potwierdzają hasłem — konta Active Directory / LDAP hasłem katalogowym; konta logowania jednokrotnego potwierdzają logowaniem jednokrotnym z ostatnich 10 minut (strona oferuje <b>Zaloguj się ponownie przez logowanie jednokrotne</b>). Błędne odpowiedzi liczą się jak nieudane logowania; pięć błędnych odpowiedzi w jednej sesji ją wylogowuje.</li>
+  <li><b>Rola:</b> obserwator (tylko odczyt), operator (dodatkowo potwierdza problemy i planuje konserwację) lub administrator — najwyżej twoja własna rola. Token działa z niższą z dwóch ról: swojej i twojej bieżącej. Jeśli twoja rola zostanie obniżona, twoje tokeny też, a gdy twoja rola wzrośnie, nie zyskują żadnych uprawnień.</li>
+  <li><b>Ważność:</b> do 3650 dni lub bez ograniczenia. Tokeny kont Active Directory / LDAP i kont logowania jednokrotnego są ważne najwyżej 90 dni, ponieważ katalog nie jest pytany przy każdym żądaniu API.</li>
+  <li><b>Kiedy tokeny przestają działać:</b> gdy administrator ustawi użytkownikowi nowe hasło, zresetuje jego logowanie dwuskładnikowe lub go wyłączy, wszystkie tokeny użytkownika są usuwane. Administratorzy widzą i odwołują tokeny użytkownika na jego stronie w sekcji <a href="/users">Użytkownicy</a>.</li>
+</ul>
 <p>Wysyłaj go w nagłówku; API nigdy nie akceptuje ciasteczka sesji konsoli:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
+
+<h2 id="errors">Nieudane tokeny</h2>
+<p>Błędny, odwołany lub wygasły token otrzymuje <code>401</code> z nagłówkiem podającym przyczynę: <code>WWW-Authenticate: Bearer error="invalid_token"</code> albo <code>error="expired_token"</code> dla tokenu po dacie ważności (utwórz nowy). Żądanie bez tokenu otrzymuje <code>WWW-Authenticate: Bearer</code>. Nieudane tokeny liczą się jak nieudane logowania i na pewien czas blokują adres (<code>429</code> z <code>Retry-After</code>).</p>
+<p><b>Zaufani klienci API</b> (<a href="/settings/security#trusted-api">Ustawienia → Logowanie i bezpieczeństwo</a>) to pojedyncze adresy systemów korzystających z API, np. centralnej konsoli: ich nieudane tokeny nigdy nie blokują adresu, więc jeden zły token nie może zablokować osób pracujących za tym samym adresem. Zamiast tego z takiego adresu obsługiwanych jest najwyżej 30 nieudanych tokenów na minutę; kolejne żądania otrzymują <code>429</code> do końca tej minuty. Logowania w przeglądarce z tych adresów są chronione jak zwykle.</p>
 
 <h2 id="endpoints">Punkty końcowe</h2>
 <table>
@@ -17,5 +27,12 @@
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>potwierdzenie: <code>{"note": "…"}</code></td></tr>
   <tr><td><code>GET /api/v1/maintenance</code></td><td>okna konserwacji</td></tr>
   <tr><td><code>POST /api/v1/maintenance</code></td><td>zaplanowanie okna: <code>{"name", "starts_at", "ends_at", "device_ids", "group_ids"}</code></td></tr>
+  <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>natychmiastowe zakończenie trwającego jednorazowego okna; odpowiedzią jest okno. Zakończenie okna, które już się skończyło, daje tę samą odpowiedź; zaplanowane lub powtarzane okno otrzymuje <code>409</code> (zmień je w konsoli)</td></tr>
 </table>
-<p>Czasy są w formacie RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Błędy mają postać <code>{"error": "…"}</code> z odpowiednim statusem HTTP. Zmiany trafiają do dziennika audytu z nazwą tokenu.</p>
+<p>Żądania <code>POST</code> wymagają tokenu z rolą operatora lub administratora. Czasy są w formacie RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Błędy mają postać <code>{"error": "…"}</code> z odpowiednim statusem HTTP. Zmiany trafiają do dziennika audytu z nazwą tokenu.</p>
+
+<h2 id="idempotency">Bezpieczne ponowienia: Idempotency-Key</h2>
+<p>Żądanie <code>POST</code> może zawierać nagłówek <code>Idempotency-Key</code> (do 200 widocznych znaków ASCII, np. UUID). WatchZit przechowuje odpowiedź przez 24 godziny dla każdego tokenu: gdy żądanie zostanie wysłane ponownie z tym samym kluczem — np. po przekroczeniu limitu czasu — otrzymuje tę samą odpowiedź (z <code>Idempotent-Replayed: true</code>) i nic nie jest wykonywane dwukrotnie, więc ponowienie nigdy nie zaplanuje drugiego okna konserwacji. Ten sam klucz z innym żądaniem otrzymuje <code>422</code>; dopóki pierwsze żądanie jest jeszcze wykonywane, ponowienie otrzymuje <code>409</code>.</p>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
+  -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
+  https://monitor.example.com:8443/api/v1/maintenance</pre>

@@ -2,9 +2,19 @@
 <p class="lead">Script e altri sistemi leggono dispositivi, controlli, grafici e problemi, prendono in carico i problemi e pianificano manutenzioni tramite un'API JSON.</p>
 
 <h2 id="tokens">Token</h2>
-<p>Crea un token in <a href="/account#api">Il mio account → Token API</a>: un nome e per quanti giorni è valido. Viene mostrato una sola volta. Un token agisce come te, con il tuo ruolo (il token di un osservatore può solo leggere); revocalo quando non serve più. I token errati contano come accessi falliti e bloccano l'indirizzo per un po'. Quando un amministratore imposta una nuova password a un utente, i token di quell'utente smettono di funzionare.</p>
+<p>Crea un token in <a href="/account#api">Il mio account → Token API</a>: un nome, un ruolo e per quanti giorni è valido. Viene mostrato una sola volta; revocalo quando non serve più.</p>
+<ul>
+  <li><b>Conferma:</b> un nuovo token si conferma con un codice attuale dell'app di autenticazione (ogni codice funziona una sola volta). Gli account senza il secondo fattore di WatchZit confermano con la propria password: per gli account Active Directory / LDAP la password della directory; gli account single sign-on confermano con un single sign-on degli ultimi 10 minuti (la pagina offre <b>Accedi di nuovo con il single sign-on</b>). Le risposte errate contano come accessi falliti; cinque risposte errate in una sessione la chiudono.</li>
+  <li><b>Ruolo:</b> osservatore (solo lettura), operatore (prende anche in carico i problemi e pianifica manutenzioni) o amministratore, al massimo il tuo ruolo. Un token agisce con il più basso tra il suo ruolo e il tuo ruolo attuale: se il tuo ruolo viene ridotto, vengono ridotti anche i tuoi token, e non ottengono mai più diritti quando il tuo ruolo cresce.</li>
+  <li><b>Validità:</b> fino a 3650 giorni, oppure senza limite. I token degli account Active Directory / LDAP e single sign-on valgono al massimo 90 giorni, perché la directory non viene interrogata a ogni richiesta API.</li>
+  <li><b>Quando i token terminano:</b> quando un amministratore imposta una nuova password per l'utente, reimposta il suo accesso a due fattori o disattiva l'utente, tutti i token dell'utente vengono eliminati. Gli amministratori vedono e revocano i token di un utente nella pagina dell'utente in <a href="/users">Utenti</a>.</li>
+</ul>
 <p>Invialo in un'intestazione; l'API non accetta mai il cookie di sessione della console:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
+
+<h2 id="errors">Token errati</h2>
+<p>Un token errato, revocato o scaduto riceve <code>401</code> con un'intestazione che indica il motivo: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, oppure <code>error="expired_token"</code> per un token oltre la data di scadenza (creane uno nuovo). Una richiesta senza token riceve <code>WWW-Authenticate: Bearer</code>. I token errati contano come accessi falliti e bloccano l'indirizzo per un po' (<code>429</code> con <code>Retry-After</code>).</p>
+<p>I <b>client API attendibili</b> (<a href="/settings/security#trusted-api">Impostazioni → Accesso e sicurezza</a>) sono singoli indirizzi di sistemi che usano l'API, come una console centrale: i loro token errati non bloccano mai l'indirizzo, così un token sbagliato non può escludere le persone che lavorano dietro lo stesso indirizzo. Da un tale indirizzo si risponde invece al massimo a 30 token errati al minuto; le richieste successive ricevono <code>429</code> finché il minuto non è trascorso. Gli accessi nel browser da questi indirizzi sono protetti come sempre.</p>
 
 <h2 id="endpoints">Endpoint</h2>
 <table>
@@ -17,5 +27,12 @@
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>prendi in carico: <code>{"note": "…"}</code></td></tr>
   <tr><td><code>GET /api/v1/maintenance</code></td><td>finestre di manutenzione</td></tr>
   <tr><td><code>POST /api/v1/maintenance</code></td><td>pianificane una: <code>{"name", "starts_at", "ends_at", "device_ids", "group_ids"}</code></td></tr>
+  <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>termina ora una finestra singola in corso; la risposta è la finestra. Terminare una finestra già terminata dà la stessa risposta; una finestra pianificata o ricorrente riceve <code>409</code> (modificala nella console)</td></tr>
 </table>
-<p>Gli orari sono in formato RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Gli errori sono <code>{"error": "…"}</code> con lo stato HTTP corrispondente. Le modifiche vengono scritte nel registro di controllo con il nome del token.</p>
+<p>Le richieste <code>POST</code> richiedono un token con il ruolo operatore o amministratore. Gli orari sono in formato RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Gli errori sono <code>{"error": "…"}</code> con lo stato HTTP corrispondente. Le modifiche vengono scritte nel registro di controllo con il nome del token.</p>
+
+<h2 id="idempotency">Ripetizioni sicure: Idempotency-Key</h2>
+<p>Un <code>POST</code> può avere un'intestazione <code>Idempotency-Key</code> (fino a 200 caratteri ASCII visibili, per esempio un UUID). WatchZit conserva la risposta per 24 ore per token: quando la richiesta viene inviata di nuovo con la stessa chiave, per esempio dopo un timeout, riceve la stessa risposta (con <code>Idempotent-Replayed: true</code>) e nulla viene eseguito due volte, così una ripetizione non pianifica mai una seconda finestra di manutenzione. La stessa chiave con una richiesta diversa riceve <code>422</code>; mentre la prima richiesta è ancora in corso, una ripetizione riceve <code>409</code>.</p>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
+  -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
+  https://monitor.example.com:8443/api/v1/maintenance</pre>

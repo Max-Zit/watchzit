@@ -2,9 +2,19 @@
 <p class="lead">Scripts en andere systemen lezen via een JSON-API apparaten, controles, grafieken en problemen uit, bevestigen problemen en plannen onderhoud.</p>
 
 <h2 id="tokens">Tokens</h2>
-<p>Maak een token aan onder <a href="/account#api">Mijn account → API-tokens</a>: een naam en hoeveel dagen het geldig is. Het wordt één keer getoond. Een token handelt als u, met uw rol (het token van een kijker kan alleen lezen); trek het in wanneer het niet meer nodig is. Mislukte tokens tellen als mislukte aanmeldingen en blokkeren het adres een tijdlang. Als een beheerder een nieuw wachtwoord voor een gebruiker instelt, werken de tokens van die gebruiker niet meer.</p>
+<p>Maak een token aan onder <a href="/account#api">Mijn account → API-tokens</a>: een naam, een rol en hoeveel dagen het geldig is. Het wordt één keer getoond; trek het in wanneer het niet meer nodig is.</p>
+<ul>
+  <li><b>Bevestiging:</b> een nieuw token wordt bevestigd met een actuele code uit uw authenticator-app (elke code werkt één keer). Accounts zonder de tweede factor van WatchZit bevestigen met hun wachtwoord — bij Active Directory-/LDAP-accounts het directorywachtwoord; accounts met eenmalige aanmelding bevestigen met een eenmalige aanmelding van de laatste 10 minuten (de pagina biedt <b>Opnieuw aanmelden met eenmalige aanmelding</b>). Onjuiste antwoorden tellen als mislukte aanmeldingen; vijf onjuiste antwoorden in één sessie melden die sessie af.</li>
+  <li><b>Rol:</b> kijker (alleen lezen), operator (bevestigt ook problemen en plant onderhoud) of beheerder — hooguit uw eigen rol. Een token handelt met de laagste van zijn rol en uw huidige rol: als uw rol wordt verlaagd, worden uw tokens ook verlaagd, en ze krijgen nooit meer rechten als uw rol groeit.</li>
+  <li><b>Geldigheid:</b> tot 3650 dagen, of zonder limiet. Tokens van Active Directory-/LDAP-accounts en accounts met eenmalige aanmelding zijn hooguit 90 dagen geldig, omdat de directory niet bij elk API-verzoek wordt geraadpleegd.</li>
+  <li><b>Wanneer tokens stoppen:</b> als een beheerder een nieuw wachtwoord voor de gebruiker instelt, het aanmelden in twee stappen van de gebruiker reset of de gebruiker uitschakelt, worden alle tokens van de gebruiker verwijderd. Beheerders zien de tokens van een gebruiker op de pagina van de gebruiker onder <a href="/users">Gebruikers</a> en trekken ze daar in.</li>
+</ul>
 <p>Stuur het mee in een header; de API accepteert nooit de sessiecookie van de console:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
+
+<h2 id="errors">Mislukte tokens</h2>
+<p>Een onjuist, ingetrokken of verlopen token krijgt <code>401</code> met een header die de reden noemt: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, of <code>error="expired_token"</code> voor een token waarvan de einddatum voorbij is (maak een nieuw aan). Een verzoek zonder token krijgt <code>WWW-Authenticate: Bearer</code>. Mislukte tokens tellen als mislukte aanmeldingen en blokkeren het adres een tijdlang (<code>429</code> met <code>Retry-After</code>).</p>
+<p><b>Vertrouwde API-clients</b> (<a href="/settings/security#trusted-api">Instellingen → Aanmelden en beveiliging</a>) zijn losse adressen van systemen die de API gebruiken, zoals een centrale console: hun mislukte tokens blokkeren het adres nooit, zodat één fout token de mensen die achter hetzelfde adres werken niet kan buitensluiten. In plaats daarvan worden vanaf zo'n adres hooguit 30 mislukte tokens per minuut beantwoord; de volgende verzoeken krijgen <code>429</code> tot de minuut voorbij is. Aanmeldingen in de browser vanaf deze adressen zijn zoals gewoonlijk beschermd.</p>
 
 <h2 id="endpoints">Eindpunten</h2>
 <table>
@@ -17,5 +27,12 @@
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>bevestigen: <code>{"note": "…"}</code></td></tr>
   <tr><td><code>GET /api/v1/maintenance</code></td><td>onderhoudsvensters</td></tr>
   <tr><td><code>POST /api/v1/maintenance</code></td><td>er een plannen: <code>{"name", "starts_at", "ends_at", "device_ids", "group_ids"}</code></td></tr>
+  <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>een lopend eenmalig venster nu beëindigen; het antwoord is het venster. Een venster beëindigen dat al voorbij is, geeft hetzelfde antwoord; een gepland of herhaald venster krijgt <code>409</code> (wijzig het in de console)</td></tr>
 </table>
-<p>Tijden zijn in RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Fouten zijn <code>{"error": "…"}</code> met een passende HTTP-status. Wijzigingen worden met de naam van het token in het auditlogboek vastgelegd.</p>
+<p>De <code>POST</code>-verzoeken vereisen een token met de rol operator of beheerder. Tijden zijn in RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Fouten zijn <code>{"error": "…"}</code> met een passende HTTP-status. Wijzigingen worden met de naam van het token in het auditlogboek vastgelegd.</p>
+
+<h2 id="idempotency">Veilig opnieuw proberen: Idempotency-Key</h2>
+<p>Een <code>POST</code> mag een header <code>Idempotency-Key</code> meesturen (tot 200 zichtbare ASCII-tekens, bijvoorbeeld een UUID). WatchZit bewaart het antwoord 24 uur per token: wordt het verzoek opnieuw verstuurd met dezelfde sleutel — bijvoorbeeld na een time-out — dan krijgt het hetzelfde antwoord (met <code>Idempotent-Replayed: true</code>) en wordt niets twee keer gedaan, zodat een nieuwe poging nooit een tweede onderhoudsvenster plant. Dezelfde sleutel met een ander verzoek krijgt <code>422</code>; zolang het eerste verzoek nog loopt, krijgt een nieuwe poging <code>409</code>.</p>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
+  -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
+  https://monitor.example.com:8443/api/v1/maintenance</pre>

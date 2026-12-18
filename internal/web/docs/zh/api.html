@@ -2,9 +2,19 @@
 <p class="lead">脚本和其他系统可以通过 JSON API 读取设备、检查、图表和问题，确认问题并计划维护。</p>
 
 <h2 id="tokens">令牌</h2>
-<p>在<a href="/account#api">我的帐户 → API 令牌</a>中创建令牌：指定名称和有效天数。令牌只显示一次。令牌以您的身份和角色执行操作（查看者的令牌只能读取）；不再需要时请将其吊销。验证失败的令牌与登录失败一样计数，并会暂时封锁该地址。 管理员为用户设置新密码后，该用户的令牌将失效。</p>
+<p>在<a href="/account#api">我的帐户 → API 令牌</a>中创建令牌：指定名称、角色和有效天数。令牌只显示一次；不再需要时请将其撤销。</p>
+<ul>
+  <li><b>确认：</b>新令牌需使用身份验证器应用中的当前验证码确认（每个验证码只能使用一次）。未使用 WatchZit 第二因素的帐户使用密码确认——Active Directory / LDAP 帐户使用目录密码；单点登录帐户需在最近 10 分钟内完成过单点登录才能确认（页面会提供<b>重新使用单点登录登录</b>）。错误的回答与登录失败一样计数；同一会话中错误五次会被注销。</li>
+  <li><b>角色：</b>查看者（只读）、操作员（还可确认问题和计划维护）或管理员——最高为您自己的角色。令牌按其角色与您当前角色中较低者执行操作：如果您的角色被降低，您的令牌也会随之降低；而当您的角色提升时，令牌绝不会获得更多权限。</li>
+  <li><b>有效期：</b>最长 3650 天，或不设期限。Active Directory / LDAP 帐户和单点登录帐户的令牌有效期最长为 90 天，因为并非每次 API 请求都会询问目录。</li>
+  <li><b>令牌何时失效：</b>当管理员为用户设置新密码、重置用户的双因素登录或禁用该用户时，该用户的所有令牌都会被删除。管理员可以在<a href="/users">用户</a>中该用户的页面上查看并撤销其令牌。</li>
+</ul>
 <p>请在请求头中发送令牌；API 从不接受控制台的会话 Cookie：</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
+
+<h2 id="errors">验证失败的令牌</h2>
+<p>错误、已撤销或已过期的令牌会收到 <code>401</code>，并带有说明原因的响应头：<code>WWW-Authenticate: Bearer error="invalid_token"</code>，对于已过截止日期的令牌则为 <code>error="expired_token"</code>（请创建新令牌）。不带令牌的请求会收到 <code>WWW-Authenticate: Bearer</code>。验证失败的令牌与登录失败一样计数，并会暂时封锁该地址（<code>429</code> 及 <code>Retry-After</code>）。</p>
+<p><b>受信任的 API 客户端</b>（<a href="/settings/security#trusted-api">设置 → 登录与安全</a>）是使用 API 的系统（例如中央控制台）的单个地址：它们验证失败的令牌绝不会封锁该地址，因此一个错误的令牌不会把在同一地址后工作的人员拒之门外。作为替代，来自此类地址的失败令牌每分钟最多响应 30 个；之后的请求在该分钟结束前都会收到 <code>429</code>。来自这些地址的浏览器登录仍照常受到保护。</p>
 
 <h2 id="endpoints">端点</h2>
 <table>
@@ -17,5 +27,12 @@
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>确认：<code>{"note": "…"}</code></td></tr>
   <tr><td><code>GET /api/v1/maintenance</code></td><td>维护窗口</td></tr>
   <tr><td><code>POST /api/v1/maintenance</code></td><td>计划一个维护窗口：<code>{"name", "starts_at", "ends_at", "device_ids", "group_ids"}</code></td></tr>
+  <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>立即结束正在进行的一次性维护窗口；响应为该窗口。结束一个已经结束的窗口会得到相同的响应；计划中或重复的窗口会收到 <code>409</code>（请在控制台中更改）</td></tr>
 </table>
-<p>时间采用 RFC 3339 格式（<code>2026-11-01T22:00:00+01:00</code>）。错误以 <code>{"error": "…"}</code> 返回，并带有相应的 HTTP 状态码。更改会连同令牌名称一起写入审计日志。</p>
+<p><code>POST</code> 请求需要具有操作员或管理员角色的令牌。时间采用 RFC 3339 格式（<code>2026-11-01T22:00:00+01:00</code>）。错误以 <code>{"error": "…"}</code> 返回，并带有相应的 HTTP 状态码。更改会连同令牌名称一起写入审计日志。</p>
+
+<h2 id="idempotency">安全重试：Idempotency-Key</h2>
+<p><code>POST</code> 请求可以带有 <code>Idempotency-Key</code> 请求头（最多 200 个可见 ASCII 字符，例如 UUID）。WatchZit 按令牌将响应保留 24 小时：当使用相同的键再次发送请求时（例如在超时之后），会得到相同的响应（带有 <code>Idempotent-Replayed: true</code>），且不会重复执行任何操作，因此重试绝不会计划第二个维护窗口。相同的键用于不同的请求会收到 <code>422</code>；在第一个请求仍在运行时，重试会收到 <code>409</code>。</p>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
+  -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
+  https://monitor.example.com:8443/api/v1/maintenance</pre>

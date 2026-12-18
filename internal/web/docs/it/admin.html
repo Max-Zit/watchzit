@@ -8,7 +8,7 @@
   <tr><td>Operatore</td><td>gestire dispositivi, controlli, mappe, trigger, manutenzioni, dashboard (non i profili SNMP né l'indirizzo di un dispositivo a cui vanno password salvate: l'operatore non vede mai quelle password, quindi non può inviarle altrove)</td></tr>
   <tr><td>Osservatore</td><td>solo guardare</td></tr>
 </table>
-<p>Ogni utente accede con una password e l'accesso a due fattori (un'app di autenticazione); i codici di recupero aiutano quando si perde il telefono. Gli amministratori aggiungono utenti in <a href="/users">Utenti</a> e reimpostano password e accesso a due fattori. Il <a href="/audit">Registro di controllo</a> registra ogni modifica; le sue voci sono concatenate, così qualsiasi alterazione del registro diventa visibile.</p>
+<p>Ogni utente accede con una password e l'accesso a due fattori (un'app di autenticazione); i codici di recupero aiutano quando si perde il telefono. Gli amministratori aggiungono utenti in <a href="/users">Utenti</a> e reimpostano password e accesso a due fattori. La pagina di un utente elenca anche i suoi token API con il ruolo e l'ultimo utilizzo; <b>Revoca</b> ne chiude uno subito (scritto nel registro di controllo). Impostare una nuova password, reimpostare l'accesso a due fattori o disattivare l'utente elimina tutti i suoi token. Il <a href="/audit">Registro di controllo</a> registra ogni modifica; le sue voci sono concatenate, così qualsiasi alterazione del registro diventa visibile.</p>
 
 <h2 id="directory">Active Directory / LDAP e single sign-on</h2>
 <p>Oltre agli account locali, gli utenti possono accedere con un account della directory. Gli account locali continuano sempre a funzionare, così un amministratore può accedere anche quando la directory o l'identity provider non sono disponibili. Un nome utente che appartiene a un account locale non viene mai rilevato da un accesso tramite directory.</p>
@@ -22,7 +22,7 @@
 <h2 id="settings">Impostazioni</h2>
 <ul>
   <li><b>Rete e accesso</b>: le porte della console e degli agenti, le reti autorizzate a raggiungere ciascuna, l'indirizzo pubblico per gli agenti.</li>
-  <li><b>Accesso e sicurezza</b>: durata della sessione, quanti accessi falliti bloccano un indirizzo e la rimozione di un blocco.</li>
+  <li><b>Accesso e sicurezza</b>: durata della sessione, quanti accessi falliti bloccano un indirizzo e la rimozione di un blocco. <b>Client API attendibili</b>: singoli indirizzi (un indirizzo IPv4 o /32, un indirizzo IPv6 o /128; niente reti) di sistemi che usano la REST API, come una console centrale. Un token API errato o scaduto da questi non blocca mai l'indirizzo (ricevono <code>401</code> con il motivo e si risponde al massimo a 30 token errati al minuto), mentre gli accessi nel browser da questi indirizzi restano protetti come sempre. Le modifiche vengono scritte nel registro di controllo.</li>
   <li><b>Dati di misura</b>: per quanto tempo vengono conservati i valori grezzi, a 5 minuti e orari, e quanto spazio occupano.</li>
   <li><b>Certificato</b>: il certificato proprio della console, uno caricato da te o uno di Let's Encrypt (vedi sotto).</li>
   <li><b>Campi personalizzati</b>: i tuoi campi per i dispositivi (vedi Dispositivi).</li>

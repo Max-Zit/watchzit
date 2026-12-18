@@ -8,7 +8,7 @@
   <tr><td>Operator</td><td>Geräte, Prüfungen, Karten, Trigger, Wartung und Dashboards verwalten (nicht die SNMP-Profile und nicht die Adresse eines Geräts, an das gespeicherte Passwörter gehen — der Operator sieht diese Passwörter nicht und darf sie daher nicht anderswohin schicken)</td></tr>
   <tr><td>Betrachter</td><td>nur ansehen</td></tr>
 </table>
-<p>Jeder Benutzer meldet sich mit einem Passwort und der Zwei-Faktor-Anmeldung (einer Authenticator-App) an; Wiederherstellungscodes helfen, wenn das Telefon verloren geht. Administratoren fügen Benutzer unter <a href="/users">Benutzer</a> hinzu und setzen Passwörter und die Zwei-Faktor-Anmeldung zurück. Das <a href="/audit">Prüfprotokoll</a> zeichnet jede Änderung auf; seine Einträge sind verkettet, sodass Änderungen am Protokoll auffallen.</p>
+<p>Jeder Benutzer meldet sich mit einem Passwort und der Zwei-Faktor-Anmeldung (einer Authenticator-App) an; Wiederherstellungscodes helfen, wenn das Telefon verloren geht. Administratoren fügen Benutzer unter <a href="/users">Benutzer</a> hinzu und setzen Passwörter und die Zwei-Faktor-Anmeldung zurück. Die Seite eines Benutzers listet außerdem seine API-Token mit ihrer Rolle und letzten Verwendung auf; <b>Widerrufen</b> beendet eines sofort (wird ins Prüfprotokoll geschrieben). Ein neues Passwort setzen, die Zwei-Faktor-Anmeldung zurücksetzen oder den Benutzer deaktivieren löscht alle Tokens des Benutzers. Das <a href="/audit">Prüfprotokoll</a> zeichnet jede Änderung auf; seine Einträge sind verkettet, sodass Änderungen am Protokoll auffallen.</p>
 
 <h2 id="directory">Active Directory / LDAP und Single Sign-On</h2>
 <p>Neben lokalen Konten können sich Benutzer mit einem Verzeichniskonto anmelden. Lokale Konten funktionieren immer weiter, sodass sich ein Administrator anmelden kann, wenn das Verzeichnis oder der Identitätsanbieter ausgefallen ist. Ein Benutzername, der zu einem lokalen Konto gehört, wird nie durch eine Verzeichnisanmeldung übernommen.</p>
@@ -22,7 +22,7 @@
 <h2 id="settings">Einstellungen</h2>
 <ul>
   <li><b>Netzwerk und Zugriff</b> — die Konsolen- und Agenten-Ports, die Netzwerke, die jeweils zugreifen dürfen, die öffentliche Agenten-Adresse.</li>
-  <li><b>Anmeldung und Sicherheit</b> — Sitzungsdauer, wie viele fehlgeschlagene Anmeldungen eine Adresse sperren, und das Aufheben einer Sperre.</li>
+  <li><b>Anmeldung und Sicherheit</b> — Sitzungsdauer, wie viele fehlgeschlagene Anmeldungen eine Adresse sperren, und das Aufheben einer Sperre. <b>Vertrauenswürdige API-Clients</b>: einzelne Adressen (eine IPv4-Adresse oder /32, eine IPv6-Adresse oder /128; keine Netzwerke) von Systemen, die die REST-API nutzen, etwa eine zentrale Konsole. Ein falsches oder abgelaufenes API-Token von ihnen sperrt die Adresse nie — sie erhalten <code>401</code> mit dem Grund, und höchstens 30 fehlgeschlagene Tokens pro Minute werden beantwortet —, während Anmeldungen im Browser von ihnen wie gewohnt geschützt bleiben. Änderungen werden in das Prüfprotokoll geschrieben.</li>
   <li><b>Messdaten</b> — wie lange Rohwerte, 5-Minuten- und Stundenwerte aufbewahrt werden und wie viel Platz sie belegen.</li>
   <li><b>Zertifikat</b> — das eigene Zertifikat der Konsole, eines, das Sie hochladen, oder eines von Let's Encrypt (siehe unten).</li>
   <li><b>Eigene Felder</b> — Ihre eigenen Felder für Geräte (siehe Geräte).</li>

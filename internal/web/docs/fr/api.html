@@ -2,9 +2,19 @@
 <p class="lead">Les scripts et autres systèmes lisent les appareils, les contrôles, les graphiques et les problèmes, prennent en charge des problèmes et planifient des maintenances via une API JSON.</p>
 
 <h2 id="tokens">Jetons</h2>
-<p>Créez un jeton dans <a href="/account#api">Mon compte → Jetons d'API</a> : un nom et sa durée de validité en jours. Il n'est affiché qu'une fois. Un jeton agit en votre nom, avec votre rôle (le jeton d'un lecteur ne peut que lire) ; révoquez-le lorsqu'il n'est plus nécessaire. Les jetons refusés comptent comme des connexions échouées et bloquent l'adresse pendant un moment. Quand un administrateur définit un nouveau mot de passe pour un utilisateur, les jetons de cet utilisateur cessent de fonctionner.</p>
+<p>Créez un jeton dans <a href="/account#api">Mon compte → Jetons d'API</a> : un nom, un rôle et sa durée de validité en jours. Il n'est affiché qu'une fois ; révoquez-le lorsqu'il n'est plus nécessaire.</p>
+<ul>
+  <li><b>Confirmation :</b> un nouveau jeton se confirme avec un code actuel de votre application d'authentification (chaque code ne sert qu'une fois). Les comptes sans le second facteur de WatchZit confirment avec leur mot de passe — pour les comptes Active Directory / LDAP, le mot de passe de l'annuaire ; les comptes d'authentification unique confirment par une authentification unique datant de moins de 10 minutes (la page propose <b>Se reconnecter avec l'authentification unique</b>). Les mauvaises réponses comptent comme des connexions échouées ; cinq mauvaises réponses dans une même session y mettent fin.</li>
+  <li><b>Rôle :</b> lecteur (lecture seule), opérateur (prend aussi en charge les problèmes et planifie les maintenances) ou administrateur — au plus votre propre rôle. Un jeton agit avec le plus bas entre son rôle et votre rôle actuel : si votre rôle est abaissé, vos jetons le sont aussi, et ils ne gagnent jamais de droits quand votre rôle augmente.</li>
+  <li><b>Validité :</b> jusqu'à 3650 jours, ou sans limite. Les jetons des comptes Active Directory / LDAP et d'authentification unique sont valables au plus 90 jours, car l'annuaire n'est pas interrogé à chaque requête d'API.</li>
+  <li><b>Fin des jetons :</b> lorsqu'un administrateur définit un nouveau mot de passe pour l'utilisateur, réinitialise sa connexion à deux facteurs ou désactive l'utilisateur, tous les jetons de cet utilisateur sont supprimés. Les administrateurs voient et révoquent les jetons d'un utilisateur sur la page de celui-ci, dans <a href="/users">Utilisateurs</a>.</li>
+</ul>
 <p>Envoyez-le dans un en-tête ; l'API n'accepte jamais le cookie de session de la console :</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
+
+<h2 id="errors">Jetons refusés</h2>
+<p>Un jeton erroné, révoqué ou expiré reçoit <code>401</code> avec un en-tête qui en indique la raison : <code>WWW-Authenticate: Bearer error="invalid_token"</code>, ou <code>error="expired_token"</code> pour un jeton dont la date de fin est passée (créez-en un nouveau). Une requête sans jeton reçoit <code>WWW-Authenticate: Bearer</code>. Les jetons refusés comptent comme des connexions échouées et bloquent l'adresse pendant un moment (<code>429</code> avec <code>Retry-After</code>).</p>
+<p>Les <b>clients d'API de confiance</b> (<a href="/settings/security#trusted-api">Paramètres → Connexion et sécurité</a>) sont des adresses uniques de systèmes qui utilisent l'API, comme une console centrale : leurs jetons refusés ne bloquent jamais l'adresse, de sorte qu'un mauvais jeton ne peut pas exclure les personnes qui travaillent derrière la même adresse. À la place, au plus 30 jetons refusés par minute reçoivent une réponse depuis une telle adresse ; les requêtes suivantes reçoivent <code>429</code> jusqu'à la fin de la minute. Les connexions dans le navigateur depuis ces adresses sont protégées comme d'habitude.</p>
 
 <h2 id="endpoints">Points d'accès</h2>
 <table>
@@ -17,5 +27,12 @@
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>prendre en charge : <code>{"note": "…"}</code></td></tr>
   <tr><td><code>GET /api/v1/maintenance</code></td><td>fenêtres de maintenance</td></tr>
   <tr><td><code>POST /api/v1/maintenance</code></td><td>en planifier une : <code>{"name", "starts_at", "ends_at", "device_ids", "group_ids"}</code></td></tr>
+  <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>terminer maintenant une fenêtre ponctuelle en cours ; la réponse est la fenêtre. Terminer une fenêtre déjà terminée donne la même réponse ; une fenêtre planifiée ou récurrente reçoit <code>409</code> (modifiez-la dans la console)</td></tr>
 </table>
-<p>Les dates sont au format RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Les erreurs prennent la forme <code>{"error": "…"}</code> avec un statut HTTP correspondant. Les modifications sont inscrites dans le journal d’audit avec le nom du jeton.</p>
+<p>Les requêtes <code>POST</code> nécessitent un jeton avec le rôle opérateur ou administrateur. Les dates sont au format RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Les erreurs prennent la forme <code>{"error": "…"}</code> avec un statut HTTP correspondant. Les modifications sont inscrites dans le journal d’audit avec le nom du jeton.</p>
+
+<h2 id="idempotency">Nouvelles tentatives sûres : Idempotency-Key</h2>
+<p>Un <code>POST</code> peut porter un en-tête <code>Idempotency-Key</code> (jusqu'à 200 caractères ASCII visibles, par exemple un UUID). WatchZit conserve la réponse pendant 24 heures par jeton : lorsque la requête est renvoyée avec la même clé — après un délai dépassé, par exemple —, elle reçoit la même réponse (avec <code>Idempotent-Replayed: true</code>) et rien n'est fait deux fois, de sorte qu'une nouvelle tentative ne planifie jamais une deuxième fenêtre de maintenance. La même clé avec une requête différente reçoit <code>422</code> ; tant que la première requête est encore en cours, une nouvelle tentative reçoit <code>409</code>.</p>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
+  -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
+  https://monitor.example.com:8443/api/v1/maintenance</pre>

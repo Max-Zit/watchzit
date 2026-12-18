@@ -8,7 +8,7 @@
   <tr><td>Operador</td><td>gestionar dispositivos, comprobaciones, mapas, disparadores, mantenimientos y paneles (no los perfiles SNMP ni la dirección de un dispositivo al que van contraseñas guardadas: el operador nunca ve esas contraseñas, así que no puede enviarlas a otro sitio)</td></tr>
   <tr><td>Observador</td><td>solo mirar</td></tr>
 </table>
-<p>Cada usuario inicia sesión con una contraseña y el inicio de sesión en dos pasos (una aplicación de autenticación); los códigos de recuperación ayudan cuando se pierde el teléfono. Los administradores añaden usuarios en <a href="/users">Usuarios</a> y restablecen contraseñas y el inicio de sesión en dos pasos. El <a href="/audit">Registro de auditoría</a> registra cada cambio; sus entradas están encadenadas, de modo que cualquier modificación del registro se nota.</p>
+<p>Cada usuario inicia sesión con una contraseña y el inicio de sesión en dos pasos (una aplicación de autenticación); los códigos de recuperación ayudan cuando se pierde el teléfono. Los administradores añaden usuarios en <a href="/users">Usuarios</a> y restablecen contraseñas y el inicio de sesión en dos pasos. La página de un usuario también muestra sus tokens de API con su rol y su último uso; <b>Revocar</b> termina uno al instante (queda escrito en el registro de auditoría). Poner una contraseña nueva, restablecer el inicio de sesión en dos pasos o desactivar el usuario elimina todos sus tokens. El <a href="/audit">Registro de auditoría</a> registra cada cambio; sus entradas están encadenadas, de modo que cualquier modificación del registro se nota.</p>
 
 <h2 id="directory">Active Directory / LDAP e inicio de sesión único</h2>
 <p>Además de las cuentas locales, los usuarios pueden iniciar sesión con una cuenta del directorio. Las cuentas locales siempre siguen funcionando, así que un administrador puede iniciar sesión aunque el directorio o el proveedor de identidad estén caídos. Un nombre de usuario que pertenece a una cuenta local nunca lo asume un inicio de sesión del directorio.</p>
@@ -22,7 +22,7 @@
 <h2 id="settings">Configuración</h2>
 <ul>
   <li><b>Red y acceso</b>: los puertos de la consola y de los agentes, las redes que pueden llegar a cada uno, la dirección pública para agentes.</li>
-  <li><b>Inicio de sesión y seguridad</b>: duración de la sesión, cuántos inicios de sesión fallidos bloquean una dirección y el levantamiento de un bloqueo.</li>
+  <li><b>Inicio de sesión y seguridad</b>: duración de la sesión, cuántos inicios de sesión fallidos bloquean una dirección y el levantamiento de un bloqueo. <b>Clientes de API de confianza</b>: direcciones únicas (una dirección IPv4 o /32, una dirección IPv6 o /128; no redes) de sistemas que usan la API REST, como una consola central. Un token de API incorrecto o caducado desde ellas nunca bloquea la dirección (reciben <code>401</code> con el motivo y se responden como máximo 30 tokens fallidos por minuto), mientras que los inicios de sesión en el navegador desde ellas siguen protegidos como siempre. Los cambios se escriben en el registro de auditoría.</li>
   <li><b>Datos de medición</b>: cuánto tiempo se conservan los valores en bruto, de 5 minutos y por hora, y cuánto espacio ocupan.</li>
   <li><b>Certificado</b>: el certificado propio de la consola, uno que usted suba o uno de Let's Encrypt (véase más abajo).</li>
   <li><b>Campos personalizados</b>: sus propios campos para los dispositivos (consulte Dispositivos).</li>

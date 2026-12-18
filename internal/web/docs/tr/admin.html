@@ -8,7 +8,7 @@
   <tr><td>Operatör</td><td>cihazları, kontrolleri, haritaları, tetikleyicileri, bakımı ve panoları yönetme (SNMP profilleri ve kayıtlı parolaların gittiği bir cihazın adresi hariç — operatör bu parolaları hiç görmez, bu yüzden başka yere de gönderemez)</td></tr>
   <tr><td>İzleyici</td><td>yalnızca görüntüleme</td></tr>
 </table>
-<p>Her kullanıcı bir parola ve iki adımlı girişle (bir kimlik doğrulama uygulaması) oturum açar; telefon kaybolduğunda kurtarma kodları yardımcı olur. Yöneticiler <a href="/users">Kullanıcılar</a> altında kullanıcı ekler, parolaları ve iki adımlı girişi sıfırlar. <a href="/audit">Denetim günlüğü</a> her değişikliği kaydeder; kayıtları birbirine zincirlenmiştir, böylece günlükte yapılan değişiklikler görünür.</p>
+<p>Her kullanıcı bir parola ve iki adımlı girişle (bir kimlik doğrulama uygulaması) oturum açar; telefon kaybolduğunda kurtarma kodları yardımcı olur. Yöneticiler <a href="/users">Kullanıcılar</a> altında kullanıcı ekler, parolaları ve iki adımlı girişi sıfırlar. Bir kullanıcının sayfası, kullanıcının API belirteçlerini rolleri ve son kullanımlarıyla birlikte de listeler; <b>İptal et</b> bir belirteci hemen sonlandırır (denetim günlüğüne yazılır). Yeni bir parola belirlemek, iki adımlı girişi sıfırlamak veya kullanıcıyı devre dışı bırakmak, kullanıcının tüm belirteçlerini siler. <a href="/audit">Denetim günlüğü</a> her değişikliği kaydeder; kayıtları birbirine zincirlenmiştir, böylece günlükte yapılan değişiklikler görünür.</p>
 
 <h2 id="directory">Active Directory / LDAP ve çoklu oturum açma</h2>
 <p>Yerel hesapların yanı sıra kullanıcılar bir dizin hesabıyla da oturum açabilir. Yerel hesaplar her zaman çalışmaya devam eder, böylece dizin veya kimlik sağlayıcı çalışmadığında bir yönetici oturum açabilir. Yerel bir hesaba ait bir kullanıcı adı hiçbir zaman bir dizin girişi tarafından devralınmaz.</p>
@@ -22,7 +22,7 @@
 <h2 id="settings">Ayarlar</h2>
 <ul>
   <li><b>Ağ ve erişim</b> — konsol ve ajan portları, her birine erişmesine izin verilen ağlar, ajanlar için genel adres.</li>
-  <li><b>Giriş ve güvenlik</b> — oturum süresi, kaç başarısız girişin bir adresi engelleyeceği ve bir engelin kaldırılması.</li>
+  <li><b>Giriş ve güvenlik</b> — oturum süresi, kaç başarısız girişin bir adresi engelleyeceği ve bir engelin kaldırılması. <b>Güvenilir API istemcileri</b>: REST API'yi kullanan sistemlerin (örneğin merkezi bir konsolun) tek adresleri (bir IPv4 adresi veya /32, bir IPv6 adresi veya /128; ağlar olmaz). Onlardan gelen yanlış veya süresi dolmuş bir API belirteci adresi asla engellemez — nedeniyle birlikte <code>401</code> alırlar ve dakikada en fazla 30 başarısız belirtece yanıt verilir — onlardan tarayıcıda yapılan girişler ise her zamanki gibi korunur. Değişiklikler denetim günlüğüne yazılır.</li>
   <li><b>Ölçüm verileri</b> — ham değerlerin, 5 dakikalık ve saatlik değerlerin ne kadar süre saklanacağı ve ne kadar yer kapladıkları.</li>
   <li><b>Sertifika</b> — konsolun kendi sertifikası, yüklediğiniz bir sertifika veya Let's Encrypt'ten bir sertifika (aşağıya bakın).</li>
   <li><b>Özel alanlar</b> — cihazlar için kendi alanlarınız (bkz. Cihazlar).</li>

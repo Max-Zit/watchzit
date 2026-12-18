@@ -8,7 +8,7 @@
   <tr><td>Operator</td><td>apparaten, controles, kaarten, triggers, onderhoud en dashboards beheren (niet de SNMP-profielen en niet het adres van een apparaat waar opgeslagen wachtwoorden naartoe gaan — een operator ziet die wachtwoorden nooit en mag ze dus niet elders heen sturen)</td></tr>
   <tr><td>Kijker</td><td>alleen kijken</td></tr>
 </table>
-<p>Elke gebruiker meldt zich aan met een wachtwoord en aanmelden in twee stappen (een authenticator-app); herstelcodes helpen als de telefoon kwijt is. Beheerders voegen gebruikers toe onder <a href="/users">Gebruikers</a> en resetten wachtwoorden en het aanmelden in twee stappen. Het <a href="/audit">Auditlogboek</a> legt elke wijziging vast; de vermeldingen zijn aan elkaar geketend, zodat wijzigingen in het logboek zichtbaar worden.</p>
+<p>Elke gebruiker meldt zich aan met een wachtwoord en aanmelden in twee stappen (een authenticator-app); herstelcodes helpen als de telefoon kwijt is. Beheerders voegen gebruikers toe onder <a href="/users">Gebruikers</a> en resetten wachtwoorden en het aanmelden in twee stappen. De pagina van een gebruiker toont ook diens API-tokens met hun rol en laatste gebruik; <b>Intrekken</b> beëindigt er direct een (vastgelegd in het auditlogboek). Een nieuw wachtwoord instellen, het aanmelden in twee stappen resetten of de gebruiker uitschakelen verwijdert alle tokens van de gebruiker. Het <a href="/audit">Auditlogboek</a> legt elke wijziging vast; de vermeldingen zijn aan elkaar geketend, zodat wijzigingen in het logboek zichtbaar worden.</p>
 
 <h2 id="directory">Active Directory / LDAP en eenmalige aanmelding</h2>
 <p>Naast lokale accounts kunnen gebruikers zich aanmelden met een directoryaccount. Lokale accounts blijven altijd werken, zodat een beheerder zich kan aanmelden als de directory of de identiteitsprovider niet beschikbaar is. Een gebruikersnaam die bij een lokaal account hoort, wordt nooit door een directoryaanmelding overgenomen.</p>
@@ -22,7 +22,7 @@
 <h2 id="settings">Instellingen</h2>
 <ul>
   <li><b>Netwerk en toegang</b> — de console- en agentpoort, de netwerken die elk ervan mogen bereiken, het openbaar agentadres.</li>
-  <li><b>Aanmelden en beveiliging</b> — sessieduur, na hoeveel mislukte aanmeldingen een adres wordt geblokkeerd, en het opheffen van een blokkering.</li>
+  <li><b>Aanmelden en beveiliging</b> — sessieduur, na hoeveel mislukte aanmeldingen een adres wordt geblokkeerd, en het opheffen van een blokkering. <b>Vertrouwde API-clients</b>: losse adressen (een IPv4-adres of /32, een IPv6-adres of /128; geen netwerken) van systemen die de REST-API gebruiken, zoals een centrale console. Een onjuist of verlopen API-token vanaf deze adressen blokkeert het adres nooit — ze krijgen <code>401</code> met de reden en hooguit 30 mislukte tokens per minuut worden beantwoord — terwijl aanmeldingen in de browser vanaf deze adressen zoals gewoonlijk beschermd blijven. Wijzigingen worden in het auditlogboek vastgelegd.</li>
   <li><b>Meetgegevens</b> — hoe lang ruwe waarden, 5-minuten- en uurwaarden worden bewaard, en hoeveel ruimte ze innemen.</li>
   <li><b>Certificaat</b> — het eigen certificaat van de console, een dat u uploadt, of een van Let's Encrypt (zie hieronder).</li>
   <li><b>Eigen velden</b> — uw eigen velden voor apparaten (zie Apparaten).</li>

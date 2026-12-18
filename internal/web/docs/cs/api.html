@@ -2,9 +2,19 @@
 <p class="lead">Skripty a jiné systémy přes JSON API čtou zařízení, kontroly, grafy a problémy, potvrzují problémy a plánují údržbu.</p>
 
 <h2 id="tokens">Tokeny</h2>
-<p>Token vytvořte v <a href="/account#api">Můj účet → API tokeny</a>: název a kolik dní platí. Zobrazí se jen jednou. Token jedná za vás, s vaší rolí (token pozorovatele může jen číst); když už ho nepotřebujete, odvolejte ho. Neplatné tokeny se počítají jako neúspěšná přihlášení a na čas adresu zablokují. Když správce uživateli nastaví nové heslo, tokeny tohoto uživatele přestanou fungovat.</p>
+<p>Token vytvořte v <a href="/account#api">Můj účet → API tokeny</a>: název, role a kolik dní platí. Zobrazí se jen jednou; když už ho nepotřebujete, odvolejte ho.</p>
+<ul>
+  <li><b>Potvrzení:</b> nový token se potvrzuje aktuálním kódem z ověřovací aplikace (každý kód funguje jen jednou). Účty bez druhého faktoru WatchZit potvrzují heslem — účty Active Directory / LDAP heslem k adresáři; účty jednotného přihlášení potvrzují jednotným přihlášením z posledních 10 minut (stránka nabízí <b>Znovu se přihlásit přes jednotné přihlášení</b>). Nesprávné odpovědi se počítají jako neúspěšná přihlášení; pět nesprávných odpovědí v jedné relaci ji odhlásí.</li>
+  <li><b>Role:</b> pozorovatel (jen čte), operátor (navíc potvrzuje problémy a plánuje údržbu) nebo správce — nejvýše vaše vlastní role. Token jedná s nižší z rolí: svou vlastní a vaší aktuální. Když se vaše role sníží, sníží se i vaše tokeny, a když vaše role vzroste, žádná práva nezískají.</li>
+  <li><b>Platnost:</b> až 3650 dní, nebo bez omezení. Tokeny účtů Active Directory / LDAP a jednotného přihlášení platí nejvýše 90 dní, protože adresář se neptá při každém požadavku API.</li>
+  <li><b>Kdy tokeny přestanou platit:</b> když správce uživateli nastaví nové heslo, resetuje jeho dvoufázové přihlášení nebo ho vypne, smažou se všechny tokeny uživatele. Správci vidí a odvolávají tokeny uživatele na jeho stránce v části <a href="/users">Uživatelé</a>.</li>
+</ul>
 <p>Posílejte ho v hlavičce; API nikdy nepřijímá cookie relace konzole:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
+
+<h2 id="errors">Neplatné tokeny</h2>
+<p>Nesprávný, odvolaný nebo prošlý token dostane <code>401</code> s hlavičkou, která uvádí důvod: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, nebo <code>error="expired_token"</code> u tokenu po datu konce platnosti (vytvořte nový). Požadavek bez tokenu dostane <code>WWW-Authenticate: Bearer</code>. Neplatné tokeny se počítají jako neúspěšná přihlášení a na čas adresu zablokují (<code>429</code> s <code>Retry-After</code>).</p>
+<p><b>Důvěryhodní klienti API</b> (<a href="/settings/security#trusted-api">Nastavení → Přihlášení a zabezpečení</a>) jsou jednotlivé adresy systémů, které používají API, například centrální konzole: jejich neplatné tokeny adresu nikdy nezablokují, takže jeden špatný token nemůže zablokovat lidi, kteří pracují za stejnou adresou. Místo toho se z takové adresy za minutu odpoví nejvýše na 30 neplatných tokenů; další požadavky dostanou <code>429</code>, dokud minuta neuplyne. Přihlášení v prohlížeči z těchto adres jsou chráněna jako obvykle.</p>
 
 <h2 id="endpoints">Koncové body</h2>
 <table>
@@ -17,5 +27,12 @@
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>potvrzení: <code>{"note": "…"}</code></td></tr>
   <tr><td><code>GET /api/v1/maintenance</code></td><td>okna údržby</td></tr>
   <tr><td><code>POST /api/v1/maintenance</code></td><td>naplánování okna: <code>{"name", "starts_at", "ends_at", "device_ids", "group_ids"}</code></td></tr>
+  <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>okamžité ukončení probíhajícího jednorázového okna; odpovědí je okno. Ukončení okna, které už skončilo, dá stejnou odpověď; naplánované nebo opakované okno dostane <code>409</code> (změňte ho v konzoli)</td></tr>
 </table>
-<p>Časy jsou ve formátu RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Chyby mají tvar <code>{"error": "…"}</code> s odpovídajícím stavem HTTP. Změny se zapisují do protokolu auditu s názvem tokenu.</p>
+<p>Požadavky <code>POST</code> potřebují token s rolí operátora nebo správce. Časy jsou ve formátu RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Chyby mají tvar <code>{"error": "…"}</code> s odpovídajícím stavem HTTP. Změny se zapisují do protokolu auditu s názvem tokenu.</p>
+
+<h2 id="idempotency">Bezpečné opakování: Idempotency-Key</h2>
+<p>Požadavek <code>POST</code> může nést hlavičku <code>Idempotency-Key</code> (až 200 viditelných znaků ASCII, například UUID). WatchZit si odpověď pamatuje 24 hodin pro každý token: když se požadavek pošle znovu se stejným klíčem — například po vypršení časového limitu — dostane stejnou odpověď (s <code>Idempotent-Replayed: true</code>) a nic se neprovede dvakrát, takže opakování nikdy nenaplánuje druhé okno údržby. Stejný klíč s jiným požadavkem dostane <code>422</code>; dokud první požadavek ještě probíhá, opakování dostane <code>409</code>.</p>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
+  -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
+  https://monitor.example.com:8443/api/v1/maintenance</pre>

@@ -8,7 +8,7 @@
   <tr><td>Operater</td><td>upravlja uređajima, proverama, mapama, okidačima, održavanjem, dashboard-ima (ne SNMP profile i ne adresu uređaja kome idu sačuvane lozinke — operater te lozinke nikad ne vidi, pa ne sme ni da ih pošalje drugde)</td></tr>
   <tr><td>Posmatrač</td><td>samo gleda</td></tr>
 </table>
-<p>Svaki korisnik se prijavljuje lozinkom i u dva koraka (aplikacijom za autentifikaciju); kodovi za oporavak pomažu kada se telefon izgubi. Administratori dodaju korisnike u <a href="/users">Korisnici</a>, resetuju lozinke i prijavu u dva koraka. <a href="/audit">Dnevnik aktivnosti</a> beleži svaku promenu; njegovi unosi su povezani u lanac pa se izmene dnevnika vide.</p>
+<p>Svaki korisnik se prijavljuje lozinkom i u dva koraka (aplikacijom za autentifikaciju); kodovi za oporavak pomažu kada se telefon izgubi. Administratori dodaju korisnike u <a href="/users">Korisnici</a>, resetuju lozinke i prijavu u dva koraka. Stranica korisnika prikazuje i njegove API tokene sa ulogom i poslednjom upotrebom; <b>Opozovi</b> odmah prekida token (upisuje se u dnevnik aktivnosti). Postavljanje nove lozinke, resetovanje prijave u dva koraka ili onemogućavanje korisnika briše sve njegove tokene. <a href="/audit">Dnevnik aktivnosti</a> beleži svaku promenu; njegovi unosi su povezani u lanac pa se izmene dnevnika vide.</p>
 
 <h2 id="directory">Active Directory / LDAP i jedinstvena prijava</h2>
 <p>Pored lokalnih naloga, korisnici mogu da se prijave nalogom iz direktorijuma. Lokalni nalozi uvek rade, pa administrator može da se prijavi i kada direktorijum ili provajder identiteta ne radi. Korisničko ime lokalnog naloga prijava iz direktorijuma nikada ne preuzima.</p>
@@ -22,7 +22,7 @@
 <h2 id="settings">Podešavanja</h2>
 <ul>
   <li><b>Mreža i pristup</b> — portovi konzole i agenata, mreže koje smeju do njih, javna adresa za agente.</li>
-  <li><b>Prijava i bezbednost</b> — trajanje sesije, koliko neuspelih prijava blokira adresu i uklanjanje blokade.</li>
+  <li><b>Prijava i bezbednost</b> — trajanje sesije, koliko neuspelih prijava blokira adresu i uklanjanje blokade. <b>Pouzdani API klijenti</b>: pojedinačne adrese (IPv4 adresa ili /32, IPv6 adresa ili /128; bez mreža) sistema koji koriste REST API, na primer centralne konzole. Pogrešan ili istekao API token sa njih nikad ne blokira adresu — dobijaju <code>401</code> sa razlogom i odgovara se na najviše 30 neuspelih tokena u minutu — dok prijave u pregledaču sa njih ostaju zaštićene kao i obično. Izmene se upisuju u dnevnik aktivnosti.</li>
   <li><b>Podaci merenja</b> — koliko se čuvaju sirove vrednosti, vrednosti po 5 minuta i po satu, i koliko prostora zauzimaju.</li>
   <li><b>Sertifikat</b> — sopstveni sertifikat konzole, sertifikat koji učitate, ili sertifikat od Let's Encrypt-a (vidi niže).</li>
   <li><b>Prilagođena polja</b> — vaša polja za uređaje (vidi Uređaji).</li>

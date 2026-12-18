@@ -2,9 +2,19 @@
 <p class="lead">Scripts e outros sistemas leem dispositivos, verificações, gráficos e problemas, reconhecem problemas e planeiam manutenções através de uma API JSON.</p>
 
 <h2 id="tokens">Tokens</h2>
-<p>Crie um token em <a href="/account#api">Minha conta → Tokens de API</a>: um nome e quantos dias é válido. É mostrado uma única vez. Um token age em seu nome, com a sua função (o token de um observador só pode ler); revogue-o quando já não for necessário. Tokens inválidos contam como inícios de sessão falhados e bloqueiam o endereço durante algum tempo. Quando um administrador define uma nova palavra-passe para um utilizador, os tokens desse utilizador deixam de funcionar.</p>
+<p>Crie um token em <a href="/account#api">Minha conta → Tokens de API</a>: um nome, uma função e quantos dias é válido. É mostrado uma única vez; revogue-o quando já não for necessário.</p>
+<ul>
+  <li><b>Confirmação:</b> um token novo é confirmado com um código atual da sua aplicação de autenticação (cada código funciona uma vez). As contas sem o segundo fator do WatchZit confirmam com a sua palavra-passe; nas contas de Active Directory / LDAP, a palavra-passe do diretório; as contas de início de sessão único confirmam com um início de sessão único dos últimos 10 minutos (a página oferece <b>Iniciar sessão novamente com o início de sessão único</b>). As respostas erradas contam como inícios de sessão falhados; cinco respostas erradas numa sessão terminam-na.</li>
+  <li><b>Função:</b> observador (só lê), operador (também reconhece problemas e planeia manutenções) ou administrador — no máximo a sua própria função. Um token age com a menor entre a sua função e a sua função atual: se a sua função for reduzida, os seus tokens também são reduzidos, e nunca ganham direitos quando a sua função aumenta.</li>
+  <li><b>Validade:</b> até 3650 dias, ou sem limite. Os tokens de contas de Active Directory / LDAP e de início de sessão único são válidos no máximo 90 dias, porque o diretório não é consultado em cada pedido à API.</li>
+  <li><b>Quando os tokens deixam de funcionar:</b> quando um administrador define uma nova palavra-passe para o utilizador, repõe o início de sessão em dois passos do utilizador ou desativa o utilizador, todos os tokens do utilizador são eliminados. Os administradores veem e revogam os tokens de um utilizador na página do utilizador em <a href="/users">Usuários</a>.</li>
+</ul>
 <p>Envie-o num cabeçalho; a API nunca aceita o cookie de sessão da consola:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
+
+<h2 id="errors">Tokens falhados</h2>
+<p>Um token errado, revogado ou expirado recebe <code>401</code> com um cabeçalho que indica o motivo: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, ou <code>error="expired_token"</code> para um token que passou a data de fim (crie um novo). Um pedido sem token recebe <code>WWW-Authenticate: Bearer</code>. Os tokens falhados contam como inícios de sessão falhados e bloqueiam o endereço durante algum tempo (<code>429</code> com <code>Retry-After</code>).</p>
+<p>Os <b>clientes de API de confiança</b> (<a href="/settings/security#trusted-api">Configurações → Início de sessão e segurança</a>) são endereços únicos de sistemas que usam a API, como uma consola central: os seus tokens falhados nunca bloqueiam o endereço, pelo que um token errado não pode bloquear as pessoas que trabalham atrás do mesmo endereço. Em vez disso, são respondidos no máximo 30 tokens falhados por minuto a partir de um endereço destes; os pedidos seguintes recebem <code>429</code> até o minuto terminar. Os inícios de sessão no browser a partir destes endereços são protegidos como habitualmente.</p>
 
 <h2 id="endpoints">Endpoints</h2>
 <table>
@@ -17,5 +27,12 @@
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>reconhecer: <code>{"note": "…"}</code></td></tr>
   <tr><td><code>GET /api/v1/maintenance</code></td><td>janelas de manutenção</td></tr>
   <tr><td><code>POST /api/v1/maintenance</code></td><td>planear uma: <code>{"name", "starts_at", "ends_at", "device_ids", "group_ids"}</code></td></tr>
+  <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>terminar agora uma janela única em curso; a resposta é a janela. Terminar uma janela que já terminou dá a mesma resposta; uma janela agendada ou repetida recebe <code>409</code> (altere-a na consola)</td></tr>
 </table>
-<p>Os tempos estão em RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Os erros são <code>{"error": "…"}</code> com o estado HTTP correspondente. As alterações ficam registadas no log de auditoria com o nome do token.</p>
+<p>Os pedidos <code>POST</code> precisam de um token com a função de operador ou administrador. Os tempos estão em RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Os erros são <code>{"error": "…"}</code> com o estado HTTP correspondente. As alterações ficam registadas no log de auditoria com o nome do token.</p>
+
+<h2 id="idempotency">Repetições seguras: Idempotency-Key</h2>
+<p>Um <code>POST</code> pode levar um cabeçalho <code>Idempotency-Key</code> (até 200 caracteres ASCII visíveis, por exemplo um UUID). O WatchZit guarda a resposta durante 24 horas por token: quando o pedido é enviado novamente com a mesma chave — após um tempo limite esgotado, por exemplo — recebe a mesma resposta (com <code>Idempotent-Replayed: true</code>) e nada é feito duas vezes, pelo que uma repetição nunca planeia uma segunda janela de manutenção. A mesma chave com um pedido diferente recebe <code>422</code>; enquanto o primeiro pedido ainda está em curso, uma repetição recebe <code>409</code>.</p>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
+  -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
+  https://monitor.example.com:8443/api/v1/maintenance</pre>

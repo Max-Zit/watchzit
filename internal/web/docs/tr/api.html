@@ -2,9 +2,19 @@
 <p class="lead">Betikler ve diğer sistemler bir JSON API üzerinden cihazları, kontrolleri, grafikleri ve sorunları okur, sorunları üstlenir ve bakım planlar.</p>
 
 <h2 id="tokens">Belirteçler</h2>
-<p><a href="/account#api">Hesabım → API belirteçleri</a> altında bir belirteç oluşturun: bir ad ve kaç gün geçerli olduğu. Bir kez gösterilir. Belirteç sizin adınıza, sizin rolünüzle çalışır (bir izleyicinin belirteci yalnızca okuyabilir); artık gerekmediğinde iptal edin. Başarısız belirteçler başarısız girişler gibi sayılır ve adresi bir süreliğine engeller. Bir yönetici bir kullanıcıya yeni parola belirlediğinde o kullanıcının token'ları çalışmaz olur.</p>
+<p><a href="/account#api">Hesabım → API belirteçleri</a> altında bir belirteç oluşturun: bir ad, bir rol ve kaç gün geçerli olduğu. Bir kez gösterilir; artık gerekmediğinde iptal edin.</p>
+<ul>
+  <li><b>Onay:</b> yeni bir belirteç, kimlik doğrulama uygulamanızdaki güncel bir kodla onaylanır (her kod bir kez çalışır). WatchZit'in ikinci adımını kullanmayan hesaplar parolalarıyla onaylar — Active Directory / LDAP hesapları için dizin parolası; çoklu oturum açma hesapları son 10 dakika içindeki bir çoklu oturum açma ile onaylar (sayfa <b>Çoklu oturum açma ile yeniden oturum aç</b> seçeneğini sunar). Yanlış yanıtlar başarısız girişler gibi sayılır; bir oturumda beş yanlış yanıt oturumu kapatır.</li>
+  <li><b>Rol:</b> izleyici (yalnızca okur), operatör (ayrıca sorunları üstlenir ve bakım planlar) veya yönetici — en fazla kendi rolünüz. Belirteç, kendi rolü ile mevcut rolünüzden düşük olanıyla çalışır: rolünüz düşürülürse belirteçleriniz de düşürülür ve rolünüz yükseldiğinde asla yetki kazanmazlar.</li>
+  <li><b>Geçerlilik:</b> en fazla 3650 gün veya süresiz. Active Directory / LDAP ve çoklu oturum açma hesaplarının belirteçleri en fazla 90 gün geçerlidir, çünkü dizine her API isteğinde sorulmaz.</li>
+  <li><b>Belirteçler ne zaman durur:</b> bir yönetici kullanıcıya yeni bir parola belirlediğinde, kullanıcının iki adımlı girişini sıfırladığında veya kullanıcıyı devre dışı bıraktığında, kullanıcının tüm belirteçleri silinir. Yöneticiler bir kullanıcının belirteçlerini <a href="/users">Kullanıcılar</a> altında kullanıcının sayfasında görür ve iptal eder.</li>
+</ul>
 <p>Belirteci bir başlıkta gönderin; API konsolun oturum çerezini hiçbir zaman kabul etmez:</p>
 <pre>curl -H "Authorization: Bearer wzat_…" https://monitor.example.com:8443/api/v1/status</pre>
+
+<h2 id="errors">Başarısız belirteçler</h2>
+<p>Yanlış, iptal edilmiş veya süresi dolmuş bir belirteç, nedenini belirten bir başlıkla <code>401</code> alır: <code>WWW-Authenticate: Bearer error="invalid_token"</code> veya bitiş tarihi geçmiş bir belirteç için <code>error="expired_token"</code> (yeni bir tane oluşturun). Belirteçsiz bir istek <code>WWW-Authenticate: Bearer</code> alır. Başarısız belirteçler başarısız girişler gibi sayılır ve adresi bir süreliğine engeller (<code>Retry-After</code> ile <code>429</code>).</p>
+<p><b>Güvenilir API istemcileri</b> (<a href="/settings/security#trusted-api">Ayarlar → Giriş ve güvenlik</a>), API'yi kullanan sistemlerin (örneğin merkezi bir konsolun) tek adresleridir: başarısız belirteçleri adresi asla engellemez, böylece tek bir hatalı belirteç aynı adresin arkasında çalışan kişileri dışarıda bırakamaz. Bunun yerine böyle bir adresten dakikada en fazla 30 başarısız belirtece yanıt verilir; sonraki istekler dakika bitene kadar <code>429</code> alır. Bu adreslerden tarayıcıda yapılan girişler her zamanki gibi korunur.</p>
 
 <h2 id="endpoints">Uç noktalar</h2>
 <table>
@@ -17,5 +27,12 @@
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>üstlenme: <code>{"note": "…"}</code></td></tr>
   <tr><td><code>GET /api/v1/maintenance</code></td><td>bakım pencereleri</td></tr>
   <tr><td><code>POST /api/v1/maintenance</code></td><td>bir tane planlama: <code>{"name", "starts_at", "ends_at", "device_ids", "group_ids"}</code></td></tr>
+  <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>süren tek seferlik bir pencereyi şimdi sonlandırır; yanıt penceredir. Zaten sona ermiş bir pencereyi sonlandırmak aynı yanıtı verir; planlanmış veya yinelenen bir pencere <code>409</code> alır (konsolda değiştirin)</td></tr>
 </table>
-<p>Zamanlar RFC 3339 biçimindedir (<code>2026-11-01T22:00:00+01:00</code>). Hatalar, uygun bir HTTP durumuyla <code>{"error": "…"}</code> şeklindedir. Değişiklikler belirtecin adıyla denetim günlüğüne yazılır.</p>
+<p><code>POST</code> istekleri operatör veya yönetici rolüne sahip bir belirteç gerektirir. Zamanlar RFC 3339 biçimindedir (<code>2026-11-01T22:00:00+01:00</code>). Hatalar, uygun bir HTTP durumuyla <code>{"error": "…"}</code> şeklindedir. Değişiklikler belirtecin adıyla denetim günlüğüne yazılır.</p>
+
+<h2 id="idempotency">Güvenli yeniden denemeler: Idempotency-Key</h2>
+<p>Bir <code>POST</code>, bir <code>Idempotency-Key</code> başlığı taşıyabilir (en fazla 200 görünür ASCII karakteri, örneğin bir UUID). WatchZit yanıtı belirteç başına 24 saat saklar: istek aynı anahtarla yeniden gönderildiğinde — örneğin bir zaman aşımından sonra — aynı yanıtı alır (<code>Idempotent-Replayed: true</code> ile) ve hiçbir şey iki kez yapılmaz; böylece bir yeniden deneme asla ikinci bir bakım penceresi planlamaz. Aynı anahtar farklı bir istekle <code>422</code> alır; ilk istek hâlâ çalışırken bir yeniden deneme <code>409</code> alır.</p>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
+  -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
+  https://monitor.example.com:8443/api/v1/maintenance</pre>

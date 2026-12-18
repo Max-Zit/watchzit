@@ -8,7 +8,7 @@
   <tr><td>Operador</td><td>gerir dispositivos, verificações, mapas, gatilhos, manutenções, painéis (não os perfis SNMP nem o endereço de um dispositivo para onde vão palavras-passe guardadas — o operador nunca vê essas palavras-passe, por isso não as pode enviar para outro lado)</td></tr>
   <tr><td>Observador</td><td>apenas ver</td></tr>
 </table>
-<p>Cada utilizador inicia sessão com uma palavra-passe e com o início de sessão em dois passos (uma aplicação de autenticação); os códigos de recuperação ajudam quando o telemóvel se perde. Os administradores adicionam utilizadores em <a href="/users">Usuários</a> e repõem palavras-passe e o início de sessão em dois passos. O <a href="/audit">Log de auditoria</a> regista todas as alterações; as suas entradas estão encadeadas, pelo que qualquer alteração ao log se nota.</p>
+<p>Cada utilizador inicia sessão com uma palavra-passe e com o início de sessão em dois passos (uma aplicação de autenticação); os códigos de recuperação ajudam quando o telemóvel se perde. Os administradores adicionam utilizadores em <a href="/users">Usuários</a> e repõem palavras-passe e o início de sessão em dois passos. A página de um utilizador também lista os tokens de API do utilizador com a respetiva função e último uso; <b>Revogar</b> termina um de imediato (fica registado no log de auditoria). Definir uma nova palavra-passe, repor o início de sessão em dois passos ou desativar o utilizador elimina todos os tokens do utilizador. O <a href="/audit">Log de auditoria</a> regista todas as alterações; as suas entradas estão encadeadas, pelo que qualquer alteração ao log se nota.</p>
 
 <h2 id="directory">Active Directory / LDAP e início de sessão único</h2>
 <p>Além das contas locais, os utilizadores podem iniciar sessão com uma conta de diretório. As contas locais continuam sempre a funcionar, para que um administrador possa iniciar sessão quando o diretório ou o fornecedor de identidade estiver em baixo. Um nome de utilizador que pertence a uma conta local nunca é assumido por um início de sessão do diretório.</p>
@@ -22,7 +22,7 @@
 <h2 id="settings">Configurações</h2>
 <ul>
   <li><b>Rede e acesso</b> — as portas da consola e dos agentes, as redes autorizadas a chegar a cada uma, o endereço público para agentes.</li>
-  <li><b>Início de sessão e segurança</b> — duração da sessão, quantos inícios de sessão falhados bloqueiam um endereço, e levantar um bloqueio.</li>
+  <li><b>Início de sessão e segurança</b> — duração da sessão, quantos inícios de sessão falhados bloqueiam um endereço, e levantar um bloqueio. <b>Clientes de API de confiança</b>: endereços únicos (um endereço IPv4 ou /32, um endereço IPv6 ou /128; sem redes) de sistemas que usam a API REST, como uma consola central. Um token de API errado ou expirado vindo deles nunca bloqueia o endereço — recebem <code>401</code> com o motivo e são respondidos no máximo 30 tokens falhados por minuto — enquanto os inícios de sessão no browser a partir deles continuam protegidos como habitualmente. As alterações ficam registadas no log de auditoria.</li>
   <li><b>Dados de medição</b> — durante quanto tempo são guardados os valores em bruto, de 5 minutos e horários, e quanto espaço ocupam.</li>
   <li><b>Certificado</b> — o certificado próprio da consola, um que carregue, ou um da Let's Encrypt (ver abaixo).</li>
   <li><b>Campos personalizados</b> — os seus próprios campos para dispositivos (consulte Dispositivos).</li>

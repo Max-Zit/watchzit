@@ -8,7 +8,7 @@
   <tr><td>Operator</td><td>zarządzać urządzeniami, sprawdzeniami, mapami, wyzwalaczami, konserwacją, pulpitami (bez profili SNMP i bez adresu urządzenia, do którego trafiają zapisane hasła — operator nigdy nie widzi tych haseł, więc nie może ich wysłać gdzie indziej)</td></tr>
   <tr><td>Obserwator</td><td>tylko przeglądać</td></tr>
 </table>
-<p>Każdy użytkownik loguje się hasłem i logowaniem dwuskładnikowym (aplikacja uwierzytelniająca); kody odzyskiwania pomagają po utracie telefonu. Administratorzy dodają użytkowników w sekcji <a href="/users">Użytkownicy</a>, resetują hasła i logowanie dwuskładnikowe. <a href="/audit">Dziennik audytu</a> zapisuje każdą zmianę; jego wpisy są ze sobą powiązane łańcuchowo, więc zmiany w dzienniku są widoczne.</p>
+<p>Każdy użytkownik loguje się hasłem i logowaniem dwuskładnikowym (aplikacja uwierzytelniająca); kody odzyskiwania pomagają po utracie telefonu. Administratorzy dodają użytkowników w sekcji <a href="/users">Użytkownicy</a>, resetują hasła i logowanie dwuskładnikowe. Strona użytkownika pokazuje też jego tokeny API z rolą i ostatnim użyciem; <b>Odwołaj</b> natychmiast kończy token (zapisywane w dzienniku audytu). Ustawienie nowego hasła, zresetowanie logowania dwuskładnikowego lub wyłączenie użytkownika usuwa wszystkie jego tokeny. <a href="/audit">Dziennik audytu</a> zapisuje każdą zmianę; jego wpisy są ze sobą powiązane łańcuchowo, więc zmiany w dzienniku są widoczne.</p>
 
 <h2 id="directory">Active Directory / LDAP i logowanie jednokrotne</h2>
 <p>Oprócz kont lokalnych użytkownicy mogą logować się kontem katalogowym. Konta lokalne działają zawsze, więc administrator może się zalogować, nawet gdy katalog lub dostawca tożsamości nie działa. Nazwa użytkownika należąca do konta lokalnego nigdy nie zostanie przejęta przez logowanie katalogowe.</p>
@@ -22,7 +22,7 @@
 <h2 id="settings">Ustawienia</h2>
 <ul>
   <li><b>Sieć i dostęp</b> — porty konsoli i agentów, sieci, z których można się z nimi łączyć, publiczny adres dla agentów.</li>
-  <li><b>Logowanie i bezpieczeństwo</b> — długość sesji, liczba nieudanych logowań blokująca adres oraz zdejmowanie blokady.</li>
+  <li><b>Logowanie i bezpieczeństwo</b> — długość sesji, liczba nieudanych logowań blokująca adres oraz zdejmowanie blokady. <b>Zaufani klienci API</b>: pojedyncze adresy (adres IPv4 lub /32, adres IPv6 lub /128; bez sieci) systemów korzystających z REST API, np. centralnej konsoli. Błędny lub wygasły token API z nich nigdy nie blokuje adresu — otrzymują <code>401</code> z przyczyną, a na minutę obsługiwanych jest najwyżej 30 nieudanych tokenów — natomiast logowania w przeglądarce z nich pozostają chronione jak zwykle. Zmiany trafiają do dziennika audytu.</li>
   <li><b>Dane pomiarowe</b> — jak długo przechowywane są wartości surowe, 5-minutowe i godzinowe oraz ile zajmują miejsca.</li>
   <li><b>Certyfikat</b> — własny certyfikat konsoli, przesłany przez ciebie lub z Let's Encrypt (zobacz niżej).</li>
   <li><b>Pola własne</b> — twoje własne pola urządzeń (zobacz Urządzenia).</li>

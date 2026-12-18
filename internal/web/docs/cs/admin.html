@@ -8,7 +8,7 @@
   <tr><td>Operátor</td><td>spravovat zařízení, kontroly, mapy, spouštěče, údržbu, nástěnky (ne profily SNMP a ne adresu zařízení, kterému jdou uložená hesla — ta hesla operátor nevidí, takže je nesmí poslat jinam)</td></tr>
   <tr><td>Pozorovatel</td><td>jen se dívat</td></tr>
 </table>
-<p>Každý uživatel se přihlašuje heslem a dvoufázovým přihlášením (ověřovací aplikace); záložní kódy pomohou při ztrátě telefonu. Správci přidávají uživatele v části <a href="/users">Uživatelé</a> a resetují hesla a dvoufázové přihlášení. <a href="/audit">Protokol auditu</a> zaznamenává každou změnu; jeho záznamy jsou zřetězené, takže změny v protokolu jsou poznat.</p>
+<p>Každý uživatel se přihlašuje heslem a dvoufázovým přihlášením (ověřovací aplikace); záložní kódy pomohou při ztrátě telefonu. Správci přidávají uživatele v části <a href="/users">Uživatelé</a> a resetují hesla a dvoufázové přihlášení. Stránka uživatele také uvádí jeho API tokeny s rolí a posledním použitím; <b>Odvolat</b> token okamžitě ukončí (zapíše se do protokolu auditu). Nastavení nového hesla, reset dvoufázového přihlášení nebo vypnutí uživatele smaže všechny jeho tokeny. <a href="/audit">Protokol auditu</a> zaznamenává každou změnu; jeho záznamy jsou zřetězené, takže změny v protokolu jsou poznat.</p>
 
 <h2 id="directory">Active Directory / LDAP a jednotné přihlášení</h2>
 <p>Kromě místních účtů se uživatelé mohou přihlašovat adresářovým účtem. Místní účty fungují vždy, takže se správce přihlásí, i když adresář nebo poskytovatel identity nefunguje. Uživatelské jméno, které patří místnímu účtu, adresářové přihlášení nikdy nepřevezme.</p>
@@ -22,7 +22,7 @@
 <h2 id="settings">Nastavení</h2>
 <ul>
   <li><b>Síť a přístup</b> — porty konzole a agentů, sítě, ze kterých se k nim smí připojit, veřejná adresa pro agenty.</li>
-  <li><b>Přihlášení a zabezpečení</b> — délka relace, kolik neúspěšných přihlášení adresu zablokuje, a rušení blokování.</li>
+  <li><b>Přihlášení a zabezpečení</b> — délka relace, kolik neúspěšných přihlášení adresu zablokuje, a rušení blokování. <b>Důvěryhodní klienti API</b>: jednotlivé adresy (adresa IPv4 nebo /32, adresa IPv6 nebo /128; žádné sítě) systémů, které používají REST API, například centrální konzole. Nesprávný nebo prošlý API token z nich adresu nikdy nezablokuje — dostanou <code>401</code> s důvodem a za minutu se odpoví nejvýše na 30 neplatných tokenů — zatímco přihlášení v prohlížeči z nich zůstávají chráněna jako obvykle. Změny se zapisují do protokolu auditu.</li>
   <li><b>Naměřená data</b> — jak dlouho se uchovávají surové, pětiminutové a hodinové hodnoty a kolik zabírají místa.</li>
   <li><b>Certifikát</b> — vlastní certifikát konzole, vámi nahraný nebo od Let's Encrypt (viz níže).</li>
   <li><b>Vlastní pole</b> — vaše vlastní pole zařízení (viz Zařízení).</li>
