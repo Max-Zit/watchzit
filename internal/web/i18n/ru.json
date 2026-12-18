@@ -939,6 +939,8 @@
   "One step per line: GET or POST, the address, then after | the expected status, the text the page must contain and the form data. {secret} in the form data is the password below. Cookies are kept from step to step, so a sign-in stays signed in.": "Один шаг на строку: GET или POST, адрес, затем после | ожидаемый статус, текст, который должна содержать страница, и данные формы. {secret} в данных формы — пароль ниже. Cookie сохраняются между шагами, поэтому вход остаётся активным.",
   "One to three, separated by commas.": "От одного до трёх, через запятую.",
   "Online": "В сети",
+  "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Принимать недоверенные сертификаты в проверке с сохранённым паролем может только администратор: пароль ушёл бы любому ответившему серверу.",
+  "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Изменить способ резервного копирования или забыть ключ хоста может только администратор: копирование использует сохранённый пароль или ключ.",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "Выбрать профиль SNMP может только администратор: его пароль отправляется на адрес устройства.",
   "Only by hand": "Только вручную",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "Их соединяют только неработающие кабели или кабели, заблокированные spanning tree: сейчас трафик там не идёт.",

@@ -939,6 +939,8 @@
   "One step per line: GET or POST, the address, then after | the expected status, the text the page must contain and the form data. {secret} in the form data is the password below. Cookies are kept from step to step, so a sign-in stays signed in.": "每行一个步骤：GET 或 POST、地址，然后在 | 之后是预期状态、页面必须包含的文本和表单数据。表单数据中的 {secret} 是下面的密码。Cookie 在各步骤间保留，因此登录状态会保持。",
   "One to three, separated by commas.": "一到三个，用逗号分隔。",
   "Online": "在线",
+  "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "只有管理员可以在保存了密码的检查上接受不受信任的证书：否则密码会发往任何应答的服务器。",
+  "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "只有管理员可以更改备份的运行方式或忘记主机密钥：备份使用已保存的密码或密钥。",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "只有管理员可以选择 SNMP 配置文件：其密码会发送到设备的地址。",
   "Only by hand": "仅手动",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "只有已断开或被生成树阻塞的线缆连接它们：目前没有流量经过。",

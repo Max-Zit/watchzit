@@ -939,6 +939,8 @@
   "One step per line: GET or POST, the address, then after | the expected status, the text the page must contain and the form data. {secret} in the form data is the password below. Cookies are kept from step to step, so a sign-in stays signed in.": "Jedan korak po redu: GET ili POST, adresa, pa posle | očekivani status, tekst koji stranica mora da sadrži i podaci forme. {secret} u podacima forme je lozinka ispod. Kolačići se čuvaju od koraka do koraka, pa prijava ostaje aktivna.",
   "One to three, separated by commas.": "Jedan do tri, odvojeni zarezima.",
   "Online": "Povezan",
+  "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Samo administrator može da prihvati sertifikate kojima se ne veruje na proveri sa sačuvanom lozinkom: lozinka bi otišla bilo kom serveru koji odgovori.",
+  "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Samo administrator može da promeni kako backup radi ili da zaboravi host ključ: backup koristi sačuvanu lozinku ili ključ.",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "SNMP profil može da izabere samo administrator: njegova lozinka ide na adresu uređaja.",
   "Only by hand": "Samo ručno",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "Spajaju ih samo kablovi koji ne rade ili ih spanning tree blokira: sada tuda ne prolazi saobraćaj.",

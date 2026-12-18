@@ -5,7 +5,7 @@
 <table>
   <tr><th>Role</th><th>Smí</th></tr>
   <tr><td>Správce</td><td>vše, včetně uživatelů a nastavení</td></tr>
-  <tr><td>Operátor</td><td>spravovat zařízení, kontroly, mapy, spouštěče, údržbu, nástěnky (ne profily SNMP a ne adresu zařízení, kterému jdou uložená hesla — ta hesla operátor nevidí, takže je nesmí poslat jinam)</td></tr>
+  <tr><td>Operátor</td><td>spravovat zařízení, kontroly, mapy, spouštěče, údržbu, nástěnky (ne profily SNMP a ne adresu zařízení, kterému jdou uložená hesla — ta hesla operátor nevidí, takže je nesmí poslat jinam; ani to, jak běží záloha konfigurace s uloženým heslem nebo klíčem, ani její klíč hostitele, ani přijímání nedůvěryhodných certifikátů u kontroly s uloženým heslem)</td></tr>
   <tr><td>Pozorovatel</td><td>jen se dívat</td></tr>
 </table>
 <p>Každý uživatel se přihlašuje heslem a dvoufázovým přihlášením (ověřovací aplikace); záložní kódy pomohou při ztrátě telefonu. Správci přidávají uživatele v části <a href="/users">Uživatelé</a> a resetují hesla a dvoufázové přihlášení. Stránka uživatele také uvádí jeho API tokeny s rolí a posledním použitím; <b>Odvolat</b> token okamžitě ukončí (zapíše se do protokolu auditu). Nastavení nového hesla, reset dvoufázového přihlášení nebo vypnutí uživatele smaže všechny jeho tokeny. <a href="/audit">Protokol auditu</a> zaznamenává každou změnu; jeho záznamy jsou zřetězené, takže změny v protokolu jsou poznat.</p>

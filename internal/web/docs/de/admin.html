@@ -5,7 +5,7 @@
 <table>
   <tr><th>Rolle</th><th>Darf</th></tr>
   <tr><td>Administrator</td><td>alles, einschließlich Benutzer und Einstellungen</td></tr>
-  <tr><td>Operator</td><td>Geräte, Prüfungen, Karten, Trigger, Wartung und Dashboards verwalten (nicht die SNMP-Profile und nicht die Adresse eines Geräts, an das gespeicherte Passwörter gehen — der Operator sieht diese Passwörter nicht und darf sie daher nicht anderswohin schicken)</td></tr>
+  <tr><td>Operator</td><td>Geräte, Prüfungen, Karten, Trigger, Wartung und Dashboards verwalten (nicht die SNMP-Profile und nicht die Adresse eines Geräts, an das gespeicherte Passwörter gehen — der Operator sieht diese Passwörter nicht und darf sie daher nicht anderswohin schicken; auch nicht, wie eine Konfigurationssicherung mit gespeichertem Passwort oder Schlüssel läuft, ihren Host-Schlüssel oder das Akzeptieren nicht vertrauenswürdiger Zertifikate bei einer Prüfung mit gespeichertem Passwort)</td></tr>
   <tr><td>Betrachter</td><td>nur ansehen</td></tr>
 </table>
 <p>Jeder Benutzer meldet sich mit einem Passwort und der Zwei-Faktor-Anmeldung (einer Authenticator-App) an; Wiederherstellungscodes helfen, wenn das Telefon verloren geht. Administratoren fügen Benutzer unter <a href="/users">Benutzer</a> hinzu und setzen Passwörter und die Zwei-Faktor-Anmeldung zurück. Die Seite eines Benutzers listet außerdem seine API-Token mit ihrer Rolle und letzten Verwendung auf; <b>Widerrufen</b> beendet eines sofort (wird ins Prüfprotokoll geschrieben). Ein neues Passwort setzen, die Zwei-Faktor-Anmeldung zurücksetzen oder den Benutzer deaktivieren löscht alle Tokens des Benutzers. Das <a href="/audit">Prüfprotokoll</a> zeichnet jede Änderung auf; seine Einträge sind verkettet, sodass Änderungen am Protokoll auffallen.</p>

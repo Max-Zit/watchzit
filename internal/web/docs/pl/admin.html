@@ -5,7 +5,7 @@
 <table>
   <tr><th>Rola</th><th>Może</th></tr>
   <tr><td>Administrator</td><td>wszystko, łącznie z użytkownikami i ustawieniami</td></tr>
-  <tr><td>Operator</td><td>zarządzać urządzeniami, sprawdzeniami, mapami, wyzwalaczami, konserwacją, pulpitami (bez profili SNMP i bez adresu urządzenia, do którego trafiają zapisane hasła — operator nigdy nie widzi tych haseł, więc nie może ich wysłać gdzie indziej)</td></tr>
+  <tr><td>Operator</td><td>zarządzać urządzeniami, sprawdzeniami, mapami, wyzwalaczami, konserwacją, pulpitami (bez profili SNMP i bez adresu urządzenia, do którego trafiają zapisane hasła — operator nigdy nie widzi tych haseł, więc nie może ich wysłać gdzie indziej; ani sposobu wykonywania kopii konfiguracji z zapisanym hasłem lub kluczem, ani jej klucza hosta, ani akceptowania niezaufanych certyfikatów przy sprawdzeniu z zapisanym hasłem)</td></tr>
   <tr><td>Obserwator</td><td>tylko przeglądać</td></tr>
 </table>
 <p>Każdy użytkownik loguje się hasłem i logowaniem dwuskładnikowym (aplikacja uwierzytelniająca); kody odzyskiwania pomagają po utracie telefonu. Administratorzy dodają użytkowników w sekcji <a href="/users">Użytkownicy</a>, resetują hasła i logowanie dwuskładnikowe. Strona użytkownika pokazuje też jego tokeny API z rolą i ostatnim użyciem; <b>Odwołaj</b> natychmiast kończy token (zapisywane w dzienniku audytu). Ustawienie nowego hasła, zresetowanie logowania dwuskładnikowego lub wyłączenie użytkownika usuwa wszystkie jego tokeny. <a href="/audit">Dziennik audytu</a> zapisuje każdą zmianę; jego wpisy są ze sobą powiązane łańcuchowo, więc zmiany w dzienniku są widoczne.</p>

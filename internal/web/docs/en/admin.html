@@ -5,7 +5,7 @@
 <table>
   <tr><th>Role</th><th>May</th></tr>
   <tr><td>Administrator</td><td>everything, including users and settings</td></tr>
-  <tr><td>Operator</td><td>manage devices, checks, maps, triggers, maintenance, dashboards (not the SNMP profiles, and not the address of a device that stored passwords go to — an operator never sees those passwords, so may not send them elsewhere)</td></tr>
+  <tr><td>Operator</td><td>manage devices, checks, maps, triggers, maintenance, dashboards (not the SNMP profiles, and not the address of a device that stored passwords go to — an operator never sees those passwords, so may not send them elsewhere; not how a configuration backup with a saved password or key runs or its host key, and not accepting untrusted certificates on a check with a saved password)</td></tr>
   <tr><td>Viewer</td><td>look only</td></tr>
 </table>
 <p>Every user signs in with a password and two-factor sign-in (an authenticator app); recovery codes help when the phone is lost. Administrators add users under <a href="/users">Users</a>, reset passwords and two-factor sign-in. A user's page also lists the user's API tokens with their role and last use; <b>Revoke</b> ends one at once (written to the audit log). Setting a new password, resetting two-factor sign-in or disabling the user deletes all of the user's tokens. <a href="/audit">Audit log</a> records every change; its entries are chained so changes to the log show.</p>

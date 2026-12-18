@@ -114,6 +114,32 @@ func (s *Server) NightlyBackups(ctx context.Context) {
 	}
 }
 
+// errBackupAdmin: the saved password or key of a configuration backup goes
+// to whatever the backup runs, so an operator may run the backup as it is
+// set up and switch it on or off, but only an administrator changes how it
+// runs (method, command, user, port) or forgets the host key (which would
+// let the next backup trust any machine at that address).
+const errBackupAdmin = "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key."
+
+// lockedBackup returns the backup settings of a device when they hold a
+// saved password or key and the signed-in user is not an administrator
+// (nil: the user may change them). A read error locks too.
+func (s *Server) lockedBackup(r *http.Request, dev int64) *store.DeviceBackup {
+	if userFrom(r).IsAdmin() {
+		return nil
+	}
+	b, err := s.store.DeviceBackupOf(r.Context(), dev)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return &store.DeviceBackup{DeviceID: dev, Method: "?"}
+	case b.HasSecret || b.HasKey:
+		return b
+	}
+	return nil
+}
+
 func (s *Server) handleBackupSettings(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r, "id")
 	if !ok {
@@ -132,6 +158,16 @@ func (s *Server) handleBackupSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	b := store.DeviceBackup{DeviceID: id, Enabled: r.FormValue("enabled") == "1", Method: r.FormValue("method"), Port: formInt(r, "port"),
 		User: r.FormValue("user"), Secret: r.FormValue("secret"), Key: strings.TrimSpace(r.FormValue("key")), Command: r.FormValue("command")}
+	// an operator who replaces every saved credential brings their own
+	ownSecret := b.Secret != "" || r.FormValue("clear_secret") == "1"
+	ownKey := b.Key != "" || r.FormValue("clear_key") == "1"
+	if old := s.lockedBackup(r, id); old != nil && !((ownSecret || !old.HasSecret) && (ownKey || !old.HasKey)) {
+		if b.Method != old.Method || b.Port != old.Port || strings.TrimSpace(b.User) != old.User ||
+			(b.Method == "command" && strings.TrimSpace(b.Command) != old.Command) {
+			s.redirectErr(w, r, back, errBackupAdmin)
+			return
+		}
+	}
 	if err := s.store.SaveDeviceBackup(r.Context(), b, r.FormValue("clear_secret") == "1", r.FormValue("clear_key") == "1"); err != nil {
 		s.redirectErr(w, r, back, storeErr(err))
 		return
@@ -149,6 +185,10 @@ func (s *Server) handleBackupRun(w http.ResponseWriter, r *http.Request) {
 	}
 	back := "/devices/" + strconv.FormatInt(id, 10) + "#backup"
 	if r.FormValue("do") == "forget-key" {
+		if s.lockedBackup(r, id) != nil {
+			s.redirectErr(w, r, back, errBackupAdmin)
+			return
+		}
 		_ = s.store.ForgetHostKey(r.Context(), id)
 		s.audit(r, "backup.hostkey", "device:"+strconv.FormatInt(id, 10), "saved SSH host key forgotten")
 		s.redirect(w, r, back, "The next backup saves the host key it sees.")

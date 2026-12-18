@@ -339,7 +339,7 @@
               <div class="cols">{{if ne .Params.Vendor "fortigate"}}<label>{{$.T "User name"}}<input name="user" value="{{.Params.User}}" maxlength="64" autocomplete="off"></label>{{end}}<label>{{if eq .Params.Vendor "fortigate"}}{{$.T "API token"}}{{else}}{{$.T "Password"}}{{end}} <small>{{$.T "saved; empty keeps it"}}</small><input name="secret" type="password" autocomplete="new-password"></label></div>
               <div class="cols"><label>{{$.T "Port"}}<input type="number" name="port" value="{{.Params.Port}}" min="1" max="65535"></label></div>
               {{if or (eq .Params.Vendor "routeros") (eq .Params.Vendor "capsman")}}<label class="check"><input type="checkbox" name="tls" value="1" {{if .Params.TLS}}checked{{end}}>{{$.T "HTTPS (www-ssl service, port 443)"}}</label>{{end}}{{end}}
-              {{if or (eq .Type "http") (eq .Type "web_scenario") (eq .Type "tls") (eq .Type "routeros") (eq .Type "jsonapi") (eq .Type "hypervisor") (eq .Type "winrm") (eq .Type "port_security") (eq .Type "wireless")}}<label class="check"><input type="checkbox" name="insecure" value="1" {{if .Params.Insecure}}checked{{end}}>{{$.T "Accept certificates that are not trusted (self-signed)"}}</label>{{end}}
+              {{if or (eq .Type "http") (eq .Type "web_scenario") (eq .Type "tls") (eq .Type "routeros") (eq .Type "jsonapi") (eq .Type "hypervisor") (eq .Type "winrm") (eq .Type "port_security") (eq .Type "wireless")}}{{if and .Params.Secret (not .Params.Insecure) (not $.User.IsAdmin)}}<label class="check"><input type="checkbox" disabled>{{$.T "Accept certificates that are not trusted (self-signed)"}}</label><small class="muted">{{$.T "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers."}}</small>{{else}}<label class="check"><input type="checkbox" name="insecure" value="1" {{if .Params.Insecure}}checked{{end}}>{{$.T "Accept certificates that are not trusted (self-signed)"}}</label>{{end}}{{end}}
               <label>{{$.T "Interval (seconds)"}}<input type="number" name="interval" value="{{.IntervalS}}" min="10" max="3600" required></label>
               <label>{{$.T "Timeout (ms)"}}<input type="number" name="timeout_ms" value="{{.Params.TimeoutMS}}" min="100" max="30000" required></label>
               <label class="check"><input type="checkbox" name="paused" value="1" {{if .Paused}}checked{{end}}>{{$.T "Paused"}}</label>
@@ -524,7 +524,7 @@
   </details>
   {{end}}
 </section>
-{{if .User.CanWrite}}{{$b := .Data.Backup}}
+{{if .User.CanWrite}}{{$b := .Data.Backup}}{{$lock := and $b (not .User.IsAdmin) (or $b.HasSecret $b.HasKey)}}
 <section class="panel" id="backup">
   <h2>{{template "icon" "file"}}{{.T "Configuration backups"}}</h2>
   {{if $b}}
@@ -533,7 +533,7 @@
     {{with $b.LastError}}<br><span class="warntext">{{.}}</span>{{end}}</p>
   <div class="row">
     <form method="post" action="/devices/{{$d.ID}}/backup/run"><button class="secondary sm">{{template "icon" "refresh"}}{{.T "Back up now"}}</button></form>
-    {{if $b.HostKey}}<form method="post" action="/devices/{{$d.ID}}/backup/run" data-confirm="{{.T "Forget the saved SSH host key? The next backup trusts the key it sees."}}"><input type="hidden" name="do" value="forget-key"><button class="ghost sm" title="{{$b.HostKey}}">{{.T "Forget host key"}}</button></form>{{end}}
+    {{if and $b.HostKey (not $lock)}}<form method="post" action="/devices/{{$d.ID}}/backup/run" data-confirm="{{.T "Forget the saved SSH host key? The next backup trusts the key it sees."}}"><input type="hidden" name="do" value="forget-key"><button class="ghost sm" title="{{$b.HostKey}}">{{.T "Forget host key"}}</button></form>{{end}}
   </div>
   {{end}}
   {{if .Data.Versions}}
@@ -549,12 +549,13 @@
   {{end}}
   <details class="mt"{{if not $b}} open{{end}}><summary>{{if $b}}{{.T "Settings"}}{{else}}{{.T "Back up the configuration of this device every night over SSH"}}{{end}}</summary>
   <form method="post" action="/devices/{{$d.ID}}/backup" class="stack mt" autocomplete="off">
+    {{if $lock}}<p class="small muted">{{.T "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key."}}</p>{{end}}
     <div class="cols">
-      <label>{{.T "Method"}}<select name="method" data-switch="bkmethod">{{range .Data.Methods}}<option value="{{.}}" {{if and $b (eq . $b.Method)}}selected{{end}}>{{backupMethod $ .}}</option>{{end}}</select></label>
-      <label>{{.T "SSH user"}}<input name="user" value="{{if $b}}{{$b.User}}{{end}}" required maxlength="100"></label>
-      <label>{{.T "SSH port"}}<input type="number" name="port" value="{{if $b}}{{$b.Port}}{{else}}22{{end}}" min="1" max="65535"></label>
+      <label>{{.T "Method"}}{{if $lock}}<input type="hidden" name="method" value="{{$b.Method}}">{{end}}<select {{if $lock}}disabled{{else}}name="method"{{end}} data-switch="bkmethod">{{range .Data.Methods}}<option value="{{.}}" {{if and $b (eq . $b.Method)}}selected{{end}}>{{backupMethod $ .}}</option>{{end}}</select></label>
+      <label>{{.T "SSH user"}}<input name="user" value="{{if $b}}{{$b.User}}{{end}}" required maxlength="100" {{if $lock}}readonly{{end}}></label>
+      <label>{{.T "SSH port"}}<input type="number" name="port" value="{{if $b}}{{$b.Port}}{{else}}22{{end}}" min="1" max="65535" {{if $lock}}readonly{{end}}></label>
     </div>
-    <label data-show="bkmethod" data-when="command">{{.T "Command"}}<input name="command" value="{{if $b}}{{$b.Command}}{{end}}" maxlength="500" placeholder="cat /etc/config/network" class="mono"></label>
+    <label data-show="bkmethod" data-when="command">{{.T "Command"}}<input name="command" value="{{if $b}}{{$b.Command}}{{end}}" maxlength="500" placeholder="cat /etc/config/network" class="mono" {{if $lock}}readonly{{end}}></label>
     <div class="cols">
       <label>{{.T "Password"}} {{if and $b $b.HasSecret}}<small>{{.T "empty: keep the saved one"}}</small>{{end}}<input type="password" name="secret" maxlength="500" autocomplete="new-password"></label>
       <label>{{.T "Private key (PEM)"}} <small>{{.T "optional"}}{{if and $b $b.HasKey}} · {{.T "empty: keep the saved one"}}{{end}}</small><textarea name="key" rows="2" class="mono small" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea></label>

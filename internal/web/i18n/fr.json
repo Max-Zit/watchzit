@@ -939,6 +939,8 @@
   "One step per line: GET or POST, the address, then after | the expected status, the text the page must contain and the form data. {secret} in the form data is the password below. Cookies are kept from step to step, so a sign-in stays signed in.": "Une étape par ligne : GET ou POST, l'adresse, puis après | le statut attendu, le texte que la page doit contenir et les données du formulaire. {secret} dans les données du formulaire est le mot de passe ci-dessous. Les cookies sont conservés d'une étape à l'autre, une connexion reste donc active.",
   "One to three, separated by commas.": "Un à trois, séparés par des virgules.",
   "Online": "En ligne",
+  "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Seul un administrateur peut accepter des certificats non approuvés sur un contrôle avec un mot de passe enregistré : le mot de passe irait à n'importe quel serveur qui répond.",
+  "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Seul un administrateur peut modifier le déroulement de la sauvegarde ou oublier la clé d'hôte : elle utilise le mot de passe ou la clé enregistrés.",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "Seul un administrateur peut choisir le profil SNMP : son mot de passe est envoyé à l'adresse de l'appareil.",
   "Only by hand": "Seulement à la main",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "Seuls des câbles en panne ou bloqués par le spanning tree les relient : aucun trafic n'y passe actuellement.",

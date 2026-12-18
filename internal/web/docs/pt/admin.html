@@ -5,7 +5,7 @@
 <table>
   <tr><th>Função</th><th>Pode</th></tr>
   <tr><td>Administrador</td><td>tudo, incluindo utilizadores e configurações</td></tr>
-  <tr><td>Operador</td><td>gerir dispositivos, verificações, mapas, gatilhos, manutenções, painéis (não os perfis SNMP nem o endereço de um dispositivo para onde vão palavras-passe guardadas — o operador nunca vê essas palavras-passe, por isso não as pode enviar para outro lado)</td></tr>
+  <tr><td>Operador</td><td>gerir dispositivos, verificações, mapas, gatilhos, manutenções, painéis (não os perfis SNMP nem o endereço de um dispositivo para onde vão palavras-passe guardadas — o operador nunca vê essas palavras-passe, por isso não as pode enviar para outro lado; nem a forma como corre uma cópia da configuração com palavra-passe ou chave guardada nem a sua chave do anfitrião, nem aceitar certificados não confiáveis numa verificação com palavra-passe guardada)</td></tr>
   <tr><td>Observador</td><td>apenas ver</td></tr>
 </table>
 <p>Cada utilizador inicia sessão com uma palavra-passe e com o início de sessão em dois passos (uma aplicação de autenticação); os códigos de recuperação ajudam quando o telemóvel se perde. Os administradores adicionam utilizadores em <a href="/users">Usuários</a> e repõem palavras-passe e o início de sessão em dois passos. A página de um utilizador também lista os tokens de API do utilizador com a respetiva função e último uso; <b>Revogar</b> termina um de imediato (fica registado no log de auditoria). Definir uma nova palavra-passe, repor o início de sessão em dois passos ou desativar o utilizador elimina todos os tokens do utilizador. O <a href="/audit">Log de auditoria</a> regista todas as alterações; as suas entradas estão encadeadas, pelo que qualquer alteração ao log se nota.</p>

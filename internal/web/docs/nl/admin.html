@@ -5,7 +5,7 @@
 <table>
   <tr><th>Rol</th><th>Mag</th></tr>
   <tr><td>Beheerder</td><td>alles, ook gebruikers en instellingen</td></tr>
-  <tr><td>Operator</td><td>apparaten, controles, kaarten, triggers, onderhoud en dashboards beheren (niet de SNMP-profielen en niet het adres van een apparaat waar opgeslagen wachtwoorden naartoe gaan — een operator ziet die wachtwoorden nooit en mag ze dus niet elders heen sturen)</td></tr>
+  <tr><td>Operator</td><td>apparaten, controles, kaarten, triggers, onderhoud en dashboards beheren (niet de SNMP-profielen en niet het adres van een apparaat waar opgeslagen wachtwoorden naartoe gaan — een operator ziet die wachtwoorden nooit en mag ze dus niet elders heen sturen; ook niet hoe een configuratieback-up met een opgeslagen wachtwoord of sleutel loopt of de hostsleutel ervan, en niet het accepteren van niet-vertrouwde certificaten bij een controle met een opgeslagen wachtwoord)</td></tr>
   <tr><td>Kijker</td><td>alleen kijken</td></tr>
 </table>
 <p>Elke gebruiker meldt zich aan met een wachtwoord en aanmelden in twee stappen (een authenticator-app); herstelcodes helpen als de telefoon kwijt is. Beheerders voegen gebruikers toe onder <a href="/users">Gebruikers</a> en resetten wachtwoorden en het aanmelden in twee stappen. De pagina van een gebruiker toont ook diens API-tokens met hun rol en laatste gebruik; <b>Intrekken</b> beëindigt er direct een (vastgelegd in het auditlogboek). Een nieuw wachtwoord instellen, het aanmelden in twee stappen resetten of de gebruiker uitschakelen verwijdert alle tokens van de gebruiker. Het <a href="/audit">Auditlogboek</a> legt elke wijziging vast; de vermeldingen zijn aan elkaar geketend, zodat wijzigingen in het logboek zichtbaar worden.</p>

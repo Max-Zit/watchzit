@@ -105,6 +105,7 @@
   <li>Jede Version zeigt die Änderungen gegenüber der vorherigen (+ hinzugefügte, − entfernte Zeilen, mit <b>Ganze Konfiguration</b> für alles) und lässt sich als Textdatei herunterladen.</li>
   <li>Änderungen und Fehler werden in das Protokoll des Geräts geschrieben (Tag <code>config-backup</code>), sodass ein Protokoll-Trigger dafür eine Benachrichtigung senden kann.</li>
   <li>Betrachter sehen weder die Konfigurationen noch die Sicherungseinstellungen.</li>
+  <li>Enthält die Sicherung ein gespeichertes Passwort oder einen Schlüssel, kann ein Operator sie ausführen und ein- oder ausschalten, aber nur ein Administrator ändert Methode, Befehl, Benutzer oder Port oder vergisst den Host-Schlüssel — sonst könnte das gespeicherte Passwort einen anderen Befehl ausführen oder an einen anderen Rechner gehen. Ein Operator, der sein eigenes Passwort (und seinen Schlüssel) eingibt, darf alles ändern.</li>
 </ul>
 
 <h2 id="hypervisor">Hypervisoren</h2>

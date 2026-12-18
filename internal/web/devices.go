@@ -537,6 +537,8 @@ var (
 	errAddrSecret = errors.New("only an administrator can change the address: the device's checks, SNMP profile or configuration backup send stored passwords to it").Error()
 )
 
+const errInsecureSecret = "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers."
+
 func (s *Server) secretsGuard(r *http.Request, dev *store.Device, in store.DeviceInput) string {
 	if userFrom(r).IsAdmin() {
 		return ""
@@ -684,6 +686,13 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	r.Form.Set("type", c.Type)
 	in := checkInput(r)
+	// the saved password would go to whoever answers without a trusted
+	// certificate: only an administrator turns that on (an operator who
+	// types a new password sends their own)
+	if in.Params.Insecure && !c.Params.Insecure && c.Params.Secret != "" && in.Params.Secret == "" && !userFrom(r).IsAdmin() {
+		s.redirectErr(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), errInsecureSecret)
+		return
+	}
 	if err := s.store.UpdateCheck(r.Context(), c.ID, in); err != nil {
 		s.redirectErr(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), storeErr(err))
 		return

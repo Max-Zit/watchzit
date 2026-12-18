@@ -5,7 +5,7 @@
 <table>
   <tr><th>Uloga</th><th>Sme</th></tr>
   <tr><td>Administrator</td><td>sve, uključujući korisnike i podešavanja</td></tr>
-  <tr><td>Operater</td><td>upravlja uređajima, proverama, mapama, okidačima, održavanjem, dashboard-ima (ne SNMP profile i ne adresu uređaja kome idu sačuvane lozinke — operater te lozinke nikad ne vidi, pa ne sme ni da ih pošalje drugde)</td></tr>
+  <tr><td>Operater</td><td>upravlja uređajima, proverama, mapama, okidačima, održavanjem, dashboard-ima (ne SNMP profile i ne adresu uređaja kome idu sačuvane lozinke — operater te lozinke nikad ne vidi, pa ne sme ni da ih pošalje drugde; ni to kako radi backup konfiguracije sa sačuvanom lozinkom ili ključem ni njegov host ključ, ni prihvatanje sertifikata kojima se ne veruje na proveri sa sačuvanom lozinkom)</td></tr>
   <tr><td>Posmatrač</td><td>samo gleda</td></tr>
 </table>
 <p>Svaki korisnik se prijavljuje lozinkom i u dva koraka (aplikacijom za autentifikaciju); kodovi za oporavak pomažu kada se telefon izgubi. Administratori dodaju korisnike u <a href="/users">Korisnici</a>, resetuju lozinke i prijavu u dva koraka. Stranica korisnika prikazuje i njegove API tokene sa ulogom i poslednjom upotrebom; <b>Opozovi</b> odmah prekida token (upisuje se u dnevnik aktivnosti). Postavljanje nove lozinke, resetovanje prijave u dva koraka ili onemogućavanje korisnika briše sve njegove tokene. <a href="/audit">Dnevnik aktivnosti</a> beleži svaku promenu; njegovi unosi su povezani u lanac pa se izmene dnevnika vide.</p>

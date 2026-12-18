@@ -939,6 +939,8 @@
   "One step per line: GET or POST, the address, then after | the expected status, the text the page must contain and the form data. {secret} in the form data is the password below. Cookies are kept from step to step, so a sign-in stays signed in.": "1 行に 1 ステップ: GET または POST、アドレス、続いて | の後に期待するステータス、ページに含まれるべきテキスト、フォームデータ。フォームデータ内の {secret} は下のパスワードです。Cookie はステップ間で保持されるため、サインインは維持されます。",
   "One to three, separated by commas.": "1～3 個をコンマ区切りで。",
   "Online": "オンライン",
+  "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "パスワードが保存されたチェックで信頼されていない証明書を受け入れられるのは管理者だけです。応答したどのサーバーにもパスワードが送られてしまうためです。",
+  "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "バックアップの実行方法の変更とホストキーの消去は管理者だけが行えます。バックアップは保存済みのパスワードまたはキーを使います。",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "SNMP プロファイルを選べるのは管理者だけです。そのパスワードはデバイスのアドレスに送られます。",
   "Only by hand": "手動のみ",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "ダウンしているか、スパニングツリーでブロックされたケーブルでしかつながっていません。現在この経路に通信は流れていません。",

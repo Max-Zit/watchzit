@@ -105,6 +105,7 @@
   <li>Each version shows the changes against the one before (+ added, − removed lines, with <b>Whole configuration</b> for everything) and can be downloaded as a text file.</li>
   <li>Changes and failures are written to the device's log (tag <code>config-backup</code>), so a log trigger can send a notification for them.</li>
   <li>Viewers see neither the configurations nor the backup settings.</li>
+  <li>When the backup holds a saved password or key, an operator can run it and switch it on or off, but only an administrator changes the method, command, user or port or forgets the host key — otherwise the saved password could run another command or go to another machine. An operator who enters their own password (and key) may change everything.</li>
 </ul>
 
 <h2 id="hypervisor">Hypervisors</h2>

@@ -5,7 +5,7 @@
 <table>
   <tr><th>Rol</th><th>Yetkisi</th></tr>
   <tr><td>Yönetici</td><td>kullanıcılar ve ayarlar dahil her şey</td></tr>
-  <tr><td>Operatör</td><td>cihazları, kontrolleri, haritaları, tetikleyicileri, bakımı ve panoları yönetme (SNMP profilleri ve kayıtlı parolaların gittiği bir cihazın adresi hariç — operatör bu parolaları hiç görmez, bu yüzden başka yere de gönderemez)</td></tr>
+  <tr><td>Operatör</td><td>cihazları, kontrolleri, haritaları, tetikleyicileri, bakımı ve panoları yönetme (SNMP profilleri ve kayıtlı parolaların gittiği bir cihazın adresi hariç — operatör bu parolaları hiç görmez, bu yüzden başka yere de gönderemez; kayıtlı parola ya da anahtar kullanan bir yapılandırma yedeklemesinin nasıl çalıştığı ve ana bilgisayar anahtarı ile kayıtlı parolası olan bir kontrolde güvenilmeyen sertifikaların kabulü de hariç)</td></tr>
   <tr><td>İzleyici</td><td>yalnızca görüntüleme</td></tr>
 </table>
 <p>Her kullanıcı bir parola ve iki adımlı girişle (bir kimlik doğrulama uygulaması) oturum açar; telefon kaybolduğunda kurtarma kodları yardımcı olur. Yöneticiler <a href="/users">Kullanıcılar</a> altında kullanıcı ekler, parolaları ve iki adımlı girişi sıfırlar. Bir kullanıcının sayfası, kullanıcının API belirteçlerini rolleri ve son kullanımlarıyla birlikte de listeler; <b>İptal et</b> bir belirteci hemen sonlandırır (denetim günlüğüne yazılır). Yeni bir parola belirlemek, iki adımlı girişi sıfırlamak veya kullanıcıyı devre dışı bırakmak, kullanıcının tüm belirteçlerini siler. <a href="/audit">Denetim günlüğü</a> her değişikliği kaydeder; kayıtları birbirine zincirlenmiştir, böylece günlükte yapılan değişiklikler görünür.</p>
