@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -116,7 +117,10 @@ func disks() []proto.Disk {
 		return nil
 	}
 	var out []proto.Disk
-	for _, d := range strings.Split(windows.UTF16ToString(buf[:n]), "\x00") {
+	// The drives come as one list separated by NULs; UTF16ToString would
+	// stop at the first NUL (only the first drive, often a floppy or a CD),
+	// so the whole list is decoded
+	for _, d := range strings.Split(string(utf16.Decode(buf[:n])), "\x00") {
 		if d == "" {
 			continue
 		}
