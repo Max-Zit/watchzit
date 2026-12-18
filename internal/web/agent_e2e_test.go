@@ -185,9 +185,11 @@ func TestAgentEnrollAndReport(t *testing.T) {
 	if len(askedServices) != 1 || askedServices[0] != "nginx" {
 		t.Fatalf("agent watches %v", askedServices)
 	}
-	if dv, _ := e.st.DeviceByID(ctx, dev); dv.Status != store.StatusWarning {
-		t.Fatalf("device status %s", dv.Status)
-	}
+	// the device status follows its checks a moment later
+	waitFor(t, "device status warning", func() bool {
+		dv, _ := e.st.DeviceByID(ctx, dev)
+		return dv != nil && dv.Status == store.StatusWarning
+	})
 	if r := c.get("/agents"); !strings.Contains(r.body, cfg.Device) || !strings.Contains(r.body, "Servers") {
 		t.Fatal("agents page")
 	}
