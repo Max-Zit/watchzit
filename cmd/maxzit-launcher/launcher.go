@@ -202,7 +202,11 @@ func (l *launcher) command(p *launch.Payload) (string, []string, error) {
 		if prog == "" {
 			return "", nil, fmt.Errorf("the program %s of the tool %s is not on this computer", p.Program, p.Name)
 		}
-		return prog, p.Expand(), nil
+		args, err := p.Expand()
+		if err != nil {
+			return "", nil, err
+		}
+		return prog, args, nil
 	}
 	return "", nil, errors.New("unknown tool")
 }

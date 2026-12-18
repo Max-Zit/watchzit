@@ -120,12 +120,12 @@ func TestArgs(t *testing.T) {
 		t.Fatalf("join: %s", JoinArgs(a))
 	}
 	p := Payload{Args: a, Host: "10.0.0.1", Port: 2222, Device: "sw1"}
-	got := p.Expand()
+	got, _ := p.Expand()
 	if strings.Join(got, "|") != "-ssh|-P|2222|-title=sw1 x" {
 		t.Fatalf("expand without user: %q", got)
 	}
 	p.User = "root"
-	if got := p.Expand(); got[1] != "root@10.0.0.1" {
+	if got, _ := p.Expand(); got[1] != "root@10.0.0.1" {
 		t.Fatalf("expand: %q", got)
 	}
 	if _, err := SplitArgs(`"open`); err == nil {
@@ -133,5 +133,26 @@ func TestArgs(t *testing.T) {
 	}
 	if _, err := SplitArgs(`{host} {secret}`); err == nil {
 		t.Fatal("unknown placeholder accepted")
+	}
+}
+
+// TestExpandNoOptions: a filled-in value never becomes an option of the
+// launched program: a device named "-Fevil" (an ssh config file) in "{name}" refuses
+// the launch, while templates that are options themselves stay fine.
+func TestExpandNoOptions(t *testing.T) {
+	p := Payload{Tool: ToolCustom, Program: `C:\Tools\app.exe`, Args: []string{"-title={name}", "{name}", "{host}"}, Host: "10.0.0.1", Port: 22, Device: "-Fevil"}
+	if err := p.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := p.Expand(); err == nil {
+		t.Fatalf("expanded to an option: %q", a)
+	}
+	p.Device = "sw-1"
+	if a, err := p.Expand(); err != nil || strings.Join(a, "|") != "-title=sw-1|sw-1|10.0.0.1" {
+		t.Fatalf("expand: %q %v", a, err)
+	}
+	p.Args, p.Device = []string{"{name}"}, "-"
+	if _, err := p.Expand(); err == nil {
+		t.Fatal(`a lone "-" let through`)
 	}
 }

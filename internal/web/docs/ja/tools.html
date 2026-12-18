@@ -26,7 +26,7 @@
 <p>プログラムが別の場所にある場合は、そのパスを <code>%APPDATA%\MaxZit Launcher\launcher.json</code> に記述します。Launcher がなくてもリモート デスクトップは使えます：<b>.rdp</b> ボタンで、Windows が開くファイルをダウンロードできます。</p>
 
 <h2 id="own-tools">独自のツール</h2>
-<p><a href="/settings/tools">設定 → ツール</a>では、管理者が組み込みツールをオフにしたり、デバイスの種類ごとに制限したり、独自のツールを追加したりできます：プログラムのパス（例：<code>%ProgramFiles%\Mozilla Firefox\firefox.exe</code>）と、<code>{host}</code>、<code>{port}</code>、<code>{user}</code>、<code>{name}</code> を含む引数を指定します。デバイスごとのユーザー名とポートはデバイスの<b>リモート アクセス</b>で設定します。そこでは、デバイスにないツールのチェックを外したり（Proxmox や Linux サーバーにはリモート デスクトップはありません）、その種類では既定で付かないツールにチェックを入れたりもできます。デバイスページとマップ上のボタンには、チェックを入れたツールだけが表示されます。</p>
+<p><a href="/settings/tools">設定 → ツール</a>では、管理者が組み込みツールをオフにしたり、デバイスの種類ごとに制限したり、独自のツールを追加したりできます：プログラムのパス（例：<code>%ProgramFiles%\Mozilla Firefox\firefox.exe</code>）と、<code>{host}</code>、<code>{port}</code>、<code>{user}</code>、<code>{name}</code> を含む引数を指定します。デバイスごとのユーザー名とポートはデバイスの<b>リモート アクセス</b>で設定します。そこでは、デバイスにないツールのチェックを外したり（Proxmox や Linux サーバーにはリモート デスクトップはありません）、その種類では既定で付かないツールにチェックを入れたりもできます。デバイスページとマップ上のボタンには、チェックを入れたツールだけが表示されます。置き換えた値がプログラムのオプションになることはありません。値のせいで引数が <code>-</code> で始まる場合（<code>{name}</code> に <code>-x</code> という名前のデバイスが入るなど）、ランチャーはツールを起動しません。</p>
 
 <h2 id="device-links">すべてのデバイスのリンク</h2>
 <p>同じく<a href="/settings/tools#links">設定 → ツール</a>の<b>すべてのデバイスのリンク</b>では、ブラウザー上の別のプログラム（たとえば RMMZit や BackupZit）でデバイスを開くボタンを、すべてのデバイスページに追加します。名前とアドレスを指定します。<code>{name}</code>、<code>{address}</code>、<code>{id}</code> は、デバイスの名前、アドレス、番号に置き換えられます。例：<code>https://rmm.example.com:8443/devices?q={name}</code>。使えるのは http:// と https:// のアドレスだけです。</p>

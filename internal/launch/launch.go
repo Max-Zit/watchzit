@@ -268,17 +268,23 @@ func (p *Payload) Check() error {
 }
 
 // Expand fills the placeholders of a custom tool's arguments. Each template
-// stays one argument; an argument that names an empty user is dropped.
-func (p *Payload) Expand() []string {
+// stays one argument; an argument that names an empty user is dropped. A
+// filled-in value never turns an argument into an option of the program:
+// one that starts with "-" when its template does not (a device named
+// "-o…" in "{name}") refuses the launch.
+func (p *Payload) Expand() ([]string, error) {
 	var out []string
-	for _, a := range p.Args {
-		if strings.Contains(a, "{user}") && p.User == "" {
+	for _, t := range p.Args {
+		if strings.Contains(t, "{user}") && p.User == "" {
 			continue
 		}
-		a = strings.NewReplacer("{host}", p.Host, "{port}", strconv.Itoa(p.Port), "{user}", p.User, "{name}", p.Device).Replace(a)
+		a := strings.NewReplacer("{host}", p.Host, "{port}", strconv.Itoa(p.Port), "{user}", p.User, "{name}", p.Device).Replace(t)
+		if strings.HasPrefix(a, "-") && !strings.HasPrefix(t, "-") {
+			return nil, fmt.Errorf("the argument %q would start with \"-\" and be read as an option; rename the device or change the tool's arguments", a)
+		}
 		out = append(out, a)
 	}
-	return out
+	return out, nil
 }
 
 // SplitArgs reads an argument template line as the console's form gives it:

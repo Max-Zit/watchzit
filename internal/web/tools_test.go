@@ -87,7 +87,7 @@ func TestOpenDevicesWithTools(t *testing.T) {
 	custom := ts[len(ts)-1]
 	r = c.get("/devices/1/open/" + itoa(int32(custom.ID)))
 	l, _ = launch.Parse(r.loc)
-	if p, err := l.Verify(pub, e.now); err != nil || p.Tool != launch.ToolCustom || strings.Join(p.Expand(), " ") != "https://10.0.0.1:443/" {
+	if p, err := l.Verify(pub, e.now); err != nil || p.Tool != launch.ToolCustom || strings.Join(expandArgs(t, p), " ") != "https://10.0.0.1:443/" {
 		t.Fatalf("custom link: %v %+v", err, p)
 	}
 	if r := c.post("/settings/tools/" + id["rdp"] + "/delete"); !strings.Contains(c.get(r.loc).body, "only be switched off") {
@@ -111,4 +111,13 @@ func TestOpenDevicesWithTools(t *testing.T) {
 	if err != nil || !pl.Key.Equal(pub) {
 		t.Fatalf("pair link: %v", err)
 	}
+}
+
+func expandArgs(t *testing.T, p *launch.Payload) []string {
+	t.Helper()
+	a, err := p.Expand()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
 }
