@@ -313,19 +313,27 @@ func (s *Store) SetRecoveryCodes(ctx context.Context, userID int64, hashes []str
 // ResetTwoFactor removes the second factor (an administrator does this for
 // a user who lost the phone); the user sets it up again at the next sign-in.
 // The sessions and API tokens of the account end (it may be in wrong hands).
+// All three happen together or not at all.
 func (s *Store) ResetTwoFactor(ctx context.Context, userID int64) error {
-	tag, err := s.db.Exec(ctx, `UPDATE users SET totp_enabled=false, totp_secret='', totp_last_step=0, recovery_codes='{}' WHERE id=$1`, userID)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `UPDATE users SET totp_enabled=false, totp_secret='', totp_last_step=0, recovery_codes='{}' WHERE id=$1`, userID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	if _, err = s.db.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
+	if _, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, userID)
-	return err
+	if _, err = tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // Account sources.
