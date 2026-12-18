@@ -16,6 +16,8 @@ import (
 type recDriver struct {
 	mu  sync.Mutex
 	log []string
+	// ended: SELECT @@TRANCOUNT answers 0 (the query ended the transaction)
+	ended bool
 }
 
 func (d *recDriver) add(s string) {
@@ -45,6 +47,14 @@ func (c *recConn) BeginTx(_ context.Context, o driver.TxOptions) (driver.Tx, err
 	return recTx{c}, nil
 }
 func (c *recConn) QueryContext(_ context.Context, q string, _ []driver.NamedValue) (driver.Rows, error) {
+	if q == "SELECT @@TRANCOUNT" {
+		c.d.add("trancount")
+		n := int64(1)
+		if c.d.ended {
+			n = 0
+		}
+		return &countRows{n: n}, nil
+	}
 	if c.inTx {
 		c.d.add("query in tx")
 	} else {
@@ -86,11 +96,10 @@ func TestSQLQueriesAreRolledBack(t *testing.T) {
 		if err != nil || len(ss) != 1 {
 			t.Fatalf("%s: %v %v", kind, ss, err)
 		}
-		begin := "begin read-only"
+		want := []string{"begin read-only", "query in tx", "rollback"}
 		if kind == MSSQL {
-			begin = "begin"
+			want = []string{"begin", "query in tx", "trancount", "rollback"}
 		}
-		want := []string{begin, "query in tx", "rollback"}
 		if len(d.log) != len(want) {
 			t.Fatalf("%s: %v", kind, d.log)
 		}
@@ -99,5 +108,89 @@ func TestSQLQueriesAreRolledBack(t *testing.T) {
 				t.Fatalf("%s: %v, want %v", kind, d.log, want)
 			}
 		}
+	}
+}
+
+type countRows struct {
+	n    int64
+	done bool
+}
+
+func (r *countRows) Columns() []string { return []string{""} }
+func (r *countRows) Close() error      { return nil }
+func (r *countRows) Next(dest []driver.Value) error {
+	if r.done {
+		return io.EOF
+	}
+	r.done = true
+	dest[0] = r.n
+	return nil
+}
+
+// TestMSSQLTxControlRefused: SQL Server queries that would end the
+// always-rolled-back transaction themselves are refused; the same words in
+// literals, quoted names and comments are fine.
+func TestMSSQLTxControlRefused(t *testing.T) {
+	bad := map[string]string{
+		"SELECT 1; COMMIT":                           "COMMIT",
+		"delete from t; commit tran":                 "COMMIT",
+		"SELECT 1 ROLLBACK":                          "ROLLBACK",
+		"begin tran; update t set a=1":               "BEGIN TRAN",
+		"BEGIN TRANSACTION x":                        "BEGIN TRANSACTION",
+		"BEGIN /* c */ DISTRIBUTED TRANSACTION":      "BEGIN DISTRIBUTED",
+		"save\ttran s1":                              "SAVE TRAN",
+		"SET IMPLICIT_TRANSACTIONS ON":               "SET IMPLICIT_TRANSACTIONS",
+		"SET ANSI_NULLS, IMPLICIT_TRANSACTIONS ON":   "SET IMPLICIT_TRANSACTIONS",
+		"SELECT 'a''b' AS x;COMMIT":                  "COMMIT",
+		"SELECT 1 /* a /* nested */ still */ COMMIT": "COMMIT",
+		"SELECT [a]]b] FROM t\nCOMMIT -- done":       "COMMIT",
+	}
+	for q, want := range bad {
+		if got := mssqlTxControl(q); got != want {
+			t.Errorf("%q: got %q, want %q", q, got, want)
+		}
+	}
+	good := []string{
+		"SELECT time, value FROM t",
+		"SELECT 'COMMIT' AS a, N'rollback' AS b",
+		"SELECT [commit], \"ROLLBACK\" FROM t",
+		"SELECT 1 -- COMMIT\n",
+		"SELECT 1 /* BEGIN TRAN /* x */ COMMIT */",
+		"SELECT committed, rollback_count, begin_time, save_tranx FROM t",
+		"BEGIN SELECT 1 END",
+		"SELECT 'it''s; COMMIT'",
+	}
+	for _, q := range good {
+		if got := mssqlTxControl(q); got != "" {
+			t.Errorf("%q refused: %q", q, got)
+		}
+	}
+
+	old := openDB
+	t.Cleanup(func() { openDB = old })
+	d := &recDriver{}
+	openDB = func(Config) (*sql.DB, error) { return sql.OpenDB(d), nil }
+	now := time.Now()
+	_, err := querySQL(context.Background(), Config{Kind: MSSQL, Address: "db"}, Request{Query: "UPDATE t SET a = 1; COMMIT; SELECT 1", From: now.Add(-time.Hour), To: now})
+	if err == nil || len(d.log) != 0 {
+		t.Fatalf("COMMIT ran: %v %v", err, d.log)
+	}
+	// PostgreSQL and MySQL run read-only transactions; no word check there
+	if _, err := querySQL(context.Background(), Config{Kind: Postgres, Address: "db"}, Request{Query: "SELECT 'x' AS commit", From: now.Add(-time.Hour), To: now}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestMSSQLEndedTxIsAnError: when the transaction was ended anyway (say by
+// a procedure the query calls), the query fails instead of showing data.
+func TestMSSQLEndedTxIsAnError(t *testing.T) {
+	old := openDB
+	t.Cleanup(func() { openDB = old })
+	d := &recDriver{ended: true}
+	openDB = func(Config) (*sql.DB, error) { return sql.OpenDB(d), nil }
+	now := time.Now()
+	_, err := querySQL(context.Background(), Config{Kind: MSSQL, Address: "db"}, Request{Query: "EXEC dbo.report", From: now.Add(-time.Hour), To: now})
+	if err == nil {
+		t.Fatalf("ended transaction not noticed: %v", d.log)
 	}
 }

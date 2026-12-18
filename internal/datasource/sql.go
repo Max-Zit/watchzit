@@ -164,26 +164,54 @@ func querySQL(ctx context.Context, c Config, r Request) ([]Series, error) {
 	}
 	defer db.Close()
 	q := Expand(c.Kind, r.Query, r)
-	// SQL Server's driver has no read-only transactions: there whatever the
-	// query changes is undone by the rollback
+	// SQL Server's driver has no read-only transactions: there the query
+	// runs in a plain transaction that is always rolled back. That is only
+	// an extra safety net (a read-only database user is what protects the
+	// data), and it only holds while the query does not end the transaction
+	// itself: transaction control is refused, and the transaction is checked
+	// to be still open afterwards.
+	if c.Kind == MSSQL {
+		if kw := mssqlTxControl(q); kw != "" {
+			return nil, fmt.Errorf("SQL Server queries may not contain transaction control (%s); give the data source a read-only database user", kw)
+		}
+	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: c.Kind != MSSQL})
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, q)
+	cols, table, err := readTable(ctx, tx, q)
 	if err != nil {
 		return nil, err
+	}
+	if c.Kind == MSSQL {
+		var n int64
+		if err := tx.QueryRowContext(ctx, "SELECT @@TRANCOUNT").Scan(&n); err != nil {
+			return nil, err
+		}
+		if n != 1 {
+			return nil, errors.New("the query ended the transaction it runs in; give the data source a read-only database user")
+		}
+	}
+	return tableSeries(cols, table)
+}
+
+// readTable runs the query and reads its rows (at most MaxRows); the rows
+// are closed when it returns, so the transaction can run another query.
+func readTable(ctx context.Context, tx *sql.Tx, q string) ([]string, [][]any, error) {
+	rows, err := tx.QueryContext(ctx, q)
+	if err != nil {
+		return nil, nil, err
 	}
 	defer rows.Close()
 	cols, err := rows.Columns()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var table [][]any
 	for rows.Next() {
 		if len(table) >= MaxRows {
-			return nil, fmt.Errorf("the query gives more than %d rows; group it by time", MaxRows)
+			return nil, nil, fmt.Errorf("the query gives more than %d rows; group it by time", MaxRows)
 		}
 		vals := make([]any, len(cols))
 		ptrs := make([]any, len(cols))
@@ -191,14 +219,105 @@ func querySQL(ctx context.Context, c Config, r Request) ([]Series, error) {
 			ptrs[i] = &vals[i]
 		}
 		if err := rows.Scan(ptrs...); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		table = append(table, vals)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return tableSeries(cols, table)
+	return cols, table, nil
+}
+
+// mssqlTxControl returns the transaction-control statement a T-SQL batch
+// holds outside string literals, quoted names and comments (COMMIT,
+// ROLLBACK, BEGIN TRAN/TRANSACTION/DISTRIBUTED, SAVE TRAN/TRANSACTION,
+// SET IMPLICIT_TRANSACTIONS), or "" when there is none.
+func mssqlTxControl(q string) string {
+	var words []string
+	for i := 0; i < len(q); {
+		ch := q[i]
+		switch {
+		case ch == '\'' || ch == '"' || ch == '[':
+			end := ch
+			if ch == '[' {
+				end = ']'
+			}
+			i++
+			for i < len(q) {
+				if q[i] == end {
+					if i+1 < len(q) && q[i+1] == end { // doubled: escaped
+						i += 2
+						continue
+					}
+					break
+				}
+				i++
+			}
+			i++
+			words = append(words, "") // a literal separates words
+		case ch == '-' && i+1 < len(q) && q[i+1] == '-':
+			for i < len(q) && q[i] != '\n' {
+				i++
+			}
+		case ch == '/' && i+1 < len(q) && q[i+1] == '*':
+			// T-SQL block comments nest
+			depth := 0
+			for i < len(q) {
+				if q[i] == '/' && i+1 < len(q) && q[i+1] == '*' {
+					depth++
+					i += 2
+				} else if q[i] == '*' && i+1 < len(q) && q[i+1] == '/' {
+					depth--
+					i += 2
+					if depth == 0 {
+						break
+					}
+				} else {
+					i++
+				}
+			}
+		case isWordByte(ch):
+			j := i
+			for j < len(q) && isWordByte(q[j]) {
+				j++
+			}
+			words = append(words, strings.ToUpper(q[i:j]))
+			i = j
+		default:
+			if !strings.ContainsRune(" \t\r\n", rune(ch)) {
+				words = append(words, "") // punctuation separates words
+			}
+			i++
+		}
+	}
+	for k, w := range words {
+		next := ""
+		if k+1 < len(words) {
+			next = words[k+1]
+		}
+		switch w {
+		case "COMMIT", "ROLLBACK":
+			return w
+		case "IMPLICIT_TRANSACTIONS":
+			return "SET IMPLICIT_TRANSACTIONS"
+		case "BEGIN":
+			if next == "TRAN" || next == "TRANSACTION" || next == "DISTRIBUTED" {
+				return "BEGIN " + next
+			}
+		case "SAVE":
+			if next == "TRAN" || next == "TRANSACTION" {
+				return "SAVE " + next
+			}
+		}
+	}
+	return ""
+}
+
+// isWordByte: bytes of T-SQL words and names (UTF-8 bytes count as letters).
+func isWordByte(b byte) bool {
+	return b == '_' || b == '@' || b == '#' || b == '$' || b >= 0x80 ||
+		(b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
 // tableSeries turns rows into series (see querySQL).
