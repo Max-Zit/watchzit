@@ -324,21 +324,24 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			out = append(out, &condition{trigger: t, device: d, detail: downDetail(cs)})
 		}
 	case store.TriggerCheckDown:
-		if downSpeaks(down, t, d, now) {
-			return nil // the device-down problem says it all
-		}
+		// the device-down problem says it all; problems already open stay
+		// open while the device is down (when device-down waits longer,
+		// they opened first: no "resolved" for checks that are still down)
+		quiet := downSpeaks(down, t, d, now)
 		for _, c := range cs {
 			if c.Paused || c.Status != store.StatusDown || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
 				continue
 			}
 			if now.Sub(c.StatusSince) >= time.Duration(t.ForS)*time.Second {
-				out = append(out, &condition{trigger: t, device: d, check: c, detail: c.Name + ": " + c.LastText})
+				cond := &condition{trigger: t, device: d, check: c, detail: c.Name + ": " + c.LastText}
+				if quiet && open[cond.key()] == nil {
+					continue
+				}
+				out = append(out, cond)
 			}
 		}
 	case store.TriggerNoData:
-		if downSpeaks(down, t, d, now) {
-			return nil // the device-down problem says it all
-		}
+		quiet := downSpeaks(down, t, d, now) // as for check-down
 		for _, c := range cs {
 			if c.Paused || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
 				continue
@@ -348,7 +351,11 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 				last = *c.LastRun
 			}
 			if age := now.Sub(last); age >= time.Duration(t.ForS)*time.Second {
-				out = append(out, &condition{trigger: t, device: d, check: c, detail: fmt.Sprintf("%s: no new value for %d min", c.Name, int(age.Minutes()))})
+				cond := &condition{trigger: t, device: d, check: c, detail: fmt.Sprintf("%s: no new value for %d min", c.Name, int(age.Minutes()))}
+				if quiet && open[cond.key()] == nil {
+					continue
+				}
+				out = append(out, cond)
 			}
 		}
 	case store.TriggerMetric:

@@ -94,7 +94,8 @@ func TestCheckDownWithoutDeviceDown(t *testing.T) {
 	}
 
 	// device-down on again, but it waits an hour: the checks are told
-	// meanwhile, then the device-down problem takes over
+	// meanwhile, then the device-down problem joins them (the open
+	// check-down problem stays: the check is still down)
 	changeTrigger(t, e.st, store.TriggerDeviceDown, func(in *store.TriggerInput) { in.Enabled, in.ForS = true, 3600 })
 	eval()
 	if got := titles(); got != "router: Check down" {
@@ -103,7 +104,7 @@ func TestCheckDownWithoutDeviceDown(t *testing.T) {
 	e.now = e.now.Add(time.Hour)
 	down()
 	eval()
-	if got := titles(); got != "router: Device down" {
+	if got := titles(); got != "router: Device down, router: Check down" {
 		t.Fatalf("device-down after its time: %q", got)
 	}
 }
