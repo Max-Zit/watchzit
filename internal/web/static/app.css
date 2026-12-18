@@ -178,6 +178,7 @@ input.narrow { width: 7em; display: block; }
 input.code { font-family: var(--mono); font-size: 18px; letter-spacing: .2em; max-width: 220px; }
 label.check { display: flex; gap: 10px; align-items: center; font-weight: 500; cursor: pointer; }
 label.check:has(> input:disabled) { cursor: not-allowed; }
+label.check + label.check { margin-top: 6px; }
 fieldset.box { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 14px 16px; display: grid; gap: 12px; margin: 0; background: var(--panel-2); min-width: 0; }
 fieldset.box legend { font-weight: 650; font-size: 13px; padding: 0 6px; }
 .checks { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
