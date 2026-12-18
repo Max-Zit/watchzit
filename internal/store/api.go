@@ -15,11 +15,13 @@ import (
 
 // ---- REST API tokens
 
-// APIToken is a token for the REST API; it acts as its user.
+// APIToken is a token for the REST API; it acts as its user, with the lower
+// of its own role and the user's current role.
 type APIToken struct {
 	ID        int64
 	UserID    int64
 	Name      string
+	Role      string
 	CreatedAt time.Time
 	ExpiresAt *time.Time
 	LastUsed  *time.Time
@@ -29,24 +31,88 @@ type APIToken struct {
 // APITokenPrefix starts every API token (easy to recognise in secret scans).
 const APITokenPrefix = "wzat_"
 
-// ErrBadToken is returned for unknown, expired or disabled tokens.
+// ErrBadToken is returned for unknown tokens and tokens of disabled users.
 var ErrBadToken = errors.New("invalid API token")
 
-// CreateAPIToken makes a token for a user; the plain token is returned once.
-func (s *Store) CreateAPIToken(ctx context.Context, userID int64, name string, validDays int) (int64, string, error) {
+// ErrTokenExpired is returned for a known token past its end date.
+var ErrTokenExpired = errors.New("expired API token")
+
+// MaxDirectoryTokenDays: tokens of directory and single sign-on accounts
+// end after at most this many days, because the directory is not asked at
+// every API request (a user removed there keeps no token for long).
+const MaxDirectoryTokenDays = 90
+
+// roleRank orders the roles; unknown ones rank lowest.
+func roleRank(r string) int {
+	switch r {
+	case RoleAdmin:
+		return 2
+	case RoleOperator:
+		return 1
+	}
+	return 0
+}
+
+// RoleAtMost reports whether role r is a known role not above limit.
+func RoleAtMost(r, limit string) bool { return ValidRole(r) && roleRank(r) <= roleRank(limit) }
+
+// EffectiveRole is the lower of two roles (a token's and its user's); an
+// unknown role gives a viewer.
+func EffectiveRole(a, b string) string {
+	if !ValidRole(a) || !ValidRole(b) {
+		return RoleViewer
+	}
+	if roleRank(a) < roleRank(b) {
+		return a
+	}
+	return b
+}
+
+// CheckAPIToken checks a new token's name, role and validity for a user
+// without creating it (role "" = viewer).
+func (s *Store) CheckAPIToken(ctx context.Context, userID int64, name, role string, validDays int) error {
+	_, _, err := s.checkAPIToken(ctx, userID, name, role, validDays)
+	return err
+}
+
+func (s *Store) checkAPIToken(ctx context.Context, userID int64, name, role string, validDays int) (string, string, error) {
 	var err error
 	if name, err = cleanName(name); err != nil {
-		return 0, "", err
+		return "", "", err
+	}
+	if role == "" {
+		role = RoleViewer
+	}
+	if !ValidRole(role) {
+		return "", "", errors.New("unknown role")
+	}
+	var userRole, source string
+	var n int
+	if err := s.db.QueryRow(ctx, `SELECT role, source, (SELECT count(*) FROM api_tokens WHERE user_id=$1) FROM users WHERE id=$1`, userID).
+		Scan(&userRole, &source, &n); err != nil {
+		return "", "", notFound(err)
+	}
+	if !RoleAtMost(role, userRole) {
+		return "", "", errors.New("a token cannot have a higher role than its user")
 	}
 	if validDays < 0 || validDays > 3650 {
-		return 0, "", errors.New("a token can be valid for up to 3650 days (0 = no limit)")
+		return "", "", errors.New("a token can be valid for up to 3650 days (0 = no limit)")
 	}
-	var n int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM api_tokens WHERE user_id=$1`, userID).Scan(&n); err != nil {
-		return 0, "", err
+	if source != SourceLocal && (validDays == 0 || validDays > MaxDirectoryTokenDays) {
+		return "", "", errors.New("tokens of directory and single sign-on accounts are valid for at most 90 days")
 	}
 	if n >= 20 {
-		return 0, "", errors.New("at most 20 API tokens per user")
+		return "", "", errors.New("at most 20 API tokens per user")
+	}
+	return name, role, nil
+}
+
+// CreateAPIToken makes a token for a user; the plain token is returned once.
+// role "" makes a viewer token; it may not be above the user's role.
+func (s *Store) CreateAPIToken(ctx context.Context, userID int64, name, role string, validDays int) (int64, string, error) {
+	name, role, err := s.checkAPIToken(ctx, userID, name, role, validDays)
+	if err != nil {
+		return 0, "", err
 	}
 	tok := APITokenPrefix + auth.RandomToken(30)
 	var exp *time.Time
@@ -55,14 +121,14 @@ func (s *Store) CreateAPIToken(ctx context.Context, userID int64, name string, v
 		exp = &t
 	}
 	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO api_tokens(user_id, name, token_hash, expires_at, created_at) VALUES($1,$2,$3,$4,$5) RETURNING id`,
-		userID, name, auth.HashToken("api", tok), exp, s.now()).Scan(&id)
+	err = s.db.QueryRow(ctx, `INSERT INTO api_tokens(user_id, name, role, token_hash, expires_at, created_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
+		userID, name, role, auth.HashToken("api", tok), exp, s.now()).Scan(&id)
 	return id, tok, err
 }
 
 // APITokens lists a user's tokens.
 func (s *Store) APITokens(ctx context.Context, userID int64) ([]APIToken, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, user_id, name, created_at, expires_at, last_used, last_ip FROM api_tokens WHERE user_id=$1 ORDER BY created_at DESC`, userID)
+	rows, err := s.db.Query(ctx, `SELECT id, user_id, name, role, created_at, expires_at, last_used, last_ip FROM api_tokens WHERE user_id=$1 ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +136,7 @@ func (s *Store) APITokens(ctx context.Context, userID int64) ([]APIToken, error)
 	var out []APIToken
 	for rows.Next() {
 		var t APIToken
-		if err := rows.Scan(&t.ID, &t.UserID, &t.Name, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.LastIP); err != nil {
+		if err := rows.Scan(&t.ID, &t.UserID, &t.Name, &t.Role, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.LastIP); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -86,28 +152,155 @@ func (s *Store) DeleteAPIToken(ctx context.Context, userID, id int64) (string, e
 }
 
 // UserByAPIToken finds the enabled user of a valid token and notes its use.
+// It returns ErrTokenExpired for a known token past its end and ErrBadToken
+// for anything else that is not valid.
 func (s *Store) UserByAPIToken(ctx context.Context, token, ip string) (*User, *APIToken, error) {
 	if !strings.HasPrefix(token, APITokenPrefix) || len(token) > 200 {
 		return nil, nil, ErrBadToken
 	}
 	var t APIToken
-	err := s.db.QueryRow(ctx, `SELECT id, user_id, name, created_at, expires_at FROM api_tokens WHERE token_hash=$1`, auth.HashToken("api", token)).
-		Scan(&t.ID, &t.UserID, &t.Name, &t.CreatedAt, &t.ExpiresAt)
+	err := s.db.QueryRow(ctx, `SELECT id, user_id, name, role, created_at, expires_at FROM api_tokens WHERE token_hash=$1`, auth.HashToken("api", token)).
+		Scan(&t.ID, &t.UserID, &t.Name, &t.Role, &t.CreatedAt, &t.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, ErrBadToken
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	if t.ExpiresAt != nil && s.now().After(*t.ExpiresAt) {
-		return nil, nil, ErrBadToken
-	}
 	u, err := s.UserByID(ctx, t.UserID)
 	if err != nil || u.Disabled {
 		return nil, nil, ErrBadToken
 	}
+	if t.ExpiresAt != nil && s.now().After(*t.ExpiresAt) {
+		return nil, nil, ErrTokenExpired
+	}
 	_, _ = s.db.Exec(ctx, `UPDATE api_tokens SET last_used=$2, last_ip=$3 WHERE id=$1`, t.ID, s.now(), truncate(ip, 64))
 	return u, &t, nil
+}
+
+// ---- Idempotency-Key of API requests
+
+// IdempotencyTTL is how long the answer to a keyed request is kept.
+const IdempotencyTTL = 24 * time.Hour
+
+// idempotencyStale: a first request that has not finished after this long
+// is taken as lost (the server stopped), so a retry may run it again.
+const idempotencyStale = 2 * time.Minute
+
+// Errors of BeginIdempotent.
+var (
+	ErrIdempotencyMismatch = errors.New("this Idempotency-Key was used for another request")
+	ErrIdempotencyBusy     = errors.New("a request with this Idempotency-Key is still running")
+)
+
+// IdempotentAnswer is the stored answer of a keyed request.
+type IdempotentAnswer struct {
+	Status int
+	Body   []byte
+}
+
+// BeginIdempotent claims a key of a token for a request (hash identifies
+// the request). It returns the stored answer when the same request was
+// answered before (nil: the caller runs it and then calls FinishIdempotent
+// or AbortIdempotent), ErrIdempotencyMismatch when the key belongs to
+// another request and ErrIdempotencyBusy while the first one still runs.
+func (s *Store) BeginIdempotent(ctx context.Context, tokenID int64, key, hash string) (*IdempotentAnswer, error) {
+	for range 3 {
+		now := s.now()
+		if _, err := s.db.Exec(ctx, `DELETE FROM api_idempotency WHERE token_id=$1 AND key=$2 AND created_at < $3`, tokenID, key, now.Add(-IdempotencyTTL)); err != nil {
+			return nil, err
+		}
+		tag, err := s.db.Exec(ctx, `INSERT INTO api_idempotency(token_id, key, request_hash, created_at) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, tokenID, key, hash, now)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() == 1 {
+			return nil, nil
+		}
+		var stored string
+		var a IdempotentAnswer
+		err = s.db.QueryRow(ctx, `SELECT request_hash, status, body FROM api_idempotency WHERE token_id=$1 AND key=$2`, tokenID, key).
+			Scan(&stored, &a.Status, &a.Body)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue // removed meanwhile
+		}
+		if err != nil {
+			return nil, err
+		}
+		if stored != hash {
+			return nil, ErrIdempotencyMismatch
+		}
+		if a.Status != 0 {
+			return &a, nil
+		}
+		// still running: take over a first request that was lost long ago
+		tag, err = s.db.Exec(ctx, `UPDATE api_idempotency SET created_at=$3 WHERE token_id=$1 AND key=$2 AND status=0 AND created_at < $4`,
+			tokenID, key, now, now.Add(-idempotencyStale))
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() == 1 {
+			return nil, nil
+		}
+		return nil, ErrIdempotencyBusy
+	}
+	return nil, ErrIdempotencyBusy
+}
+
+// FinishIdempotent stores the answer of a keyed request.
+func (s *Store) FinishIdempotent(ctx context.Context, tokenID int64, key string, status int, body []byte) error {
+	if body == nil {
+		body = []byte{}
+	}
+	_, err := s.db.Exec(ctx, `UPDATE api_idempotency SET status=$3, body=$4 WHERE token_id=$1 AND key=$2`, tokenID, key, status, body)
+	return err
+}
+
+// AbortIdempotent forgets a key whose request failed on the server's side,
+// so a retry runs it again.
+func (s *Store) AbortIdempotent(ctx context.Context, tokenID int64, key string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM api_idempotency WHERE token_id=$1 AND key=$2`, tokenID, key)
+	return err
+}
+
+// PurgeIdempotency deletes answers older than IdempotencyTTL.
+func (s *Store) PurgeIdempotency(ctx context.Context) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM api_idempotency WHERE created_at < $1`, s.now().Add(-IdempotencyTTL))
+	return err
+}
+
+// ---- maintenance over the API
+
+// ErrMaintenanceNotRunning: only a running one-time window can be ended
+// over the API.
+var ErrMaintenanceNotRunning = errors.New("only a running one-time maintenance window can be ended; change a planned or repeating one in the console")
+
+// EndMaintenanceNow ends a running one-time window now. A window that has
+// already ended stays as it is (ended reports whether this call ended it),
+// so the call can be repeated and gives the same answer.
+func (s *Store) EndMaintenanceNow(ctx context.Context, id int64) (m *Maintenance, ended bool, err error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer tx.Rollback(ctx)
+	m = &Maintenance{}
+	err = tx.QueryRow(ctx, `SELECT id, name, starts_at, ends_at, device_ids, group_ids, created_by, created_at, repeat FROM maintenance WHERE id=$1 FOR UPDATE`, id).
+		Scan(&m.ID, &m.Name, &m.StartsAt, &m.EndsAt, &m.DeviceIDs, &m.GroupIDs, &m.CreatedBy, &m.CreatedAt, &m.Repeat)
+	if err != nil {
+		return nil, false, notFound(err)
+	}
+	now := s.now()
+	if m.Repeat != "" || m.StartsAt.After(now) {
+		return m, false, ErrMaintenanceNotRunning
+	}
+	if m.EndsAt.After(now) {
+		if err := tx.QueryRow(ctx, `UPDATE maintenance SET ends_at=GREATEST(starts_at + interval '1 second', $2) WHERE id=$1 RETURNING ends_at`, id, now).Scan(&m.EndsAt); err != nil {
+			return nil, false, err
+		}
+		ended = true
+	}
+	return m, ended, tx.Commit(ctx)
 }
 
 // ---- dashboards

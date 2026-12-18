@@ -1,7 +1,10 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,8 +19,10 @@ import (
 // REST API (/api/v1): JSON for scripts and other systems. A request signs
 // in with a personal API token (Authorization: Bearer wzat_…), never with
 // the console's session cookie, so other web sites cannot use it through a
-// browser. The token acts with its user's role; failed tokens count like
-// failed sign-ins and block the address.
+// browser. A token acts with the lower of its own role and its user's
+// current role. Failed tokens count like failed sign-ins and block the
+// address, except from trusted API clients (Settings → Sign-in and
+// security), which get a small per-minute limit instead.
 
 type ctxAPIKey struct{}
 
@@ -28,8 +33,10 @@ func apiError(w http.ResponseWriter, status int, msg string) {
 // apiHandler serves /api/.
 func (s *Server) apiHandler() http.Handler {
 	mux := http.NewServeMux()
-	read := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.apiAuth(false, h)) }
-	write := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.apiAuth(true, h)) }
+	read := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.apiAuth(store.RoleViewer, h)) }
+	write := func(pattern string, h http.HandlerFunc) {
+		mux.Handle(pattern, s.apiAuth(store.RoleOperator, s.idempotent(h)))
+	}
 	read("GET /api/v1/status", s.apiStatus)
 	read("GET /api/v1/devices", s.apiDevices)
 	read("GET /api/v1/devices/{id}", s.apiDevice)
@@ -38,29 +45,50 @@ func (s *Server) apiHandler() http.Handler {
 	write("POST /api/v1/problems/{id}/ack", s.apiProblemAck)
 	read("GET /api/v1/maintenance", s.apiMaintenance)
 	write("POST /api/v1/maintenance", s.apiMaintenanceCreate)
+	write("POST /api/v1/maintenance/{id}/end", s.apiMaintenanceEnd)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { apiError(w, http.StatusNotFound, "unknown API path") })
 	return mux
 }
 
-// apiAuth checks the token, the address block and the role.
-func (s *Server) apiAuth(needWrite bool, next http.HandlerFunc) http.Handler {
+// apiAuth checks the address, the token and its role: the request needs
+// at least minRole, and the handlers see the user with the token's
+// effective role (never more than the token was given).
+func (s *Server) apiAuth(minRole string, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		ctx := r.Context()
 		ip := clientIP(r)
-		if until := s.guard.blocked(r.Context(), ip); !until.IsZero() {
+		trusted := s.trustedAPIClient(ctx, ip)
+		if trusted {
+			if wait := s.apiFails.wait(ip, s.now()); wait > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+				apiError(w, http.StatusTooManyRequests, "too many failed API tokens from this address; wait a minute")
+				return
+			}
+		} else if until := s.guard.blocked(ctx, ip); !until.IsZero() {
 			w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(until).Seconds())+1))
 			apiError(w, http.StatusTooManyRequests, "too many failed attempts from this address")
 			return
 		}
 		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok {
+			w.Header().Set("WWW-Authenticate", `Bearer`)
 			apiError(w, http.StatusUnauthorized, "send an API token: Authorization: Bearer wzat_…")
 			return
 		}
-		u, t, err := s.store.UserByAPIToken(r.Context(), strings.TrimSpace(tok), ip)
-		if errors.Is(err, store.ErrBadToken) {
-			s.guard.fail(r.Context(), ip, "", "API token")
-			apiError(w, http.StatusUnauthorized, "invalid API token")
+		u, t, err := s.store.UserByAPIToken(ctx, strings.TrimSpace(tok), ip)
+		if errors.Is(err, store.ErrBadToken) || errors.Is(err, store.ErrTokenExpired) {
+			code, msg := "invalid_token", "invalid API token"
+			if errors.Is(err, store.ErrTokenExpired) {
+				code, msg = "expired_token", "the API token has expired"
+			}
+			w.Header().Set("WWW-Authenticate", `Bearer error="`+code+`"`)
+			if trusted {
+				s.apiFails.add(ip, s.now())
+			} else {
+				s.guard.fail(ctx, ip, "", "API token")
+			}
+			apiError(w, http.StatusUnauthorized, msg)
 			return
 		}
 		if err != nil {
@@ -68,14 +96,124 @@ func (s *Server) apiAuth(needWrite bool, next http.HandlerFunc) http.Handler {
 			apiError(w, http.StatusInternalServerError, "internal error")
 			return
 		}
-		if needWrite && !u.CanWrite() {
-			apiError(w, http.StatusForbidden, "this token's user may only read")
+		role := store.EffectiveRole(t.Role, u.Role)
+		if !store.RoleAtMost(minRole, role) {
+			apiError(w, http.StatusForbidden, "this token may only read")
 			return
 		}
-		ctx := context.WithValue(r.Context(), ctxUser, u)
+		eu := *u
+		eu.Role = role
+		ctx = context.WithValue(ctx, ctxUser, &eu)
 		ctx = context.WithValue(ctx, ctxAPIKey{}, t)
 		next(w, r.WithContext(ctx))
 	})
+}
+
+// ---- Idempotency-Key
+
+// maxIdempotencyKey is the longest Idempotency-Key accepted.
+const maxIdempotencyKey = 200
+
+// idempotent lets a client repeat a change safely: with an
+// Idempotency-Key header, the first answer is stored for 24 hours per token
+// and a retry with the same key and the same request gets it again instead
+// of making the change twice. The same key with another request is
+// refused with 422; while the first request runs, a retry gets 409.
+// Without the header nothing changes.
+func (s *Server) idempotent(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get("Idempotency-Key")
+		if key == "" {
+			next(w, r)
+			return
+		}
+		if len(key) > maxIdempotencyKey || strings.IndexFunc(key, func(c rune) bool { return c < 0x21 || c > 0x7e }) >= 0 {
+			apiError(w, http.StatusBadRequest, "the Idempotency-Key must be 1–200 visible ASCII characters")
+			return
+		}
+		t, ok := r.Context().Value(ctxAPIKey{}).(*store.APIToken)
+		if !ok {
+			next(w, r)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxAPIBody+1))
+		if err != nil {
+			apiError(w, http.StatusBadRequest, "the body cannot be read")
+			return
+		}
+		if len(body) > maxAPIBody {
+			apiError(w, http.StatusRequestEntityTooLarge, "the body is too large")
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		h := sha256.New()
+		h.Write([]byte(r.Method + "\n" + r.URL.Path + "\n" + r.URL.RawQuery + "\n"))
+		h.Write(body)
+		hash := hex.EncodeToString(h.Sum(nil))
+		ctx := r.Context()
+		ans, err := s.store.BeginIdempotent(ctx, t.ID, key, hash)
+		switch {
+		case errors.Is(err, store.ErrIdempotencyMismatch):
+			apiError(w, http.StatusUnprocessableEntity, "this Idempotency-Key was already used for another request")
+			return
+		case errors.Is(err, store.ErrIdempotencyBusy):
+			w.Header().Set("Retry-After", "1")
+			apiError(w, http.StatusConflict, "a request with this Idempotency-Key is still running; try again")
+			return
+		case err != nil:
+			s.serverError(w, r, err)
+			return
+		case ans != nil:
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Idempotent-Replayed", "true")
+			w.WriteHeader(ans.Status)
+			_, _ = w.Write(ans.Body) // #nosec G705 -- the stored JSON answer of this API, sent as application/json
+			return
+		}
+		rec := &bufferedResponse{h: http.Header{}}
+		next(rec, r)
+		if rec.status == 0 {
+			rec.status = http.StatusOK
+		}
+		// a failure on the server's side is not kept: a retry runs again
+		ctx = context.WithoutCancel(ctx)
+		if rec.status >= 500 {
+			_ = s.store.AbortIdempotent(ctx, t.ID, key)
+		} else if err := s.store.FinishIdempotent(ctx, t.ID, key, rec.status, rec.buf.Bytes()); err != nil {
+			s.log.Error("storing an idempotent answer", "err", err)
+			_ = s.store.AbortIdempotent(ctx, t.ID, key)
+		}
+		for k, v := range rec.h {
+			w.Header()[k] = v
+		}
+		w.WriteHeader(rec.status)
+		_, _ = w.Write(rec.buf.Bytes())
+	}
+}
+
+// maxAPIBody is the largest JSON body the API reads.
+const maxAPIBody = 64 << 10
+
+// bufferedResponse keeps an answer to store it before it is sent.
+type bufferedResponse struct {
+	h      http.Header
+	status int
+	buf    bytes.Buffer
+}
+
+func (b *bufferedResponse) Header() http.Header { return b.h }
+
+func (b *bufferedResponse) WriteHeader(code int) {
+	if b.status == 0 {
+		b.status = code
+	}
+}
+
+func (b *bufferedResponse) Write(p []byte) (int, error) {
+	if b.status == 0 {
+		b.status = http.StatusOK
+	}
+	return b.buf.Write(p)
 }
 
 // apiAudit records an API change, naming the token.
@@ -311,16 +449,61 @@ func (s *Server) apiMaintenanceCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
 }
 
-// ---- tokens on the account page
-
-func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
-	u := userFrom(r)
-	id, tok, err := s.store.CreateAPIToken(r.Context(), u.ID, r.FormValue("name"), formInt(r, "days"))
-	if err != nil {
-		s.showAccount(w, r, http.StatusBadRequest, &accountData{}, storeErr(err))
+// apiMaintenanceEnd ends a running one-time window now. Ending one that
+// has already ended gives the same answer, so a retry is harmless.
+func (s *Server) apiMaintenanceEnd(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		apiError(w, http.StatusNotFound, "no such maintenance window")
 		return
 	}
-	s.audit(r, "api.token.create", "user:"+strconv.FormatInt(u.ID, 10), "API token #%d %q created", id, r.FormValue("name"))
+	m, ended, err := s.store.EndMaintenanceNow(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		apiError(w, http.StatusNotFound, "no such maintenance window")
+		return
+	case errors.Is(err, store.ErrMaintenanceNotRunning):
+		apiError(w, http.StatusConflict, err.Error())
+		return
+	case err != nil:
+		s.serverError(w, r, err)
+		return
+	}
+	if ended {
+		s.apiAudit(r, "maintenance.end", "maintenance:"+strconv.FormatInt(id, 10), "maintenance %q ended at %s", m.Name, m.EndsAt.Format(time.RFC3339))
+		s.kickAlerts()
+	}
+	writeJSON(w, http.StatusOK, apiMaintenanceJSON{ID: m.ID, Name: m.Name, StartsAt: m.StartsAt, EndsAt: m.EndsAt, DeviceIDs: m.DeviceIDs, GroupIDs: m.GroupIDs, CreatedBy: m.CreatedBy})
+}
+
+// ---- tokens on the account page
+
+// handleAPITokenCreate makes a token after the user confirmed it with a
+// fresh second factor (see stepUp).
+func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	if s.accountLocked(w, r) {
+		return
+	}
+	name, role, days := r.FormValue("name"), r.FormValue("role"), formInt(r, "days")
+	fail := func(msg string) { s.showAccount(w, r, http.StatusBadRequest, &accountData{}, msg) }
+	if err := s.store.CheckAPIToken(r.Context(), u.ID, name, role, days); err != nil {
+		fail(storeErr(err))
+		return
+	}
+	if !s.stepUp(w, r, "API token", r.FormValue("confirm"), fail) {
+		return
+	}
+	id, tok, err := s.store.CreateAPIToken(r.Context(), u.ID, name, role, days)
+	if err != nil {
+		fail(storeErr(err))
+		return
+	}
+	if role == "" {
+		role = store.RoleViewer
+	}
+	s.audit(r, "api.token.create", "user:"+strconv.FormatInt(u.ID, 10), "API token #%d %q created with role %s, valid %d days (0 = no limit), confirmed by %s",
+		id, name, role, days, stepKind(u))
 	s.showAccount(w, r, http.StatusOK, &accountData{NewToken: tok}, "")
 }
 
@@ -338,4 +521,24 @@ func (s *Server) handleAPITokenDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "api.token.delete", "user:"+strconv.FormatInt(u.ID, 10), "API token #%d %q revoked", id, name)
 	s.redirect(w, r, "/account#api", "API token revoked.")
+}
+
+// handleUserTokenRevoke: an administrator revokes a token of a user.
+func (s *Server) handleUserTokenRevoke(w http.ResponseWriter, r *http.Request) {
+	u := s.loadUser(w, r)
+	if u == nil {
+		return
+	}
+	id, ok := pathID(r, "tid")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	name, err := s.store.DeleteAPIToken(r.Context(), u.ID, id)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	s.audit(r, "api.token.revoke", "user:"+u.Username, "API token #%d %q of %s revoked by an administrator", id, name, u.Username)
+	s.redirect(w, r, "/users/"+strconv.FormatInt(u.ID, 10)+"#tokens", "API token revoked.")
 }

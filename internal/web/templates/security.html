@@ -20,6 +20,15 @@
     <div><button class="primary">{{.T "Save"}}</button></div>
   </form>
 </section>
+<section class="panel" id="trusted-api">
+  <h2>{{.T "Trusted API clients"}}</h2>
+  <p class="muted">{{.T "Systems that use the REST API from a fixed address, such as a central console. A wrong or expired API token from these addresses does not block the address; it gets an answer that says why, and at most 30 failed tokens a minute are answered. Sign-ins in the browser from these addresses stay protected as usual."}}</p>
+  <form method="post" action="/settings/security/trusted-api" class="stack">
+    <label>{{.T "Addresses"}}<textarea name="addresses" rows="4" spellcheck="false" placeholder="192.168.1.50">{{range .Data.Trusted}}{{.}}
+{{end}}</textarea><small>{{.T "One address per line: an IPv4 address (or /32) or an IPv6 address (or /128). Networks are not allowed."}}</small></label>
+    <div><button class="primary">{{.T "Save"}}</button></div>
+  </form>
+</section>
 <section class="panel">
   <h2>{{.T "Blocked addresses"}}</h2>
   {{if .Data.Blocks}}

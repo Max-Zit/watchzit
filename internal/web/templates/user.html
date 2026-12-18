@@ -32,4 +32,21 @@
   {{end}}
   {{else}}<p class="muted mt">{{.T "Change your own password on"}} <a href="/account">{{.T "My account"}}</a>.</p>{{end}}
 </section>
+<section class="panel" id="tokens">
+  <h2>{{template "icon" "key"}}{{.T "API tokens"}}</h2>
+  {{if .Data.Tokens}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>{{.T "Name"}}</th><th>{{.T "Role"}}</th><th class="hide-sm">{{.T "Created"}}</th><th>{{.T "Valid until"}}</th><th class="hide-sm">{{.T "Last used"}}</th><th></th></tr></thead>
+    <tbody>{{range .Data.Tokens}}<tr>
+      <td><b>{{.Name}}</b></td>
+      <td class="small">{{$.RoleName .Role}}</td>
+      <td class="hide-sm muted">{{$.Time .CreatedAt}}</td>
+      <td class="small">{{if .ExpiresAt}}{{$.Time .ExpiresAt}}{{else}}{{$.T "no limit"}}{{end}}</td>
+      <td class="hide-sm muted small">{{if .LastUsed}}{{$.Ago .LastUsed}}{{with .LastIP}} · <span class="mono">{{.}}</span>{{end}}{{else}}{{$.T "never"}}{{end}}</td>
+      <td class="actions"><form method="post" action="/users/{{$.Data.U.ID}}/tokens/{{.ID}}/delete" data-confirm="{{$.T "Revoke the API token %s? Scripts using it stop working." .Name}}"><button class="ghost sm">{{$.T "Revoke"}}</button></form></td>
+    </tr>{{end}}</tbody>
+  </table></div>
+  <p class="small muted">{{.T "Disabling the user or resetting the two-factor sign-in also deletes all tokens of the user."}}</p>
+  {{else}}<p class="muted">{{.T "This user has no API tokens."}}</p>{{end}}
+</section>
 {{end}}

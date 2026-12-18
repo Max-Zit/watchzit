@@ -32,11 +32,11 @@ func (e *env) api(token, method, path, body string) resp {
 
 func TestAPI(t *testing.T) {
 	e := newEnv(t)
-	c, _ := e.setupAdmin("192.168.1.10")
+	c, secret := e.setupAdmin("192.168.1.10")
 	c.post("/devices/new", "name", "core", "address", "10.0.0.1", "ping", "1")
 
 	// a token is shown once on the account page
-	r := c.post("/account/tokens", "name", "Script", "days", "30")
+	r := c.post("/account/tokens", "name", "Script", "days", "30", "role", "operator", "confirm", e.code(secret))
 	tok := apiTokenRE.FindString(r.body)
 	if r.code != http.StatusOK || tok == "" {
 		t.Fatalf("token: %d", r.code)
@@ -113,9 +113,9 @@ func TestAPI(t *testing.T) {
 	c.post("/users", "username", "watcher", "password", "watcher password 1", "role", "viewer")
 	v := e.client("192.168.1.30")
 	v.post("/login", "username", "watcher", "password", "watcher password 1")
-	e.enroll(v)
+	vs := e.enroll(v)
 	v.post("/account/password", "current", "watcher password 1", "password", "new watcher pass 1", "password2", "new watcher pass 1")
-	vt := apiTokenRE.FindString(v.post("/account/tokens", "name", "Read", "days", "0").body)
+	vt := apiTokenRE.FindString(v.post("/account/tokens", "name", "Read", "days", "0", "role", "viewer", "confirm", e.code(vs)).body)
 	if r := e.api(vt, "GET", "/api/v1/problems", ""); r.code != http.StatusOK {
 		t.Fatalf("viewer read: %d", r.code)
 	}

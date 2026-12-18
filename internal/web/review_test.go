@@ -138,7 +138,7 @@ func TestPasswordResetEndsTokens(t *testing.T) {
 	admin, _ := e.setupAdmin("192.168.1.10")
 	op := signInOperator(t, e, admin)
 	id := userID(t, e, "op")
-	_, tok, err := e.st.CreateAPIToken(ctx, id, "script", 30)
+	_, tok, err := e.st.CreateAPIToken(ctx, id, "script", "", 30)
 	if err != nil {
 		t.Fatal(err)
 	}

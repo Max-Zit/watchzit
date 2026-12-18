@@ -376,6 +376,7 @@ func run() error {
 				return
 			case <-t.C:
 				_ = st.PurgeSessions(ctx)
+				_ = st.PurgeIdempotency(ctx)
 			}
 		}
 	}()

@@ -58,7 +58,7 @@
 
 <section class="panel" id="api">
   <h2>{{template "icon" "key"}}{{.T "API tokens"}}</h2>
-  <p class="muted">{{.T "Scripts and other systems use the REST API with a token. A token acts as you, with your role; keep it secret and revoke it when it is no longer needed."}}</p>
+  <p class="muted">{{.T "Scripts and other systems use the REST API with a token. A token acts as you, with the role you give it (at most yours); keep it secret and revoke it when it is no longer needed."}}</p>
   {{with .Data.NewToken}}
   <div class="notice-ok panel">
     <p><b>{{$.T "New API token"}}</b> — {{$.T "copy it now: it is shown only once."}}</p>
@@ -68,9 +68,10 @@
   {{end}}
   {{if .Data.Tokens}}
   <div class="table-wrap"><table>
-    <thead><tr><th>{{.T "Name"}}</th><th class="hide-sm">{{.T "Created"}}</th><th>{{.T "Valid until"}}</th><th class="hide-sm">{{.T "Last used"}}</th><th></th></tr></thead>
+    <thead><tr><th>{{.T "Name"}}</th><th>{{.T "Role"}}</th><th class="hide-sm">{{.T "Created"}}</th><th>{{.T "Valid until"}}</th><th class="hide-sm">{{.T "Last used"}}</th><th></th></tr></thead>
     <tbody>{{range .Data.Tokens}}<tr>
       <td><b>{{.Name}}</b></td>
+      <td class="small">{{$.RoleName .Role}}</td>
       <td class="hide-sm muted">{{$.Time .CreatedAt}}</td>
       <td class="small">{{if .ExpiresAt}}{{$.Time .ExpiresAt}}{{else}}{{$.T "no limit"}}{{end}}</td>
       <td class="hide-sm muted small">{{if .LastUsed}}{{$.Ago .LastUsed}}{{with .LastIP}} · <span class="mono">{{.}}</span>{{end}}{{else}}{{$.T "never"}}{{end}}</td>
@@ -78,10 +79,19 @@
     </tr>{{end}}</tbody>
   </table></div>
   {{end}}
-  <form method="post" action="/account/tokens" class="row mt">
-    <input name="name" required maxlength="100" placeholder="{{.T "Name, for example Backup script"}}" aria-label="{{.T "Name"}}">
-    <label class="inline">{{.T "Valid for (days)"}} <input type="number" name="days" value="365" min="0" max="3650" class="num-sm"></label>
-    <button class="primary">{{template "icon" "plus"}}{{.T "Create API token"}}</button>
+  <form method="post" action="/account/tokens" class="stack mt" id="new-token">
+    <div class="row">
+      <input name="name" required maxlength="100" placeholder="{{.T "Name, for example Backup script"}}" aria-label="{{.T "Name"}}">
+      <label class="inline">{{.T "Role"}} <select name="role">{{range .Data.Roles}}<option value="{{.}}" {{if eq . "viewer"}}selected{{end}}>{{$.RoleName .}}</option>{{end}}</select></label>
+      <label class="inline">{{.T "Valid for (days)"}} <input type="number" name="days" value="{{if lt .Data.MaxDays 365}}{{.Data.MaxDays}}{{else}}365{{end}}" min="{{if lt .Data.MaxDays 3650}}1{{else}}0{{end}}" max="{{.Data.MaxDays}}" class="num-sm"></label>
+    </div>
+    <p class="small muted">{{.T "The token can do at most what its role allows, and never more than you can: if your role is lowered, your tokens are lowered too."}}{{if lt .Data.MaxDays 3650}} {{.T "Tokens of directory and single sign-on accounts are valid for at most 90 days."}}{{end}}</p>
+    {{if eq .Data.Confirm "code"}}<label>{{.T "Code from the app"}}<input name="confirm" required inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" class="code"><small>{{.T "Confirm the new token with a current code from your authenticator app."}}</small></label>
+    {{else if eq .Data.Confirm "password"}}<label>{{.T "Your password"}}<input type="password" name="confirm" required autocomplete="current-password"><small>{{.T "Confirm the new token with your password."}}</small></label>
+    {{else if eq .Data.Confirm "ldap"}}<label>{{.T "Your directory password"}}<input type="password" name="confirm" required autocomplete="current-password"><small>{{.T "Confirm the new token with the password of your directory account."}}</small></label>
+    {{else if .Data.SSOFresh}}<p class="small muted">{{.T "You signed in with single sign-on a moment ago; that confirms the new token."}}</p>
+    {{else}}<p class="small">{{.T "To confirm a new token, sign in again with single sign-on, then create it within 10 minutes."}} <a class="btn secondary sm" href="/login/sso?next=%2Faccount%23api">{{.T "Sign in again with single sign-on"}}</a></p>{{end}}
+    <div><button class="primary">{{template "icon" "plus"}}{{.T "Create API token"}}</button></div>
   </form>
   <details class="mt"><summary class="small">{{.T "How to use the API"}}</summary>
     <p class="small muted">{{.T "Send the token in the Authorization header. All answers are JSON; times are RFC 3339."}}</p>
@@ -92,7 +102,8 @@ GET  /api/v1/series/{id}        ?range=1h|6h|24h|7d|30d|90d|1y
 GET  /api/v1/problems           ?view=history &amp;severity= &amp;device=
 POST /api/v1/problems/{id}/ack  {"note": "…"}
 GET  /api/v1/maintenance
-POST /api/v1/maintenance        {"name": "…", "starts_at": "…", "ends_at": "…", "device_ids": [1], "group_ids": []}</pre>
+POST /api/v1/maintenance        {"name": "…", "starts_at": "…", "ends_at": "…", "device_ids": [1], "group_ids": []}
+POST /api/v1/maintenance/{id}/end  {{.T "end a running window now"}}</pre>
   </details>
 </section>
 

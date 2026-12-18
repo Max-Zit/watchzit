@@ -57,8 +57,9 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 type userData struct {
-	U    *store.User
-	Self bool
+	U      *store.User
+	Self   bool
+	Tokens []store.APIToken
 }
 
 func (s *Server) loadUser(w http.ResponseWriter, r *http.Request) *store.User {
@@ -86,7 +87,12 @@ func (s *Server) handleUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) showUser(w http.ResponseWriter, r *http.Request, status int, u *store.User, errMsg string) {
-	p := &Page{Title: u.Username, Nav: "users", Data: &userData{U: u, Self: u.ID == userFrom(r).ID}}
+	tokens, err := s.store.APITokens(r.Context(), u.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	p := &Page{Title: u.Username, Nav: "users", Data: &userData{U: u, Self: u.ID == userFrom(r).ID, Tokens: tokens}}
 	if errMsg != "" {
 		p.Error = translate(s.lang(r, userFrom(r)), errMsg)
 	}
@@ -106,7 +112,11 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request) {
 		s.showUser(w, r, http.StatusBadRequest, u, storeErr(err))
 		return
 	}
-	s.audit(r, "user.update", "user:"+u.Username, "role %s, disabled %v", role, disabled)
+	if disabled && !u.Disabled {
+		s.audit(r, "user.update", "user:"+u.Username, "role %s, disabled; the user's sessions and API tokens ended", role)
+	} else {
+		s.audit(r, "user.update", "user:"+u.Username, "role %s, disabled %v", role, disabled)
+	}
 	s.redirect(w, r, "/users/"+strconv.FormatInt(u.ID, 10), "Saved.")
 }
 
@@ -140,8 +150,8 @@ func (s *Server) handleUserReset2FA(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.audit(r, "2fa.reset", "user:"+u.Username, "two-factor sign-in reset by an administrator")
-	s.redirect(w, r, "/users/"+strconv.FormatInt(u.ID, 10), "Two-factor sign-in reset. The user sets it up again at the next sign-in.")
+	s.audit(r, "2fa.reset", "user:"+u.Username, "two-factor sign-in reset by an administrator; the user's sessions and API tokens ended")
+	s.redirect(w, r, "/users/"+strconv.FormatInt(u.ID, 10), "Two-factor sign-in reset. The user sets it up again at the next sign-in; the user's sessions and API tokens no longer work.")
 }
 
 // ---- own account
@@ -154,6 +164,13 @@ type accountData struct {
 	NewToken string // shown once after it is created
 	HomeMaps []homeChoice
 	HomeDash []homeChoice
+	// a new token: what confirms it (stepCode, stepPassword, stepLDAP,
+	// stepSSO), whether a single sign-on is fresh enough, the roles it may
+	// get and its longest validity (0 = no limit allowed)
+	Confirm  string
+	SSOFresh bool
+	Roles    []string
+	MaxDays  int
 }
 
 func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
@@ -173,6 +190,15 @@ func (s *Server) showAccount(w http.ResponseWriter, r *http.Request, status int,
 		return
 	}
 	d.HomeMaps, d.HomeDash = s.homeChoices(r)
+	d.Confirm, d.SSOFresh, d.MaxDays = stepKind(u), s.freshSignIn(r), 3650
+	if u.Source != store.SourceLocal {
+		d.MaxDays = store.MaxDirectoryTokenDays
+	}
+	for _, role := range []string{store.RoleViewer, store.RoleOperator, store.RoleAdmin} {
+		if store.RoleAtMost(role, u.Role) {
+			d.Roles = append(d.Roles, role)
+		}
+	}
 	p := &Page{Title: "My account", Nav: "account", Data: d}
 	if errMsg != "" {
 		p.Error = translate(s.lang(r, u), errMsg)
@@ -229,14 +255,10 @@ func (s *Server) handleAccountRecovery(w http.ResponseWriter, r *http.Request) {
 	if s.accountLocked(w, r) {
 		return
 	}
-	tf, err := s.store.GetTwoFactor(r.Context(), u.ID)
+	ok, err := s.checkTOTP(r.Context(), u, r.FormValue("code"))
 	if err != nil {
 		s.serverError(w, r, err)
 		return
-	}
-	step, ok := auth.TOTPVerify(tf.Secret, r.FormValue("code"), s.now(), tf.LastStep)
-	if ok {
-		ok, _ = s.store.UseTOTPStep(r.Context(), u.ID, step)
 	}
 	if !ok {
 		s.guard.fail(r.Context(), clientIP(r), u.Username, "recovery codes")

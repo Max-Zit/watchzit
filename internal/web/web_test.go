@@ -387,7 +387,7 @@ func TestDevicesChecksAndSeries(t *testing.T) {
 // TestPagesRender opens every page of the console in every language.
 func TestPagesRender(t *testing.T) {
 	e := newEnv(t)
-	c, _ := e.setupAdmin("192.168.1.10")
+	c, secret := e.setupAdmin("192.168.1.10")
 	c.post("/groups", "name", "G")
 	c.post("/devices/new", "name", "d1", "address", "10.0.0.1", "group", "1", "ping", "1", "ports", "80", "web_url", "http://10.0.0.1")
 	agent, err := snmp.NewTestAgent("pub")
@@ -404,7 +404,7 @@ func TestPagesRender(t *testing.T) {
 	c.post("/dashboards", "name", "D")
 	c.post("/dashboards/1/widgets", "kind", "problems")
 	c.post("/dashboards/1/widgets", "kind", "status")
-	c.post("/account/tokens", "name", "T", "days", "0")
+	c.post("/account/tokens", "name", "T", "days", "0", "role", "operator", "confirm", e.code(secret))
 	c.post("/settings/notifications/channels", "name", "Mail", "kind", "email", "target", "a@example.com", "min_severity", "warning")
 	c.post("/alerts/maintenance", "name", "MW", "from", "2026-10-27T09:00", "to", "2026-10-27T23:00", "device", "1")
 	pages := []string{"/", "/devices", "/devices?status=down", "/devices/new", "/devices/1", "/devices/1?range=7d", "/devices/1/edit", "/groups",

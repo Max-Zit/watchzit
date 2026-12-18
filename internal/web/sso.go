@@ -495,6 +495,11 @@ func (s *Server) ssoSignIn(w http.ResponseWriter, r *http.Request, c SSOSettings
 		return
 	}
 	setSSOCookie(w, r, "", -1)
+	// a new sign-in of the same user (for example to confirm an API token)
+	// replaces the session the browser had
+	if old := sessionFrom(r); old != nil && old.UserID == u.ID {
+		_ = s.store.DeleteSession(ctx, old.Hash)
+	}
 	tok, x, err := s.store.CreateSession(ctx, u.ID, store.StageMFA, store.MFATimeout, clientIP(r), r.UserAgent())
 	if err != nil {
 		s.serverError(w, r, err)

@@ -208,7 +208,11 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, displayName, role stri
 		return errors.New("at least one enabled administrator must remain")
 	}
 	if disabled {
+		// a disabled account keeps no way in: sessions and API tokens end
 		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, id); err != nil {
 			return err
 		}
 	}
@@ -305,6 +309,7 @@ func (s *Store) SetRecoveryCodes(ctx context.Context, userID int64, hashes []str
 
 // ResetTwoFactor removes the second factor (an administrator does this for
 // a user who lost the phone); the user sets it up again at the next sign-in.
+// The sessions and API tokens of the account end (it may be in wrong hands).
 func (s *Store) ResetTwoFactor(ctx context.Context, userID int64) error {
 	tag, err := s.db.Exec(ctx, `UPDATE users SET totp_enabled=false, totp_secret='', totp_last_step=0, recovery_codes='{}' WHERE id=$1`, userID)
 	if err != nil {
@@ -313,7 +318,10 @@ func (s *Store) ResetTwoFactor(ctx context.Context, userID int64) error {
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	_, err = s.db.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID)
+	if _, err = s.db.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, userID)
 	return err
 }
 

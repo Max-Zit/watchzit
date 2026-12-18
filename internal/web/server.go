@@ -39,6 +39,9 @@ type Server struct {
 	tmpl   map[string]*template.Template
 	now    func() time.Time
 	guard  *loginGuard
+	steps  stepCounter // wrong confirmations (step-up) per session
+	// apiFails counts failed API tokens of trusted API clients
+	apiFails apiFailLimit
 
 	// MgmtACL guards the console listener.
 	MgmtACL *netacl.List
@@ -484,6 +487,7 @@ func (s *Server) Handler() http.Handler {
 	admin("POST /users/{id}", s.handleUserUpdate)
 	admin("POST /users/{id}/password", s.handleUserPassword)
 	admin("POST /users/{id}/reset-2fa", s.handleUserReset2FA)
+	admin("POST /users/{id}/tokens/{tid}/delete", s.handleUserTokenRevoke)
 	admin("GET /audit", s.handleAudit)
 	admin("GET /settings", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/settings/network", http.StatusFound)
@@ -493,6 +497,7 @@ func (s *Server) Handler() http.Handler {
 	admin("GET /settings/security", s.handleSecurity)
 	admin("POST /settings/security", s.handleSecuritySave)
 	admin("POST /settings/security/unblock", s.handleUnblock)
+	admin("POST /settings/security/trusted-api", s.handleTrustedAPISave)
 	admin("GET /settings/data", s.handleRetention)
 	admin("POST /settings/data", s.handleRetentionSave)
 	admin("GET /settings/version", s.handleVersion)
