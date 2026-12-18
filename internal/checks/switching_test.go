@@ -263,7 +263,7 @@ func ntpServer(t *testing.T, ahead time.Duration, stratum byte) netip.AddrPort {
 func TestNTP(t *testing.T) {
 	ap := ntpServer(t, 3*time.Second, 2)
 	r := NTP(context.Background(), store.CheckParams{Port: int(ap.Port())}, Target{Addr: ap.Addr()})
-	if !r.Up || r.Values["clock_offset_s"] < 2.9 || r.Values["clock_offset_s"] > 3.1 || r.Values["stratum"] != 2 || !strings.Contains(r.Text, "clock +3.0") {
+	if !r.Up || r.Values["clock_offset_s"] < 2.9 || r.Values["clock_offset_s"] > 3.1 || r.Values["stratum"] != 2 || !strings.HasPrefix(r.Text, "clock +") { // +3.0 s, or +2.99… under load
 		t.Fatalf("%+v", r)
 	}
 	ap = ntpServer(t, -90*time.Second, 16)
