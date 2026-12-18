@@ -228,6 +228,10 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.store.CheckPassword(r.Context(), u.Username, r.FormValue("current")); err != nil {
+		if errors.Is(err, auth.ErrBusy) {
+			s.showAccount(w, r, http.StatusServiceUnavailable, &accountData{}, "The server is busy; try again in a moment.")
+			return
+		}
 		s.guard.fail(r.Context(), clientIP(r), u.Username, "password change")
 		s.showAccount(w, r, http.StatusBadRequest, &accountData{}, "The current password is wrong.")
 		return

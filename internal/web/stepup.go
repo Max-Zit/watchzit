@@ -99,6 +99,7 @@ func (c *stepCounter) clear(session string) {
 var (
 	errStepSSO       = uiErr("Confirm with a new single sign-on first: sign in again with single sign-on, then create the token within 10 minutes.")
 	errStepDirectory = uiErr("The directory (Active Directory / LDAP) cannot be reached. Try again or ask your administrator.")
+	errStepBusy      = uiErr("The server is busy; try again in a moment.")
 )
 
 // checkTOTP verifies an authenticator code and uses up its time step, so
@@ -129,6 +130,9 @@ func (s *Server) checkStep(r *http.Request, u *store.User, answer string) (bool,
 		_, err := s.store.CheckPassword(ctx, u.Username, answer)
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil
+		}
+		if errors.Is(err, auth.ErrBusy) {
+			return false, errStepBusy
 		}
 		return err == nil, err
 	case stepLDAP:
