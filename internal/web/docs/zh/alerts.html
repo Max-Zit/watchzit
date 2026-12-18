@@ -6,7 +6,7 @@
 <table>
   <tr><th>触发器</th><th>时间</th><th>严重程度</th></tr>
   <tr><td>设备宕机</td><td>设备的所有检查故障持续 1 分钟</td><td>严重</td></tr>
-  <tr><td>检查失败</td><td>某项检查故障持续 1 分钟</td><td>警告</td></tr>
+  <tr><td>检查失败</td><td>某项检查故障持续 1 分钟（设备宕机期间，仅当没有覆盖该设备的<i>设备宕机</i>触发器时）</td><td>警告</td></tr>
   <tr><td>CPU 负载过高、内存将满</td><td>超过 90 % 持续 5 分钟</td><td>警告</td></tr>
   <tr><td>磁盘将满 / 磁盘已满</td><td>超过 90 % / 97 %</td><td>警告 / 严重</td></tr>
   <tr><td>两周内磁盘将满</td><td>根据代理磁盘最近一周的趋势，将在 14 天内达到 98 %</td><td>警告</td></tr>
@@ -43,6 +43,7 @@
   <li><b>邮件服务器</b>——支持 STARTTLS、TLS 或不加密的 SMTP；密码加密存储。可发送测试邮件。</li>
   <li><b>渠道</b>——电子邮件收件人、<b>Webhook</b>（JSON；设置密钥后会在 <code>X-WatchZit-Signature</code> 中使用 HMAC-SHA256 签名）、<b>Slack</b>、<b>Microsoft Teams</b>、<b>Discord</b>、<b>Telegram</b>（来自 @BotFather 的机器人令牌和聊天 ID）、<b>ntfy</b>（通过 ntfy.sh 或您自己的 ntfy 服务器推送到手机）、<b>PagerDuty</b>（Events API v2 集成密钥；问题会创建和解决事件）、<b>通过 Twilio 发送短信</b>（帐户 SID、认证令牌、发送方、电话号码）或<b>通过自有网关发送短信</b>（任意 HTTP 地址，在消息所在位置使用 <code>{text}</code>）。每个渠道都有最低严重程度，并且可以在问题解决时发送通知。</li>
   <li>通知的<b>语言</b>以及其中链接所使用的<b>控制台地址</b>。</li>
+  <li><b>发送失败的通知</b>会在 30 秒、2 分钟和 10 分钟后重试；已经发出的消息不会重复发送。渠道会显示最后一次错误；每次都失败的发送会记入<a href="/audit">审计日志</a>。一次超过 50 个问题时，会分成多条消息发送，每条最多 50 个。</li>
 </ul>
 
 <h2 id="escalation">升级与值班</h2>

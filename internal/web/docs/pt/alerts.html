@@ -6,7 +6,7 @@
 <table>
   <tr><th>Gatilho</th><th>Quando</th><th>Gravidade</th></tr>
   <tr><td>Dispositivo caído</td><td>todas as verificações de um dispositivo estão em baixo durante 1 minuto</td><td>crítico</td></tr>
-  <tr><td>Verificação caída</td><td>uma verificação está em baixo durante 1 minuto</td><td>aviso</td></tr>
+  <tr><td>Verificação caída</td><td>uma verificação está em baixo durante 1 minuto (enquanto o dispositivo está em baixo, só se nenhum gatilho <i>Dispositivo caído</i> abranger esse dispositivo)</td><td>aviso</td></tr>
   <tr><td>Carga de CPU alta, Memória quase cheia</td><td>acima de 90 % durante 5 minutos</td><td>aviso</td></tr>
   <tr><td>Disco quase cheio / Disco cheio</td><td>acima de 90 % / 97 %</td><td>aviso / crítico</td></tr>
   <tr><td>Disco cheio dentro de duas semanas</td><td>a tendência da última semana de um disco de agente atinge 98 % dentro de 14 dias</td><td>aviso</td></tr>
@@ -43,6 +43,7 @@
   <li><b>Servidor de e-mail</b> — SMTP com STARTTLS, TLS ou nenhum; a palavra-passe é guardada cifrada. Envie um email de teste.</li>
   <li><b>Canais</b> — destinatários de email, um <b>webhook</b> (JSON, assinado com HMAC-SHA256 em <code>X-WatchZit-Signature</code> quando define uma chave), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (um token de bot do @BotFather e o ID do chat), <b>ntfy</b> (push para telemóveis através do ntfy.sh ou do seu próprio servidor ntfy), <b>PagerDuty</b> (uma chave de integração Events API v2; os problemas abrem e resolvem incidentes), <b>SMS (Twilio)</b> (account SID, auth token, remetente, números de telefone) ou <b>SMS (gateway próprio)</b> (qualquer endereço HTTP com <code>{text}</code> no lugar da mensagem). Cada canal tem uma gravidade mínima e pode também comunicar quando os problemas são resolvidos.</li>
   <li><b>Idioma</b> das notificações e o <b>endereço da consola</b> usado nas ligações que contêm.</li>
+  <li>Os <b>envios falhados</b> são tentados de novo após 30 segundos, 2 minutos e 10 minutos; as mensagens que já saíram não são enviadas duas vezes. O canal mostra o último erro; um envio que falhou todas as vezes fica registado no <a href="/audit">Log de auditoria</a>. Mais de 50 problemas de uma vez saem em várias mensagens de no máximo 50.</li>
 </ul>
 
 <h2 id="escalation">Escalonamento e prevenção</h2>

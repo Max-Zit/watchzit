@@ -6,7 +6,7 @@
 <table>
   <tr><th>Spouštěč</th><th>Kdy</th><th>Závažnost</th></tr>
   <tr><td>Zařízení nefunguje</td><td>všechny kontroly zařízení nefungují 1 minutu</td><td>kritické</td></tr>
-  <tr><td>Kontrola nefunguje</td><td>jedna kontrola nefunguje 1 minutu</td><td>varování</td></tr>
+  <tr><td>Kontrola nefunguje</td><td>jedna kontrola nefunguje 1 minutu (když zařízení nefunguje, jen tehdy, když toto zařízení nepokrývá žádný spouštěč <i>Zařízení nefunguje</i>)</td><td>varování</td></tr>
   <tr><td>Vysoké zatížení CPU, Paměť téměř plná</td><td>nad 90 % po dobu 5 minut</td><td>varování</td></tr>
   <tr><td>Disk téměř plný / Disk plný</td><td>nad 90 % / 97 %</td><td>varování / kritické</td></tr>
   <tr><td>Disk plný do dvou týdnů</td><td>trend disku agenta za poslední týden dosáhne 98 % do 14 dní</td><td>varování</td></tr>
@@ -43,6 +43,7 @@
   <li><b>E-mailový server</b> — SMTP se STARTTLS, TLS nebo bez šifrování; heslo se ukládá zašifrovaně. Odešlete zkušební e-mail.</li>
   <li><b>Kanály</b> — příjemci e-mailu, <b>webhook</b> (JSON, podepsaný HMAC-SHA256 v <code>X-WatchZit-Signature</code>, když nastavíte klíč), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (token bota od @BotFather a ID chatu), <b>ntfy</b> (push na telefony přes ntfy.sh nebo váš vlastní server ntfy), <b>PagerDuty</b> (integrační klíč Events API v2; problémy otevírají a řeší incidenty), <b>SMS přes Twilio</b> (SID účtu, ověřovací token, odesílatel, telefonní čísla) nebo <b>SMS přes vlastní bránu</b> (libovolná adresa HTTP s <code>{text}</code> v místě zprávy). Každý kanál má nejnižší závažnost a může hlásit i vyřešení problémů.</li>
   <li><b>Jazyk</b> oznámení a <b>adresa konzole</b> pro odkazy v nich.</li>
+  <li><b>Neúspěšná doručení</b> se zkoušejí znovu po 30 sekundách, 2 minutách a 10 minutách; zprávy, které už odešly, se neposílají dvakrát. Kanál ukazuje poslední chybu; doručení, které selhalo pokaždé, se zapíše do <a href="/audit">Protokolu auditu</a>. Více než 50 problémů najednou odejde v několika zprávách po nejvýše 50.</li>
 </ul>
 
 <h2 id="escalation">Eskalace a pohotovost</h2>

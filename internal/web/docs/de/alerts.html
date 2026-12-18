@@ -6,7 +6,7 @@
 <table>
   <tr><th>Trigger</th><th>Wann</th><th>Schweregrad</th></tr>
   <tr><td>Gerät ausgefallen</td><td>alle Prüfungen eines Geräts sind 1 Minute lang ausgefallen</td><td>kritisch</td></tr>
-  <tr><td>Prüfung ausgefallen</td><td>eine Prüfung ist 1 Minute lang ausgefallen</td><td>Warnung</td></tr>
+  <tr><td>Prüfung ausgefallen</td><td>eine Prüfung ist 1 Minute lang ausgefallen (solange das Gerät ausgefallen ist, nur wenn kein Trigger <i>Gerät ausgefallen</i> dieses Gerät erfasst)</td><td>Warnung</td></tr>
   <tr><td>Hohe CPU-Last, Speicher fast voll</td><td>über 90 % für 5 Minuten</td><td>Warnung</td></tr>
   <tr><td>Laufwerk fast voll / Laufwerk voll</td><td>über 90 % / 97 %</td><td>Warnung / kritisch</td></tr>
   <tr><td>Festplatte in zwei Wochen voll</td><td>der Trend der letzten Woche eines Agenten-Datenträgers erreicht 98 % innerhalb von 14 Tagen</td><td>Warnung</td></tr>
@@ -43,6 +43,7 @@
   <li><b>E-Mail-Server</b> — SMTP mit STARTTLS, TLS oder ohne; das Passwort wird verschlüsselt gespeichert. Senden Sie eine Test-E-Mail.</li>
   <li><b>Kanäle</b> — E-Mail-Empfänger, ein <b>Webhook</b> (JSON, mit HMAC-SHA256 in <code>X-WatchZit-Signature</code> signiert, wenn Sie einen Schlüssel festlegen), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (ein Bot-Token von @BotFather und die Chat-ID), <b>ntfy</b> (Push auf Telefone über ntfy.sh oder Ihren eigenen ntfy-Server), <b>PagerDuty</b> (ein Integrationsschlüssel der Events API v2; Probleme öffnen und lösen Incidents), <b>SMS über Twilio</b> (Konto-SID, Auth-Token, Absender, Telefonnummern) oder <b>SMS über Ihr eigenes Gateway</b> (eine beliebige HTTP-Adresse mit <code>{text}</code> an der Stelle der Nachricht). Jeder Kanal hat einen niedrigsten Schweregrad und kann auch melden, wenn Probleme gelöst sind.</li>
   <li><b>Sprache</b> der Benachrichtigungen und die <b>Konsolenadresse</b>, die für Links darin verwendet wird.</li>
+  <li><b>Fehlgeschlagene Zustellungen</b> werden nach 30 Sekunden, 2 Minuten und 10 Minuten erneut versucht; bereits verschickte Nachrichten gehen nicht doppelt hinaus. Der Kanal zeigt den letzten Fehler; eine Zustellung, die jedes Mal fehlschlug, steht im <a href="/audit">Prüfprotokoll</a>. Mehr als 50 Probleme auf einmal gehen in mehreren Nachrichten mit je höchstens 50 hinaus.</li>
 </ul>
 
 <h2 id="escalation">Eskalation und Bereitschaft</h2>

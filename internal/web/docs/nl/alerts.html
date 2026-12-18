@@ -6,7 +6,7 @@
 <table>
   <tr><th>Trigger</th><th>Wanneer</th><th>Ernst</th></tr>
   <tr><td>Apparaat uitgevallen</td><td>alle controles van een apparaat zijn 1 minuut uitgevallen</td><td>kritiek</td></tr>
-  <tr><td>Controle uitgevallen</td><td>één controle is 1 minuut uitgevallen</td><td>waarschuwing</td></tr>
+  <tr><td>Controle uitgevallen</td><td>één controle is 1 minuut uitgevallen (zolang het apparaat uitgevallen is, alleen als geen trigger <i>Apparaat uitgevallen</i> dat apparaat dekt)</td><td>waarschuwing</td></tr>
   <tr><td>Hoge CPU-belasting, Geheugen bijna vol</td><td>boven 90 % gedurende 5 minuten</td><td>waarschuwing</td></tr>
   <tr><td>Schijf bijna vol / Schijf vol</td><td>boven 90 % / 97 %</td><td>waarschuwing / kritiek</td></tr>
   <tr><td>Schijf binnen twee weken vol</td><td>de trend van de afgelopen week van een agentschijf bereikt binnen 14 dagen 98 %</td><td>waarschuwing</td></tr>
@@ -43,6 +43,7 @@
   <li><b>E-mailserver</b> — SMTP met STARTTLS, TLS of zonder; het wachtwoord wordt versleuteld opgeslagen. Verstuur een test-e-mail.</li>
   <li><b>Kanalen</b> — e-mailontvangers, een <b>webhook</b> (JSON, ondertekend met HMAC-SHA256 in <code>X-WatchZit-Signature</code> als u een sleutel instelt), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (een bottoken van @BotFather en de chat-ID), <b>ntfy</b> (pushberichten naar telefoons via ntfy.sh of uw eigen ntfy-server), <b>PagerDuty</b> (een integratiesleutel voor Events API v2; problemen openen en sluiten incidenten), <b>Sms (Twilio)</b> (account-SID, auth-token, afzender, telefoonnummers) of <b>Sms (eigen gateway)</b> (elk HTTP-adres met <code>{text}</code> op de plek van het bericht). Elk kanaal heeft een laagste ernst en kan ook melden wanneer problemen zijn opgelost.</li>
   <li><b>Taal</b> van de meldingen en het <b>consoleadres</b> dat voor links erin wordt gebruikt.</li>
+  <li><b>Mislukte verzendingen</b> worden na 30 seconden, 2 minuten en 10 minuten opnieuw geprobeerd; berichten die al verstuurd zijn, gaan niet twee keer uit. Het kanaal toont de laatste fout; een verzending die elke keer mislukte, komt in het <a href="/audit">Auditlogboek</a>. Meer dan 50 problemen tegelijk gaan uit in meerdere berichten van hoogstens 50.</li>
 </ul>
 
 <h2 id="escalation">Escalatie en bereikbaarheidsdienst</h2>

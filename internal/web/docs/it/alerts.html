@@ -6,7 +6,7 @@
 <table>
   <tr><th>Trigger</th><th>Quando</th><th>Gravità</th></tr>
   <tr><td>Dispositivo non raggiungibile</td><td>tutti i controlli di un dispositivo non sono attivi per 1 minuto</td><td>critico</td></tr>
-  <tr><td>Controllo non riuscito</td><td>un controllo non è attivo per 1 minuto</td><td>avviso</td></tr>
+  <tr><td>Controllo non riuscito</td><td>un controllo non è attivo per 1 minuto (mentre il suo dispositivo non è raggiungibile, solo se nessun trigger <i>Dispositivo non raggiungibile</i> copre quel dispositivo)</td><td>avviso</td></tr>
   <tr><td>Carico CPU elevato, Memoria quasi piena</td><td>oltre il 90 % per 5 minuti</td><td>avviso</td></tr>
   <tr><td>Disco quasi pieno / Disco pieno</td><td>oltre il 90 % / 97 %</td><td>avviso / critico</td></tr>
   <tr><td>Disco pieno entro due settimane</td><td>la tendenza dell'ultima settimana di un disco di un agente raggiunge il 98 % entro 14 giorni</td><td>avviso</td></tr>
@@ -43,6 +43,7 @@
   <li><b>Server email</b>: SMTP con STARTTLS, TLS o nessuna cifratura; la password è salvata cifrata. Invia un'email di prova.</li>
   <li><b>Canali</b>: destinatari email, un <b>webhook</b> (JSON, firmato con HMAC-SHA256 in <code>X-WatchZit-Signature</code> se imposti una chiave), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (un token bot di @BotFather e l'ID della chat), <b>ntfy</b> (notifiche sul telefono tramite ntfy.sh o il tuo server ntfy), <b>PagerDuty</b> (una chiave di integrazione Events API v2; i problemi aprono e risolvono incidenti), <b>SMS tramite Twilio</b> (SID dell'account, token di autenticazione, mittente, numeri di telefono) o <b>SMS tramite il tuo gateway</b> (qualsiasi indirizzo HTTP con <code>{text}</code> nel punto in cui va il messaggio). Ogni canale ha una gravità minima e può segnalare anche quando i problemi vengono risolti.</li>
   <li><b>Lingua</b> delle notifiche e l'<b>indirizzo della console</b> usato per i link al loro interno.</li>
+  <li>Gli <b>invii non riusciti</b> vengono ritentati dopo 30 secondi, 2 minuti e 10 minuti; i messaggi già partiti non vengono inviati due volte. Il canale mostra l’ultimo errore; un invio fallito ogni volta viene annotato nel <a href="/audit">Registro di controllo</a>. Più di 50 problemi insieme partono in più messaggi da al massimo 50.</li>
 </ul>
 
 <h2 id="escalation">Escalation e reperibilità</h2>

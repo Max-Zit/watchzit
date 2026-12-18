@@ -57,6 +57,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e := &env{t: t, st: st, db: db, srv: srv, now: time.Date(2026, 10, 27, 10, 0, 0, 0, time.UTC), setup: "setup-secret"}
 	srv.SetClock(func() time.Time { return e.now })
+	srv.NotifyRetry = []time.Duration{} // tests wait for deliveries; a retry test sets its own pauses
 	st.SetClock(func() time.Time { return e.now })
 	db.SetClock(func() time.Time { return e.now })
 	srv.SetSetupToken(e.setup)

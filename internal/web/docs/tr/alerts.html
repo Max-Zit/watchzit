@@ -6,7 +6,7 @@
 <table>
   <tr><th>Tetikleyici</th><th>Ne zaman</th><th>Önem</th></tr>
   <tr><td>Cihaz çalışmıyor</td><td>bir cihazın tüm kontrolleri 1 dakika boyunca çalışmıyor</td><td>kritik</td></tr>
-  <tr><td>Kontrol çalışmıyor</td><td>bir kontrol 1 dakika boyunca çalışmıyor</td><td>uyarı</td></tr>
+  <tr><td>Kontrol çalışmıyor</td><td>bir kontrol 1 dakika boyunca çalışmıyor (cihaz çalışmıyorken yalnızca o cihazı kapsayan bir <i>Cihaz çalışmıyor</i> tetikleyicisi yoksa)</td><td>uyarı</td></tr>
   <tr><td>Yüksek CPU yükü, Bellek neredeyse dolu</td><td>5 dakika boyunca %90'ın üstünde</td><td>uyarı</td></tr>
   <tr><td>Disk neredeyse dolu / Disk dolu</td><td>%90 / %97'nin üstünde</td><td>uyarı / kritik</td></tr>
   <tr><td>Disk iki hafta içinde dolacak</td><td>bir ajan diskinin son haftalık eğilimi 14 gün içinde %98'e ulaşıyor</td><td>uyarı</td></tr>
@@ -43,6 +43,7 @@
   <li><b>E-posta sunucusu</b> — STARTTLS, TLS ile veya şifrelemesiz SMTP; parola şifreli saklanır. Bir test e-postası gönderin.</li>
   <li><b>Kanallar</b> — e-posta alıcıları, bir <b>webhook</b> (JSON, bir anahtar ayarladığınızda <code>X-WatchZit-Signature</code> içinde HMAC-SHA256 ile imzalı), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (@BotFather'dan bir bot belirteci ve sohbet kimliği), <b>ntfy</b> (ntfy.sh veya kendi ntfy sunucunuz üzerinden telefonlara anlık bildirim), <b>PagerDuty</b> (bir Events API v2 entegrasyon anahtarı; sorunlar olay kayıtları açar ve çözer), <b>Twilio üzerinden SMS</b> (hesap SID'si, kimlik doğrulama belirteci, gönderen, telefon numaraları) veya <b>kendi ağ geçidiniz üzerinden SMS</b> (mesajın gideceği yerde <code>{text}</code> bulunan herhangi bir HTTP adresi). Her kanalın bir en düşük önem düzeyi vardır ve sorunların çözüldüğünü de bildirebilir.</li>
   <li>Bildirimlerin <b>dili</b> ve bildirimlerdeki bağlantılar için kullanılan <b>konsol adresi</b>.</li>
+  <li><b>Başarısız gönderimler</b> 30 saniye, 2 dakika ve 10 dakika sonra yeniden denenir; zaten gönderilmiş mesajlar iki kez gitmez. Kanal son hatayı gösterir; her seferinde başarısız olan bir gönderim <a href="/audit">Denetim günlüğüne</a> yazılır. Aynı anda 50'den fazla sorun, en fazla 50'şerlik birkaç mesajla gönderilir.</li>
 </ul>
 
 <h2 id="escalation">Yükseltme ve nöbet</h2>

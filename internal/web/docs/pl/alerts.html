@@ -6,7 +6,7 @@
 <table>
   <tr><th>Wyzwalacz</th><th>Kiedy</th><th>Ważność</th></tr>
   <tr><td>Urządzenie nie działa</td><td>wszystkie sprawdzenia urządzenia nie działają przez 1 minutę</td><td>krytyczny</td></tr>
-  <tr><td>Sprawdzenie nie działa</td><td>jedno sprawdzenie nie działa przez 1 minutę</td><td>ostrzeżenie</td></tr>
+  <tr><td>Sprawdzenie nie działa</td><td>jedno sprawdzenie nie działa przez 1 minutę (gdy urządzenie nie działa, tylko jeśli żaden wyzwalacz <i>Urządzenie nie działa</i> nie obejmuje tego urządzenia)</td><td>ostrzeżenie</td></tr>
   <tr><td>Wysokie obciążenie CPU, Pamięć prawie pełna</td><td>powyżej 90 % przez 5 minut</td><td>ostrzeżenie</td></tr>
   <tr><td>Dysk prawie pełny / Dysk pełny</td><td>powyżej 90 % / 97 %</td><td>ostrzeżenie / krytyczny</td></tr>
   <tr><td>Dysk pełny w ciągu dwóch tygodni</td><td>trend dysku agenta z ostatniego tygodnia osiąga 98 % w ciągu 14 dni</td><td>ostrzeżenie</td></tr>
@@ -43,6 +43,7 @@
   <li><b>Serwer poczty</b> — SMTP ze STARTTLS, TLS lub bez szyfrowania; hasło jest przechowywane w postaci zaszyfrowanej. Wyślij testowy e-mail.</li>
   <li><b>Kanały</b> — odbiorcy e-mail, <b>webhook</b> (JSON, podpisany HMAC-SHA256 w <code>X-WatchZit-Signature</code>, gdy ustawisz klucz), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (token bota od @BotFather i identyfikator czatu), <b>ntfy</b> (powiadomienia push na telefony przez ntfy.sh lub własny serwer ntfy), <b>PagerDuty</b> (klucz integracji Events API v2; problemy otwierają i rozwiązują incydenty), <b>SMS przez Twilio</b> (SID konta, token uwierzytelniania, nadawca, numery telefonów) lub <b>SMS przez własną bramkę</b> (dowolny adres HTTP z <code>{text}</code> w miejscu wiadomości). Każdy kanał ma najniższą ważność i może też informować o rozwiązaniu problemów.</li>
   <li><b>Język</b> powiadomień i <b>adres konsoli</b> używany w zawartych w nich linkach.</li>
+  <li><b>Nieudane wysyłki</b> są ponawiane po 30 sekundach, 2 minutach i 10 minutach; wiadomości, które już wyszły, nie są wysyłane dwa razy. Kanał pokazuje ostatni błąd; wysyłka, która nie udała się ani razu, trafia do <a href="/audit">Dziennika audytu</a>. Ponad 50 problemów naraz wychodzi w kilku wiadomościach po najwyżej 50.</li>
 </ul>
 
 <h2 id="escalation">Eskalacja i dyżury</h2>

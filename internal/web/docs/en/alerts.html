@@ -6,7 +6,7 @@
 <table>
   <tr><th>Trigger</th><th>When</th><th>Severity</th></tr>
   <tr><td>Device down</td><td>all checks of a device are down for 1 minute</td><td>critical</td></tr>
-  <tr><td>Check down</td><td>one check is down for 1 minute</td><td>warning</td></tr>
+  <tr><td>Check down</td><td>one check is down for 1 minute (while its device is down, only when no <i>Device down</i> trigger covers that device)</td><td>warning</td></tr>
   <tr><td>High CPU load, Memory almost full</td><td>above 90 % for 5 minutes</td><td>warning</td></tr>
   <tr><td>Disk almost full / Disk full</td><td>above 90 % / 97 %</td><td>warning / critical</td></tr>
   <tr><td>Disk full within two weeks</td><td>the trend of an agent disk's last week reaches 98 % within 14 days</td><td>warning</td></tr>
@@ -43,6 +43,7 @@
   <li><b>Email server</b> — SMTP with STARTTLS, TLS or none; the password is stored encrypted. Send a test email.</li>
   <li><b>Channels</b> — email recipients, a <b>webhook</b> (JSON, signed with HMAC-SHA256 in <code>X-WatchZit-Signature</code> when you set a key), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (a bot token from @BotFather and the chat ID), <b>ntfy</b> (push to phones through ntfy.sh or your own ntfy server), <b>PagerDuty</b> (an Events API v2 integration key; problems open and resolve incidents), <b>SMS through Twilio</b> (account SID, auth token, sender, phone numbers) or <b>SMS through your own gateway</b> (any HTTP address with <code>{text}</code> where the message goes). Each channel has a lowest severity and can also report when problems are resolved.</li>
   <li><b>Language</b> of notifications and the <b>console address</b> used for links in them.</li>
+  <li><b>Failed deliveries</b> are tried again after 30 seconds, 2 minutes and 10 minutes; messages that already went out are not sent twice. The channel shows the last error; a delivery that failed every time is recorded in the <a href="/audit">Audit log</a>. More than 50 problems at once go out in several messages of up to 50.</li>
 </ul>
 
 <h2 id="escalation">Escalation and on-call</h2>

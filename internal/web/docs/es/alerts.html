@@ -6,7 +6,7 @@
 <table>
   <tr><th>Disparador</th><th>Cuándo</th><th>Gravedad</th></tr>
   <tr><td>Dispositivo caído</td><td>todas las comprobaciones de un dispositivo están caídas durante 1 minuto</td><td>crítico</td></tr>
-  <tr><td>Comprobación caída</td><td>una comprobación está caída durante 1 minuto</td><td>advertencia</td></tr>
+  <tr><td>Comprobación caída</td><td>una comprobación está caída durante 1 minuto (mientras su dispositivo está caído, solo si ningún disparador <i>Dispositivo caído</i> cubre ese dispositivo)</td><td>advertencia</td></tr>
   <tr><td>Carga de CPU alta, Memoria casi llena</td><td>por encima del 90 % durante 5 minutos</td><td>advertencia</td></tr>
   <tr><td>Disco casi lleno / Disco lleno</td><td>por encima del 90 % / 97 %</td><td>advertencia / crítico</td></tr>
   <tr><td>Disco lleno en dos semanas</td><td>la tendencia de la última semana de un disco de agente llega al 98 % en 14 días</td><td>advertencia</td></tr>
@@ -43,6 +43,7 @@
   <li><b>Servidor de correo</b>: SMTP con STARTTLS, TLS o sin cifrado; la contraseña se guarda cifrada. Envíe un correo de prueba.</li>
   <li><b>Canales</b>: destinatarios de correo, un <b>webhook</b> (JSON, firmado con HMAC-SHA256 en <code>X-WatchZit-Signature</code> si define una clave), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (un token de bot de @BotFather y el ID del chat), <b>ntfy</b> (avisos al teléfono a través de ntfy.sh o de su propio servidor ntfy), <b>PagerDuty</b> (una clave de integración de Events API v2; los problemas abren y resuelven incidentes), <b>SMS a través de Twilio</b> (SID de cuenta, token de autenticación, remitente, números de teléfono) o <b>SMS a través de su propia pasarela</b> (cualquier dirección HTTP con <code>{text}</code> donde va el mensaje). Cada canal tiene una gravedad mínima y también puede avisar cuando los problemas se resuelven.</li>
   <li><b>Idioma</b> de las notificaciones y la <b>dirección de la consola</b> que se usa para los enlaces que contienen.</li>
+  <li>Los <b>envíos fallidos</b> se reintentan tras 30 segundos, 2 minutos y 10 minutos; los mensajes que ya salieron no se envían dos veces. El canal muestra el último error; un envío que falló todas las veces queda en el <a href="/audit">Registro de auditoría</a>. Más de 50 problemas a la vez salen en varios mensajes de hasta 50.</li>
 </ul>
 
 <h2 id="escalation">Escalado y guardias</h2>

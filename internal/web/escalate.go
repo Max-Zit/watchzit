@@ -65,6 +65,9 @@ func (s *Server) Escalate(ctx context.Context) error {
 			if now.Sub(p.StartedAt) < time.Duration(c.DelayMin)*time.Minute {
 				continue
 			}
+			if s.sending.has(c.ID, p.ID) {
+				continue // a delivery (or its retries) is still on it
+			}
 			last, told := sent[c.ID][p.ID]
 			switch {
 			case !told && now.Sub(p.StartedAt) > 7*24*time.Hour:

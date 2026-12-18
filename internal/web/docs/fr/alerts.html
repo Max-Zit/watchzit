@@ -6,7 +6,7 @@
 <table>
   <tr><th>Déclencheur</th><th>Quand</th><th>Gravité</th></tr>
   <tr><td>Appareil en panne</td><td>tous les contrôles d'un appareil sont en panne pendant 1 minute</td><td>critique</td></tr>
-  <tr><td>Contrôle en panne</td><td>un contrôle est en panne pendant 1 minute</td><td>avertissement</td></tr>
+  <tr><td>Contrôle en panne</td><td>un contrôle est en panne pendant 1 minute (tant que son appareil est en panne, seulement si aucun déclencheur <i>Appareil en panne</i> ne couvre cet appareil)</td><td>avertissement</td></tr>
   <tr><td>Charge CPU élevée, Mémoire presque pleine</td><td>au-delà de 90 % pendant 5 minutes</td><td>avertissement</td></tr>
   <tr><td>Disque presque plein / Disque plein</td><td>au-delà de 90 % / 97 %</td><td>avertissement / critique</td></tr>
   <tr><td>Disque plein dans deux semaines</td><td>la tendance de la dernière semaine d'un disque d'agent atteint 98 % en moins de 14 jours</td><td>avertissement</td></tr>
@@ -43,6 +43,7 @@
   <li><b>Serveur e-mail</b> — SMTP avec STARTTLS, TLS ou sans chiffrement ; le mot de passe est stocké chiffré. Envoyez un e-mail de test.</li>
   <li><b>Canaux</b> — destinataires e-mail, un <b>webhook</b> (JSON, signé avec HMAC-SHA256 dans <code>X-WatchZit-Signature</code> si vous définissez une clé), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (un jeton de bot obtenu auprès de @BotFather et l'ID du chat), <b>ntfy</b> (notifications push sur les téléphones via ntfy.sh ou votre propre serveur ntfy), <b>PagerDuty</b> (une clé d'intégration Events API v2 ; les problèmes ouvrent et résolvent des incidents), <b>SMS via Twilio</b> (SID du compte, jeton d'authentification, expéditeur, numéros de téléphone) ou <b>SMS via votre propre passerelle</b> (n'importe quelle adresse HTTP avec <code>{text}</code> à l'endroit du message). Chaque canal a une gravité minimale et peut aussi signaler la résolution des problèmes.</li>
   <li>La <b>Langue</b> des notifications et l'<b>adresse de la console</b> utilisée pour les liens qu'elles contiennent.</li>
+  <li>Les <b>envois échoués</b> sont retentés après 30 secondes, 2 minutes et 10 minutes ; les messages déjà partis ne sont pas envoyés deux fois. Le canal affiche la dernière erreur ; un envoi qui a échoué à chaque fois est inscrit au <a href="/audit">Journal d’audit</a>. Plus de 50 problèmes à la fois partent en plusieurs messages de 50 au plus.</li>
 </ul>
 
 <h2 id="escalation">Escalade et astreinte</h2>

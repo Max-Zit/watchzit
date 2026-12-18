@@ -6,7 +6,7 @@
 <table>
   <tr><th>Okidač</th><th>Kada</th><th>Ozbiljnost</th></tr>
   <tr><td>Uređaj ne radi</td><td>sve provere uređaja ne rade 1 minut</td><td>kritično</td></tr>
-  <tr><td>Provera ne radi</td><td>jedna provera ne radi 1 minut</td><td>upozorenje</td></tr>
+  <tr><td>Provera ne radi</td><td>jedna provera ne radi 1 minut (dok uređaj ne radi, samo ako nijedan okidač <i>Uređaj ne radi</i> ne obuhvata taj uređaj)</td><td>upozorenje</td></tr>
   <tr><td>Visoko opterećenje procesora, Memorija skoro puna</td><td>preko 90 % 5 minuta</td><td>upozorenje</td></tr>
   <tr><td>Disk skoro pun / Disk pun</td><td>preko 90 % / 97 %</td><td>upozorenje / kritično</td></tr>
   <tr><td>Disk pun za dve nedelje</td><td>trend diska agenta iz poslednje nedelje dostiže 98 % u roku od 14 dana</td><td>upozorenje</td></tr>
@@ -43,6 +43,7 @@
   <li><b>Email server</b> — SMTP sa STARTTLS-om, TLS-om ili bez; lozinka se čuva šifrovana. Pošaljite probni email.</li>
   <li><b>Kanali</b> — email primaoci, <b>webhook</b> (JSON, potpisan HMAC-SHA256 u <code>X-WatchZit-Signature</code> kada podesite ključ), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (token bota od @BotFather i ID četa), <b>ntfy</b> (obaveštenja na telefon preko ntfy.sh ili vašeg ntfy servera), <b>PagerDuty</b> (integracioni ključ Events API v2; problemi otvaraju i zatvaraju incidente), <b>SMS preko Twilio-a</b> (account SID, auth token, pošiljalac, brojevi) ili <b>SMS preko vašeg gateway-a</b> (bilo koja HTTP adresa sa <code>{text}</code> na mestu poruke). Svaki kanal ima najnižu ozbiljnost i može da javlja i kada se problemi reše.</li>
   <li><b>Jezik</b> obaveštenja i <b>adresa konzole</b> za linkove u njima.</li>
+  <li><b>Neuspela slanja</b> se ponovo pokušavaju posle 30 sekundi, 2 minuta i 10 minuta; poruke koje su već otišle ne šalju se dvaput. Kanal prikazuje poslednju grešku; slanje koje nije uspelo nijednom beleži se u <a href="/audit">Dnevniku aktivnosti</a>. Više od 50 problema odjednom odlazi u nekoliko poruka od najviše 50.</li>
 </ul>
 
 <h2 id="escalation">Eskalacija i dežurstvo</h2>

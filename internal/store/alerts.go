@@ -552,6 +552,27 @@ func (s *Store) MarkNotified(ctx context.Context, ids []int64, at time.Time) err
 	return err
 }
 
+// OpenProblemIDs reports which of the given problems are still open.
+func (s *Store) OpenProblemIDs(ctx context.Context, ids []int64) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT id FROM problems WHERE id = ANY($1) AND resolved_at IS NULL`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // AckProblem acknowledges an open problem (someone is on it).
 func (s *Store) AckProblem(ctx context.Context, id int64, user, note string) error {
 	note = strings.TrimSpace(note)
