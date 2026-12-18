@@ -335,6 +335,8 @@ func (s *Store) DeviceHoldsSecrets(ctx context.Context, id int64) (bool, error) 
 
 // holdsSecretsSQL is DeviceHoldsSecrets as an SQL condition on a row of
 // devices (the table not aliased).
+//
+// #nosec G101 -- an SQL condition that only tests whether secrets exist
 const holdsSecretsSQL = `(devices.snmp_profile_id IS NOT NULL
 	OR EXISTS(SELECT 1 FROM checks hc WHERE hc.device_id=devices.id AND COALESCE(hc.params->>'secret','') <> '')
 	OR EXISTS(SELECT 1 FROM device_backup hb WHERE hb.device_id=devices.id AND (hb.secret <> '' OR hb.key <> '')))`
