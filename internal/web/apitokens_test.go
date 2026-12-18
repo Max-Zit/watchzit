@@ -567,3 +567,83 @@ func TestTokenRoleMigration(t *testing.T) {
 		t.Fatalf("%d tokens", n)
 	}
 }
+
+// TestDirectoryTokenExpiryMigration: API tokens that directory (LDAP, SSO)
+// users made before 1.11 expire within 90 days of the update; an earlier
+// expiry stays, and tokens of local users are left alone.
+func TestDirectoryTokenExpiryMigration(t *testing.T) {
+	ctx := context.Background()
+	url := testdb.URL(t)
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	files, _ := filepath.Glob(filepath.Join("..", "store", "migrations", "*.sql"))
+	sort.Strings(files)
+	if _, err := conn.Exec(ctx, `CREATE TABLE schema_migrations (version int PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		v, _ := strconv.Atoi(strings.SplitN(filepath.Base(f), "_", 2)[0])
+		if v > 48 {
+			break
+		}
+		b, err := os.ReadFile(f) // #nosec G304 -- the repository's own migrations
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, string(b)); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		if _, err := conn.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES($1)`, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tokens := []struct {
+		name, source string
+		expires      *time.Time
+	}{
+		{"local-never", "local", nil},
+		{"ldap-never", "ldap", nil},
+		{"sso-year", "sso", ptrTime(time.Now().Add(365 * 24 * time.Hour))},
+		{"ldap-week", "ldap", ptrTime(time.Now().Add(7 * 24 * time.Hour))},
+	}
+	for i, tk := range tokens {
+		var uid int64
+		if err := conn.QueryRow(ctx, `INSERT INTO users(username, password_hash, role, source) VALUES($1,'!','operator',$2) RETURNING id`, "u"+strconv.Itoa(i), tk.source).Scan(&uid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, `INSERT INTO api_tokens(user_id, name, token_hash, expires_at) VALUES($1,$2,$3,$4)`, uid, tk.name, "h"+strconv.Itoa(i), tk.expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := store.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	limit := time.Now().Add(90*24*time.Hour + time.Minute)
+	for _, tk := range tokens {
+		var exp *time.Time
+		if err := st.Pool().QueryRow(ctx, `SELECT expires_at FROM api_tokens WHERE name = $1`, tk.name).Scan(&exp); err != nil {
+			t.Fatal(err)
+		}
+		switch tk.name {
+		case "local-never":
+			if exp != nil {
+				t.Errorf("local token got an expiry: %v", exp)
+			}
+		case "ldap-week":
+			if exp == nil || exp.Sub(*tk.expires).Abs() > time.Second {
+				t.Errorf("earlier expiry changed: %v", exp)
+			}
+		default:
+			if exp == nil || exp.After(limit) || exp.Before(limit.Add(-time.Hour)) {
+				t.Errorf("%s: expiry %v, want about 90 days", tk.name, exp)
+			}
+		}
+	}
+}
+
+func ptrTime(t time.Time) *time.Time { return &t }
