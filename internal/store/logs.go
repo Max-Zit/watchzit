@@ -2,9 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/netip"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ---- syslog messages and SNMP traps
@@ -120,6 +124,24 @@ func (s *Store) Logs(ctx context.Context, f LogFilter) ([]*LogMessage, error) {
 // messages out of the window. Each device is one walk down the
 // (device_id, at) index.
 func (s *Store) RecentLogs(ctx context.Context, devices []int64, since time.Time, maxLevel int, kinds []string, perDevice int) (map[int64][]*LogMessage, error) {
+	return s.RecentLogsMatching(ctx, devices, since, maxLevel, kinds, perDevice, LogMatch{})
+}
+
+// LogMatch narrows RecentLogsMatching down to the messages whose text (the
+// tag, a space and the message) contains Text (case ignored) and matches
+// the PostgreSQL regular expression Regex (case ignored); empty: no such
+// condition. It runs before the per-device limit, so a busy device's other
+// messages cannot push a matching one out.
+type LogMatch struct {
+	Text  string
+	Regex string
+}
+
+// ErrLogRegex: PostgreSQL refused LogMatch.Regex as a regular expression.
+var ErrLogRegex = errors.New("the pattern is no valid PostgreSQL regular expression")
+
+// RecentLogsMatching is RecentLogs with a text or pattern condition.
+func (s *Store) RecentLogsMatching(ctx context.Context, devices []int64, since time.Time, maxLevel int, kinds []string, perDevice int, match LogMatch) (map[int64][]*LogMessage, error) {
 	out := map[int64][]*LogMessage{}
 	if len(devices) == 0 || perDevice <= 0 {
 		return out, nil
@@ -131,11 +153,13 @@ func (s *Store) RecentLogs(ctx context.Context, devices []int64, since time.Time
 		FROM unnest($1::bigint[]) AS d(id) CROSS JOIN LATERAL (
 			SELECT m.id, m.at, m.device_id, m.kind, m.facility, m.severity, m.host, m.tag, m.message FROM log_messages m
 			WHERE m.device_id = d.id AND m.at >= $2 AND m.severity <= $3 AND (cardinality($4::text[]) = 0 OR m.kind = ANY($4::text[]))
+			AND ($6 = '' OR (m.tag || ' ' || m.message) ILIKE '%' || $6 || '%')
+			AND ($7 = '' OR (m.tag || ' ' || m.message) ~* $7)
 			ORDER BY m.at DESC LIMIT $5) l
 		ORDER BY l.device_id, l.at DESC, l.id DESC`,
-		devices, since, maxLevel, kinds, perDevice)
+		devices, since, maxLevel, kinds, perDevice, likeEscape(match.Text), match.Regex)
 	if err != nil {
-		return nil, err
+		return nil, logRegexErr(err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -145,11 +169,21 @@ func (s *Store) RecentLogs(ctx context.Context, devices []int64, since time.Time
 		}
 		out[m.DeviceID] = append(out[m.DeviceID], m)
 	}
-	return out, rows.Err()
+	return out, logRegexErr(rows.Err())
 }
 
+// logRegexErr marks PostgreSQL's "invalid regular expression" as ErrLogRegex.
+func logRegexErr(err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "2201B" {
+		return fmt.Errorf("%w: %s", ErrLogRegex, pe.Message)
+	}
+	return err
+}
+
+// likeEscape makes s a literal for LIKE (its escape character is \).
 func likeEscape(s string) string {
-	return strings.NewReplacer(`\`, `\`, "%", `\%`, "_", `\_`).Replace(strings.TrimSpace(s))
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.TrimSpace(s))
 }
 
 // PruneLogs deletes messages older than the given time.

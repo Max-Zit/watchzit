@@ -6,6 +6,7 @@ package alert
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -437,7 +438,25 @@ func (e *Engine) logsFor(ctx context.Context, t *store.Trigger, devs []store.Ale
 	if level < 0 || level > 7 {
 		level = 7
 	}
-	return e.st.RecentLogs(ctx, ids, now.Add(-window), level, t.CheckTypes, per)
+	since := now.Add(-window)
+	// the pattern goes into the query, before the per-device limit, so a
+	// busy device's other messages cannot push a matching one out;
+	// matchLog still decides on what comes back
+	match, ok := logSQLMatch(t.Metric)
+	if !ok {
+		return e.st.RecentLogs(ctx, ids, since, level, t.CheckTypes, per)
+	}
+	ms, err := e.st.RecentLogsMatching(ctx, ids, since, level, t.CheckTypes, per, match)
+	if match.Regex != "" && errors.Is(err, store.ErrLogRegex) {
+		// valid in Go, not in PostgreSQL: this pattern is matched in Go
+		// only from now on (within the newest messages, as before)
+		patMu.Lock()
+		pgRefused[t.Metric] = true
+		patMu.Unlock()
+		e.log.Warn("alerts: PostgreSQL cannot run this log pattern, it is matched on the newest messages only", "trigger", t.Name, "pattern", t.Metric, "err", err)
+		return e.st.RecentLogs(ctx, ids, since, level, t.CheckTypes, per)
+	}
+	return ms, err
 }
 
 // checkIn: a trigger for one check only matches that check.
@@ -628,4 +647,69 @@ func logPattern(p string) *regexp.Regexp {
 	}
 	patCache[p] = re
 	return re
+}
+
+// pgRefused: /regex/ patterns PostgreSQL refused (guarded by patMu).
+var pgRefused = map[string]bool{}
+
+// logSQLMatch is the condition the database applies for a log pattern
+// before its per-device limit; it may let through more than matchLog
+// accepts, never less. Plain text: contains, case ignored. A /regex/ that Go
+// cannot compile is matched as the literal text (as logPattern does). A Go
+// regular expression goes to PostgreSQL only when it holds nothing whose
+// meaning differs between the two dialects (\b is a backspace in
+// PostgreSQL, \1 a back reference, (?…) flags and groups differ); else, or
+// once PostgreSQL refused it, false: no condition in the query.
+func logSQLMatch(p string) (store.LogMatch, bool) {
+	if strings.TrimSpace(p) == "" {
+		return store.LogMatch{}, false
+	}
+	if len(p) < 3 || p[0] != '/' || p[len(p)-1] != '/' {
+		return store.LogMatch{Text: p}, true
+	}
+	body := p[1 : len(p)-1]
+	if _, err := regexp.Compile("(?i)" + body); err != nil {
+		return store.LogMatch{Text: p}, true
+	}
+	patMu.Lock()
+	refused := pgRefused[p]
+	patMu.Unlock()
+	if refused || !pgSameRegex(body) {
+		return store.LogMatch{}, false
+	}
+	return store.LogMatch{Regex: body}, true
+}
+
+// pgSameRegex: the (Go-valid) regular expression means the same to
+// PostgreSQL's ~* (or matches more there): escapes are only of punctuation
+// or classes and characters both read alike (\d \s \w \n \t …), and no
+// (?…) but (?:…).
+func pgSameRegex(re string) bool {
+	// classes are ASCII in Go and wider in PostgreSQL: fine as they are,
+	// not negated (\D \S \W, [^[:alpha:]] would match less there)
+	if strings.Contains(re, "[^") && strings.Contains(re, "[:") {
+		return false
+	}
+	for i := 0; i < len(re); i++ {
+		switch re[i] {
+		case '\\':
+			if i+1 >= len(re) {
+				return false
+			}
+			i++
+			c := re[i]
+			alnum := c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+			if alnum && !strings.ContainsRune("dswntrfA", rune(c)) {
+				return false
+			}
+			if c >= 0x80 {
+				return false
+			}
+		case '(':
+			if i+1 < len(re) && re[i+1] == '?' && (i+2 >= len(re) || re[i+2] != ':') {
+				return false
+			}
+		}
+	}
+	return true
 }
