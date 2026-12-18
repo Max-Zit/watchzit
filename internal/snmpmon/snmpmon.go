@@ -273,6 +273,7 @@ type Reading struct {
 	Counters map[string]Counter
 	Up       bool
 	Text     string
+	Uptime   uint64             // sysUpTime in hundredths of a second, when read (a smaller one than last time: a reboot)
 	Params   *store.CheckParams // changed parameters to save (storage renumbered)
 	// what spanning tree, port security and wireless controller checks read
 	STP           []store.STPTree
@@ -290,6 +291,9 @@ type Counter struct {
 	// differs from the previous run the difference is not a rate: a tree
 	// that came back would add its whole lifetime count at once.
 	Set string
+	// Max is the highest rate the counter can make (an interface's speed in
+	// bit/s); 0 when unknown. A higher one is a misread wrap, not traffic.
+	Max float64
 }
 
 var errMissing = errors.New("the device does not report this value (any more)")
@@ -318,19 +322,29 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 	case store.CheckSNMPIf:
 		i := uint32(p.IfIndex) // #nosec G115 -- validated positive
 		vs, err := c.Get(ctx, ifHCInOctets.Append(i), ifHCOutOctets.Append(i), ifInOctets.Append(i), ifOutOctets.Append(i),
-			ifInErrors.Append(i), ifOutErrors.Append(i), ifAdminStatus.Append(i), ifOperStatus.Append(i), ifHighSpeed.Append(i))
+			ifInErrors.Append(i), ifOutErrors.Append(i), ifAdminStatus.Append(i), ifOperStatus.Append(i), ifHighSpeed.Append(i),
+			ifSpeed.Append(i), sysUpTime)
 		if err != nil {
 			return r, err
 		}
 		if !vs[7].Exists() {
 			return r, fmt.Errorf("interface %d not found on the device", p.IfIndex)
 		}
+		if vs[10].Exists() {
+			r.Uptime = vs[10].Uint
+		}
+		speed := 0.0 // bit/s: ifHighSpeed in Mbit/s, else ifSpeed (when not at its 32-bit ceiling)
+		if vs[8].Exists() && vs[8].Uint > 0 {
+			speed = float64(vs[8].Uint) * 1e6
+		} else if vs[9].Exists() && vs[9].Uint > 0 && vs[9].Uint < math.MaxUint32 {
+			speed = float64(vs[9].Uint)
+		}
 		if vs[0].Exists() && vs[1].Exists() {
-			r.Counters["in_bps"] = Counter{V: vs[0].Uint, Bits: 64, Mul: 8}
-			r.Counters["out_bps"] = Counter{V: vs[1].Uint, Bits: 64, Mul: 8}
+			r.Counters["in_bps"] = Counter{V: vs[0].Uint, Bits: 64, Mul: 8, Max: speed}
+			r.Counters["out_bps"] = Counter{V: vs[1].Uint, Bits: 64, Mul: 8, Max: speed}
 		} else {
-			r.Counters["in_bps"] = Counter{V: vs[2].Uint, Bits: 32, Mul: 8}
-			r.Counters["out_bps"] = Counter{V: vs[3].Uint, Bits: 32, Mul: 8}
+			r.Counters["in_bps"] = Counter{V: vs[2].Uint, Bits: 32, Mul: 8, Max: speed}
+			r.Counters["out_bps"] = Counter{V: vs[3].Uint, Bits: 32, Mul: 8, Max: speed}
 		}
 		if vs[4].Exists() {
 			r.Counters["in_err"] = Counter{V: vs[4].Uint, Bits: 32, Mul: 1}

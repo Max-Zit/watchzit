@@ -235,3 +235,34 @@ func TestFirstPollKeepsValues(t *testing.T) {
 		t.Fatal(raw)
 	}
 }
+
+// TestCounterRatesNoFalseSpikes: a 32-bit counter that "went backwards"
+// because the device restarted is no wrap (sysUpTime went back: no sample),
+// and a rate above the interface's speed is a misread wrap, not traffic.
+func TestCounterRatesNoFalseSpikes(t *testing.T) {
+	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	c := func(v uint64) snmpmon.Counter { return snmpmon.Counter{V: v, Bits: 32, Mul: 8, Max: 100e6} } // 100 Mbit/s
+	prev := &counterState{at: at, uptime: 500000, vals: map[string]snmpmon.Counter{"in_bps": c(4_294_500_000), "out_bps": c(1000)}}
+	now := at.Add(time.Minute)
+	// 60 s of 750 kB → 100 kbit/s, also across a real wrap of the 32-bit counter
+	wrapped := uint64(4_294_500_000+750_000) - 1<<32
+	r := snmpmon.Reading{Uptime: 506000, Counters: map[string]snmpmon.Counter{"in_bps": c(wrapped), "out_bps": c(1000 + 750_000)}}
+	if got := counterRates(prev, now, r); got["in_bps"] != 100_000 || got["out_bps"] != 100_000 {
+		t.Fatalf("normal rates %v", got)
+	}
+	// the device restarted: its counters began at 0 again, no rate at all
+	r = snmpmon.Reading{Uptime: 3000, Counters: map[string]snmpmon.Counter{"in_bps": c(20_000), "out_bps": c(20_000)}}
+	if got := counterRates(prev, now, r); len(got) != 0 {
+		t.Fatalf("rates across a restart %v", got)
+	}
+	// no uptime read: the speed still stops the false spike (~570 Mbit/s)
+	r = snmpmon.Reading{Counters: map[string]snmpmon.Counter{"in_bps": c(wrapped), "out_bps": c(500)}}
+	if got := counterRates(prev, now, r); len(got) != 1 || got["in_bps"] != 100_000 {
+		t.Fatalf("rate above the interface speed %v", got)
+	}
+	// unknown speed: as before
+	r.Counters["out_bps"] = snmpmon.Counter{V: 500, Bits: 32, Mul: 8}
+	if got := counterRates(prev, now, r); got["out_bps"] == 0 {
+		t.Fatalf("unknown speed dropped the rate %v", got)
+	}
+}

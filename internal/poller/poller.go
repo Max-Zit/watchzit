@@ -57,8 +57,9 @@ type Poller struct {
 }
 
 type counterState struct {
-	at   time.Time
-	vals map[string]snmpmon.Counter
+	at     time.Time
+	vals   map[string]snmpmon.Counter
+	uptime uint64 // the device's sysUpTime with them (0: not read)
 }
 
 type entry struct {
@@ -424,18 +425,12 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 	if len(r.Counters) > 0 {
 		p.mu.Lock()
 		prev := p.counters[c.ID]
-		p.counters[c.ID] = &counterState{at: now, vals: r.Counters}
+		p.counters[c.ID] = &counterState{at: now, vals: r.Counters, uptime: r.Uptime}
 		p.mu.Unlock()
 		if prev != nil {
-			dt := now.Sub(prev.at).Seconds()
-			rates := map[string]float64{}
-			for m, cur := range r.Counters {
-				if old, ok := prev.vals[m]; ok {
-					if v, ok := rate(old, cur, dt); ok {
-						sample(m, round2(v))
-						rates[m] = v
-					}
-				}
+			rates := counterRates(prev, now, r)
+			for m, v := range rates {
+				sample(m, round2(v))
 			}
 			in, okIn := rates["in_bps"]
 			out, okOut := rates["out_bps"]
@@ -453,6 +448,31 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 	case store.CheckSNMPSTP, store.CheckSNMPPortSec, store.CheckSNMPWLC:
 		p.keepSwitching(ctx, c, o, sample, r.STP, r.PortSec, r.PortSecSource, r.APs, 0)
 	}
+}
+
+// counterRates turns the counters of a reading into rates against the
+// previous one. Nothing when the device restarted meanwhile (its sysUpTime
+// went back: the counters began again, a 32-bit one would look wrapped), and
+// no rate above what the counter can make (an interface's speed, with a
+// little room for timing): that is a misread wrap, not a traffic spike.
+func counterRates(prev *counterState, now time.Time, r snmpmon.Reading) map[string]float64 {
+	rates := map[string]float64{}
+	if r.Uptime > 0 && prev.uptime > 0 && r.Uptime < prev.uptime {
+		return rates
+	}
+	dt := now.Sub(prev.at).Seconds()
+	for m, cur := range r.Counters {
+		old, ok := prev.vals[m]
+		if !ok {
+			continue
+		}
+		v, ok := rate(old, cur, dt)
+		if !ok || (cur.Max > 0 && v > cur.Max*1.1) {
+			continue
+		}
+		rates[m] = v
+	}
+	return rates
 }
 
 // rate turns two counter readings into a change per second. A 32-bit
