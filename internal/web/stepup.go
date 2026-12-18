@@ -61,10 +61,42 @@ func (s *Server) freshSignIn(r *http.Request) bool {
 	return x != nil && s.now().Sub(x.CreatedAt) < stepUpFresh
 }
 
-// stepCounter counts wrong confirmations per session in memory.
+// stepCounter counts wrong confirmations per session in memory. An entry
+// lives as long as a session can (stepCountTTL after its last attempt), so
+// a busy server never forgets the count of a session that is still open.
 type stepCounter struct {
-	mu sync.Mutex
-	m  map[string]int
+	mu     sync.Mutex
+	m      map[string]stepCount
+	pruned time.Time
+	now    func() time.Time // the clock (tests)
+}
+
+type stepCount struct {
+	n  int
+	at time.Time // the last attempt
+}
+
+// stepCountTTL is the longest a session lives (SessionHours is at most 24).
+const stepCountTTL = 24 * time.Hour
+
+func (c *stepCounter) clock() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+// prune drops entries of sessions that have ended (at most once a minute).
+func (c *stepCounter) prune(now time.Time) {
+	if now.Sub(c.pruned) < time.Minute {
+		return
+	}
+	c.pruned = now
+	for k, v := range c.m {
+		if now.Sub(v.at) > stepCountTTL {
+			delete(c.m, k)
+		}
+	}
 }
 
 // reserve counts an attempt before it is checked (so parallel requests of
@@ -72,19 +104,25 @@ type stepCounter struct {
 func (c *stepCounter) reserve(session string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.m == nil || len(c.m) > 10000 {
-		c.m = map[string]int{}
+	now := c.clock()
+	if c.m == nil {
+		c.m = map[string]stepCount{}
 	}
-	c.m[session]++
-	return c.m[session]
+	c.prune(now)
+	v := c.m[session]
+	v.n++
+	v.at = now
+	c.m[session] = v
+	return v.n
 }
 
 // release gives back an attempt that was no answer (a server error).
 func (c *stepCounter) release(session string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.m[session] > 1 {
-		c.m[session]--
+	if v, ok := c.m[session]; ok && v.n > 1 {
+		v.n--
+		c.m[session] = v
 	} else {
 		delete(c.m, session)
 	}
