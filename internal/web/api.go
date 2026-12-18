@@ -98,7 +98,7 @@ func (s *Server) apiAuth(minRole string, next http.HandlerFunc) http.Handler {
 		}
 		role := store.EffectiveRole(t.Role, u.Role)
 		if !store.RoleAtMost(minRole, role) {
-			apiError(w, http.StatusForbidden, "this token may only read")
+			apiError(w, http.StatusForbidden, "the role of this API token (or of its user) does not allow this")
 			return
 		}
 		eu := *u
