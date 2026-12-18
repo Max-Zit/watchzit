@@ -161,3 +161,40 @@ func TestRetentionValidate(t *testing.T) {
 		t.Fatal("1 day raw accepted")
 	}
 }
+
+// TestDamagedBlockReplaced: when late samples arrive for an hour whose
+// packed block is damaged, the block is replaced (deleted with the merge),
+// so packing that hour does not fail on the clash and stop.
+func TestDamagedBlockReplaced(t *testing.T) {
+	ctx := context.Background()
+	d, pool := newDB(t)
+	h := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	now := h
+	d.SetClock(func() time.Time { return now })
+	_ = d.Maintain(ctx)
+	d.Add(Sample{Series: 9, T: h.Add(time.Minute), V: 1})
+	if err := d.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now = h.Add(70 * time.Minute)
+	if err := d.Maintain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE samples_raw SET block='\x00ffee'::bytea WHERE series_id=9`); err != nil {
+		t.Fatal(err)
+	}
+	d.Add(Sample{Series: 9, T: h.Add(2 * time.Minute), V: 2})
+	if err := d.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Maintain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM samples_hot`); n != 0 {
+		t.Fatalf("%d late samples left unpacked", n)
+	}
+	r, err := d.Query(ctx, 9, h, h.Add(time.Hour), 100)
+	if err != nil || len(r.Points) != 1 || r.Points[0].Avg != 2 {
+		t.Fatalf("%v %+v", err, r.Points)
+	}
+}

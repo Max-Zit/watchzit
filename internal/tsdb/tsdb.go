@@ -300,7 +300,11 @@ func (d *DB) compactHour(ctx context.Context, h time.Time, advance bool) error {
 			}
 			ts, cols, err := Decode(b)
 			if err != nil {
-				continue // a damaged block is replaced
+				// a damaged block is replaced: deleted like a merged one,
+				// or the new block of the hour would clash with it
+				d.log.Warn("damaged sample block replaced", "series", id, "hour", h, "err", err)
+				merged = append(merged, id)
+				continue
 			}
 			p := bySeries[id]
 			p.ts = append(ts, p.ts...)
