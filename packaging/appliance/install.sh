@@ -18,9 +18,14 @@ printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgr
 mkdir -p /usr/share/doc/watchzit
 install -m 0644 SOURCE-CODE.txt /usr/share/doc/watchzit/SOURCE-CODE.txt
 dpkg-query -W -f '${Package} ${Version}\n' > /usr/share/doc/watchzit/debian-packages.txt
-# The administrator chooses its own password at the first sign-in.
+# The administrator has no usable password in the installed system or the
+# image ("!"); "last change 0" makes the first start give it a random first
+# password of its own (shown only on the local screen), which it must
+# change at the first sign-in. SSH takes no password for it until then.
+usermod -p '!' wzadmin
 chage -d 0 wzadmin
 usermod -aG sudo wzadmin
+rm -f /root/.watchzit-*-first-password /etc/ssh/sshd_config.d/40-watchzit-firstpw.conf
 # systemd-networkd with DHCP on whatever adapter the machine has, and DNS
 # from the lease (systemd-resolved): the same on a server and in every copy
 # of a VM image. Settings → Network changes it later.

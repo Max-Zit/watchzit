@@ -2,6 +2,9 @@
 # Runs at every start of the WatchZit appliance (as root):
 #  - grows the root file system when the VM disk was enlarged,
 #  - writes the text of the login screen (/etc/issue).
+# "watchzit-appliance-boot admin" (watchzit-admin-password.service: before
+# SSH at every start, and whenever /etc/shadow changes) handles the
+# administrator's first password and then rewrites the screen text.
 # "watchzit-appliance-boot issue" only rewrites the screen text.
 
 log() { echo "watchzit-appliance-boot: $*"; }
@@ -46,13 +49,68 @@ grow_root() {
     log "root file system now $(df -h / | awk 'NR == 2 { print $2 }')"
 }
 
-# write_issue shows the console's address and, until the first
-# administrator exists, the setup token.
+ADMIN=wzadmin
+FIRSTPW=/root/.watchzit-$ADMIN-first-password
+SSHDROP=/etc/ssh/sshd_config.d/40-watchzit-firstpw.conf
+
+# ensure_admin gives the appliance administrator a random first password of
+# its own on every appliance, until it has chosen one (the shadow entry's
+# "last change" stays 0 until then: chage -d 0). No two appliances share
+# it, it is never logged, and it is shown only on the local screen
+# (/etc/issue, readable by root only; the login prompt reads it as root).
+# While the first password is in use SSH takes no password for the account,
+# so nobody on the network can sign in first and choose the password.
+ensure_admin() {
+    id "$ADMIN" >/dev/null 2>&1 || return 0
+    exec 9>/run/watchzit-admin.lock
+    flock 9
+    reload=""
+    last=$(getent shadow "$ADMIN" | cut -d: -f3)
+    if [ "$last" = "0" ]; then
+        if [ ! -s "$FIRSTPW" ]; then
+            # 14 characters from an alphabet without look-alikes (no 0/O,
+            # 1/l/I): easy to read off the screen and to type.
+            p=$(head -c 512 /dev/urandom | tr -dc 'A-HJ-NP-Za-km-z2-9' | head -c 14)
+            if [ "${#p}" -lt 12 ]; then
+                log "could not make a first password"
+                flock -u 9
+                return 1
+            fi
+            (umask 077 && printf '%s\n' "$p" >"$FIRSTPW")
+            printf '%s:%s\n' "$ADMIN" "$p" | chpasswd
+            chage -d 0 "$ADMIN"
+            p=""
+            log "new first password for $ADMIN (shown on the local screen only)"
+        fi
+        if [ -d /etc/ssh/sshd_config.d ] && [ ! -f "$SSHDROP" ]; then
+            printf '# Written by WatchZit: no SSH password for %s until it has chosen its own.\nMatch User %s\n    PasswordAuthentication no\n    KbdInteractiveAuthentication no\n' "$ADMIN" "$ADMIN" >"$SSHDROP"
+            chmod 0644 "$SSHDROP"
+            reload=1
+        fi
+    else
+        rm -f "$FIRSTPW"
+        if [ -f "$SSHDROP" ]; then
+            rm -f "$SSHDROP"
+            reload=1
+            log "$ADMIN chose its own password: SSH takes it now"
+        fi
+    fi
+    # --no-block: this unit is ordered before ssh, and a package update
+    # starts it; waiting for the reload would deadlock both.
+    if [ -n "$reload" ] && sshd -t 2>/dev/null; then
+        systemctl --no-block reload ssh 2>/dev/null || true
+    fi
+    flock -u 9
+}
+
+# write_issue shows the console's address, until the first administrator
+# exists the setup token, and until wzadmin has chosen its own password the
+# first password. /etc/issue is readable by root only (the login prompt
+# reads it as root).
 write_issue() {
     # The token file is in the console's directory: read it as watchzit (a
-    # link there must not make root copy e.g. /etc/shadow into the
-    # world-readable /etc/issue), not much of it, and only the token's
-    # characters (base64url).
+    # link there must not make root copy e.g. /etc/shadow into /etc/issue),
+    # not much of it, and only the token's characters (base64url).
     t=$(cd / && timeout 10 runuser -u watchzit -- head -c 200 -- /var/lib/watchzit/setup-token.txt 2>/dev/null | tr -dc 'A-Za-z0-9_-')
     if [ -n "$t" ]; then
         setup="Setup token:   $t
@@ -61,21 +119,39 @@ write_issue() {
     else
         setup="Sign in with your WatchZit account."
     fi
+    first="your own password"
+    if [ -s "$FIRSTPW" ]; then
+        f=$(head -c 64 "$FIRSTPW" | tr -dc 'A-Za-z0-9')
+        [ -n "$f" ] && first="first password: $f,
+                 must be changed; SSH only after that"
+    fi
+    # Written to a file only root can read, then moved over /etc/issue: the
+    # first password is never in a world-readable file, not even briefly.
+    tmp=/etc/.issue.watchzit.$$
+    rm -f "$tmp"
     # \4 is the current IPv4 address, filled in by the login prompt.
-    cat > /etc/issue <<ISSUE
+    (umask 077 && cat >"$tmp" <<ISSUE
 WatchZit appliance - \n
 
   Web console:   https://\4:8443
   $setup
 
-  Setup menu:    sign in here as wzadmin (first password: watchzit,
-                 must be changed) - network, server name, time zone, SSH.
+  Setup menu:    sign in here as $ADMIN ($first)
+                 - network, server name, time zone, SSH.
 
 ISSUE
+    )
+    chmod 0600 "$tmp"
+    mv -f "$tmp" /etc/issue
+    f=""
 }
 
 case "${1:-}" in
 issue) write_issue ;;
+admin)
+    ensure_admin || log "could not set the administrator's first password"
+    write_issue
+    ;;
 *)
     grow_root || log "could not grow the root file system"
     write_issue

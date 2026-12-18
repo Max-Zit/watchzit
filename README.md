@@ -225,7 +225,7 @@ For the first sign-in, open the console and enter the **setup token**; it is in 
 
 ## The appliance: setup menu and settings
 
-On the VM's own screen sign in as **`wzadmin`** (first password `watchzit`, which must be changed at once). A setup menu opens:
+On the VM's own screen sign in as **`wzadmin`** with the first password shown there (every appliance makes its own random one at its first start; it must be changed at once, and until then SSH takes no password for `wzadmin`). A setup menu opens:
 
 | Menu | What |
 |---|---|

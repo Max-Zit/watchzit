@@ -52,6 +52,8 @@ if root_file /etc/watchzit/appliance; then
     install -m 0755 $a/watchzit-setup /usr/local/sbin/watchzit-setup
     install -m 0755 $a/watchzit-appliance-boot /usr/local/sbin/watchzit-appliance-boot
     install -m 0644 $a/watchzit-appliance-boot.service /etc/systemd/system/watchzit-appliance-boot.service
+    install -m 0644 $a/watchzit-admin-password.service /etc/systemd/system/watchzit-admin-password.service
+    install -m 0644 $a/watchzit-admin-password.path /etc/systemd/system/watchzit-admin-password.path
     install -m 0644 $a/watchzit-menu.sh /etc/profile.d/watchzit-menu.sh
     install -m 0440 $a/sudoers-watchzit-setup /etc/sudoers.d/watchzit-setup
     install -m 0644 $a/watchzit-icmp.service /etc/systemd/system/watchzit-icmp.service
@@ -63,12 +65,22 @@ if root_file /etc/watchzit/appliance; then
     systemctl daemon-reload 2>/dev/null || true
     systemctl enable watchzit-appliance-boot.service >/dev/null 2>&1 || true
     systemctl enable --now watchzit-icmp.service >/dev/null 2>&1 || true
+    # The administrator's first password is random per appliance, and SSH
+    # takes a password for it only after it was changed (also on appliances
+    # up to 1.10.x whose administrator never signed in: their published
+    # first password is replaced right away and shown on the local screen).
+    systemctl enable watchzit-admin-password.service watchzit-admin-password.path >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+        # --no-block: the unit is ordered before ssh and reloads it; waiting
+        # for it here could deadlock an update the helper started.
+        systemctl --no-block start watchzit-admin-password.service watchzit-admin-password.path >/dev/null 2>&1 || true
+    fi
     if [ -d /etc/ssh/sshd_config.d ]; then
         install -m 0644 $a/sshd-watchzit.conf /etc/ssh/sshd_config.d/50-watchzit.conf
         # Inside the installer (no host keys yet) sshd -t fails anyway: take
         # the file out only when it is what makes the check fail.
         if sshd -t 2>/dev/null; then
-            systemctl reload ssh 2>/dev/null || true
+            systemctl --no-block reload ssh 2>/dev/null || true
         else
             mv /etc/ssh/sshd_config.d/50-watchzit.conf /etc/ssh/50-watchzit.conf.off
             if sshd -t 2>/dev/null; then
