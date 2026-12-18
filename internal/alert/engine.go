@@ -6,7 +6,6 @@ package alert
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -454,7 +453,7 @@ func (e *Engine) logsFor(ctx context.Context, t *store.Trigger, devs []store.Ale
 		return e.st.RecentLogs(ctx, ids, since, level, t.CheckTypes, per)
 	}
 	ms, err := e.st.RecentLogsMatching(ctx, ids, since, level, t.CheckTypes, per, match)
-	if match.Regex != "" && errors.Is(err, store.ErrLogRegex) {
+	if match.Regex != "" && store.IsLogRegexError(err) {
 		// valid in Go, not in PostgreSQL: this pattern is matched in Go
 		// only from now on (within the newest messages, as before)
 		patMu.Lock()

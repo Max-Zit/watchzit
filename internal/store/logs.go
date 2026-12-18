@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/netip"
 	"strings"
 	"time"
@@ -137,9 +136,6 @@ type LogMatch struct {
 	Regex string
 }
 
-// ErrLogRegex: PostgreSQL refused LogMatch.Regex as a regular expression.
-var ErrLogRegex = errors.New("the pattern is no valid PostgreSQL regular expression")
-
 // RecentLogsMatching is RecentLogs with a text or pattern condition.
 func (s *Store) RecentLogsMatching(ctx context.Context, devices []int64, since time.Time, maxLevel int, kinds []string, perDevice int, match LogMatch) (map[int64][]*LogMessage, error) {
 	out := map[int64][]*LogMessage{}
@@ -159,7 +155,7 @@ func (s *Store) RecentLogsMatching(ctx context.Context, devices []int64, since t
 		ORDER BY l.device_id, l.at DESC, l.id DESC`,
 		devices, since, maxLevel, kinds, perDevice, likeEscape(match.Text), match.Regex)
 	if err != nil {
-		return nil, logRegexErr(err)
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -169,16 +165,14 @@ func (s *Store) RecentLogsMatching(ctx context.Context, devices []int64, since t
 		}
 		out[m.DeviceID] = append(out[m.DeviceID], m)
 	}
-	return out, logRegexErr(rows.Err())
+	return out, rows.Err()
 }
 
-// logRegexErr marks PostgreSQL's "invalid regular expression" as ErrLogRegex.
-func logRegexErr(err error) error {
+// IsLogRegexError reports PostgreSQL refusing LogMatch.Regex as a regular
+// expression (an error of RecentLogsMatching).
+func IsLogRegexError(err error) bool {
 	var pe *pgconn.PgError
-	if errors.As(err, &pe) && pe.Code == "2201B" {
-		return fmt.Errorf("%w: %s", ErrLogRegex, pe.Message)
-	}
-	return err
+	return errors.As(err, &pe) && pe.Code == "2201B" // invalid_regular_expression
 }
 
 // likeEscape makes s a literal for LIKE (its escape character is \).
