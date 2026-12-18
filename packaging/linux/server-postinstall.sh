@@ -69,6 +69,18 @@ if root_file /etc/watchzit/appliance; then
     # takes a password for it only after it was changed (also on appliances
     # up to 1.10.x whose administrator never signed in: their published
     # first password is replaced right away and shown on the local screen).
+    # Only once per appliance (neither marker yet): owed when wzadmin's
+    # "last change" is 0 now (never signed in), else over for good, so a
+    # later "passwd -e" by the administrator never starts it again. The
+    # appliance's installer sets it afterwards on new installations.
+    if [ ! -e /etc/watchzit/admin-first-password-pending ] && [ ! -e /etc/watchzit/admin-first-password-done ] &&
+        getent passwd wzadmin >/dev/null 2>&1; then
+        if [ "$(getent shadow wzadmin | cut -d: -f3)" = "0" ]; then
+            install -m 0600 -o root -g root /dev/null /etc/watchzit/admin-first-password-pending || true
+        else
+            install -m 0600 -o root -g root /dev/null /etc/watchzit/admin-first-password-done || true
+        fi
+    fi
     systemctl enable watchzit-admin-password.service watchzit-admin-password.path >/dev/null 2>&1 || true
     if [ -d /run/systemd/system ]; then
         # --no-block: the unit is ordered before ssh and reloads it; waiting

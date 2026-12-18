@@ -24,6 +24,10 @@ dpkg-query -W -f '${Package} ${Version}\n' > /usr/share/doc/watchzit/debian-pack
 # change at the first sign-in. SSH takes no password for it until then.
 usermod -p '!' wzadmin
 chage -d 0 wzadmin
+# The first password is owed (the package's postinstall above may have
+# found the preseeded account with a normal "last change" and marked it done).
+rm -f /etc/watchzit/admin-first-password-done
+install -m 0600 -o root -g root /dev/null /etc/watchzit/admin-first-password-pending
 usermod -aG sudo wzadmin
 rm -f /root/.watchzit-*-first-password /etc/ssh/sshd_config.d/40-watchzit-firstpw.conf
 # systemd-networkd with DHCP on whatever adapter the machine has, and DNS

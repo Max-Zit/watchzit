@@ -52,21 +52,32 @@ grow_root() {
 ADMIN=wzadmin
 FIRSTPW=/root/.watchzit-$ADMIN-first-password
 SSHDROP=/etc/ssh/sshd_config.d/40-watchzit-firstpw.conf
+SSHOFF=/etc/ssh/40-watchzit-firstpw.conf.off
+# Root-only markers: PENDING while the appliance still owes the
+# administrator its first password (made by the appliance's installer, or
+# once by the package update on an appliance whose administrator never
+# signed in), DONE once that is over, so "last change 0" alone (passwd -e
+# by the administrator, later) never starts it again.
+PENDING=/etc/watchzit/admin-first-password-pending
+DONE=/etc/watchzit/admin-first-password-done
+
+root_marker() { [ -f "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; }
 
 # ensure_admin gives the appliance administrator a random first password of
 # its own on every appliance, until it has chosen one (the shadow entry's
-# "last change" stays 0 until then: chage -d 0). No two appliances share
-# it, it is never logged, and it is shown only on the local screen
-# (/etc/issue, readable by root only; the login prompt reads it as root).
-# While the first password is in use SSH takes no password for the account,
-# so nobody on the network can sign in first and choose the password.
+# "last change" stays 0 until then: chage -d 0), while the PENDING marker
+# says the first password is still owed. No two appliances share it, it is
+# never logged, and it is shown only on the local screen (/etc/issue,
+# readable by root only; the login prompt reads it as root). While the
+# first password is in use SSH takes no password for the account, so
+# nobody on the network can sign in first and choose the password.
 ensure_admin() {
     id "$ADMIN" >/dev/null 2>&1 || return 0
     exec 9>/run/watchzit-admin.lock
     flock 9
     reload=""
     last=$(getent shadow "$ADMIN" | cut -d: -f3)
-    if [ "$last" = "0" ]; then
+    if [ "$last" = "0" ] && root_marker "$PENDING"; then
         if [ ! -s "$FIRSTPW" ]; then
             # 14 characters from an alphabet without look-alikes (no 0/O,
             # 1/l/I): easy to read off the screen and to type.
@@ -76,29 +87,63 @@ ensure_admin() {
                 flock -u 9
                 return 1
             fi
-            (umask 077 && printf '%s\n' "$p" >"$FIRSTPW")
-            printf '%s:%s\n' "$ADMIN" "$p" | chpasswd
-            chage -d 0 "$ADMIN"
+            # The screen shows it only once it is really the password and
+            # must be changed (chpasswd sets "last change" to today, chage
+            # puts it back to 0).
+            if printf '%s:%s\n' "$ADMIN" "$p" | chpasswd && chage -d 0 "$ADMIN"; then
+                rm -f "$FIRSTPW.tmp"
+                if ! (umask 077 && printf '%s\n' "$p" >"$FIRSTPW.tmp") || ! mv -f "$FIRSTPW.tmp" "$FIRSTPW"; then
+                    rm -f "$FIRSTPW.tmp" "$FIRSTPW"
+                    p=""
+                    log "could not keep the first password for the local screen; a new one is made at the next start"
+                    flock -u 9
+                    return 1
+                fi
+                log "new first password for $ADMIN (shown on the local screen only)"
+            else
+                rm -f "$FIRSTPW"
+                p=""
+                log "could not set the first password of $ADMIN (chpasswd or chage failed)"
+                flock -u 9
+                return 1
+            fi
             p=""
-            log "new first password for $ADMIN (shown on the local screen only)"
         fi
-        if [ -d /etc/ssh/sshd_config.d ] && [ ! -f "$SSHDROP" ]; then
+        if [ -d /etc/ssh/sshd_config.d ] && [ ! -f "$SSHDROP" ] && [ ! -f "$SSHOFF" ]; then
             printf '# Written by WatchZit: no SSH password for %s until it has chosen its own.\nMatch User %s\n    PasswordAuthentication no\n    KbdInteractiveAuthentication no\n' "$ADMIN" "$ADMIN" >"$SSHDROP"
             chmod 0644 "$SSHDROP"
             reload=1
         fi
     else
-        rm -f "$FIRSTPW"
+        rm -f "$FIRSTPW" "$SSHOFF"
         if [ -f "$SSHDROP" ]; then
             rm -f "$SSHDROP"
             reload=1
             log "$ADMIN chose its own password: SSH takes it now"
         fi
+        # Chosen: the first password is over for good.
+        if [ "$last" != "0" ] && [ -n "$last" ] && [ -e "$PENDING" ]; then
+            (umask 077 && : >"$DONE")
+            rm -f "$PENDING"
+        fi
     fi
     # --no-block: this unit is ordered before ssh, and a package update
     # starts it; waiting for the reload would deadlock both.
-    if [ -n "$reload" ] && sshd -t 2>/dev/null; then
-        systemctl --no-block reload ssh 2>/dev/null || true
+    if [ -n "$reload" ]; then
+        if sshd -t 2>/dev/null; then
+            systemctl --no-block reload ssh 2>/dev/null || true
+        elif [ -f "$SSHDROP" ]; then
+            # Is it the drop-in that this sshd cannot read? Then it goes
+            # aside (as the package does with 50-watchzit.conf): an SSH
+            # that does not start at all is worse.
+            mv -f "$SSHDROP" "$SSHOFF"
+            if sshd -t 2>/dev/null; then
+                log "sshd refuses $SSHDROP; it was moved to $SSHOFF (SSH takes a password for $ADMIN)"
+                systemctl --no-block reload ssh 2>/dev/null || true
+            else
+                mv -f "$SSHOFF" "$SSHDROP"
+            fi
+        fi
     fi
     flock -u 9
 }
