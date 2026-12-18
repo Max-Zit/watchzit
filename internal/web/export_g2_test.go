@@ -2,8 +2,10 @@ package web
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/max-zit/watchzit/internal/proto"
+	"github.com/max-zit/watchzit/internal/store"
 )
 
 // HoldPasswordChecks takes every password-check place of an address, as a
@@ -39,3 +41,12 @@ func AgentUpdateFailures() map[int64]string { return agentUpdateFailuresCopy() }
 
 // ClearAgentUpdateFailure forgets a device's failed update.
 func ClearAgentUpdateFailure(deviceID int64) { clearAgentUpdateFailure(deviceID) }
+
+// IdempotentForTest wraps h as the API does for Idempotency-Key, as if the
+// request came with the token tokenID.
+func (s *Server) IdempotentForTest(tokenID int64, h http.HandlerFunc) http.Handler {
+	inner := s.idempotent(h)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inner(w, r.WithContext(context.WithValue(r.Context(), ctxAPIKey{}, &store.APIToken{ID: tokenID})))
+	})
+}

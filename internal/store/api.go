@@ -195,8 +195,10 @@ var (
 
 // IdempotentAnswer is the stored answer of a keyed request.
 type IdempotentAnswer struct {
-	Status int
-	Body   []byte
+	Status      int
+	Body        []byte
+	ContentType string // the headers of the first answer ("" when not set)
+	Location    string
 }
 
 // BeginIdempotent claims a key of a token for a request (hash identifies
@@ -219,8 +221,8 @@ func (s *Store) BeginIdempotent(ctx context.Context, tokenID int64, key, hash st
 		}
 		var stored string
 		var a IdempotentAnswer
-		err = s.db.QueryRow(ctx, `SELECT request_hash, status, body FROM api_idempotency WHERE token_id=$1 AND key=$2`, tokenID, key).
-			Scan(&stored, &a.Status, &a.Body)
+		err = s.db.QueryRow(ctx, `SELECT request_hash, status, body, content_type, location FROM api_idempotency WHERE token_id=$1 AND key=$2`, tokenID, key).
+			Scan(&stored, &a.Status, &a.Body, &a.ContentType, &a.Location)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue // removed meanwhile
 		}
@@ -248,11 +250,12 @@ func (s *Store) BeginIdempotent(ctx context.Context, tokenID int64, key, hash st
 }
 
 // FinishIdempotent stores the answer of a keyed request.
-func (s *Store) FinishIdempotent(ctx context.Context, tokenID int64, key string, status int, body []byte) error {
-	if body == nil {
-		body = []byte{}
+func (s *Store) FinishIdempotent(ctx context.Context, tokenID int64, key string, a IdempotentAnswer) error {
+	if a.Body == nil {
+		a.Body = []byte{}
 	}
-	_, err := s.db.Exec(ctx, `UPDATE api_idempotency SET status=$3, body=$4 WHERE token_id=$1 AND key=$2`, tokenID, key, status, body)
+	_, err := s.db.Exec(ctx, `UPDATE api_idempotency SET status=$3, body=$4, content_type=$5, location=$6 WHERE token_id=$1 AND key=$2`,
+		tokenID, key, a.Status, a.Body, a.ContentType, a.Location)
 	return err
 }
 

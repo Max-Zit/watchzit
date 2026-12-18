@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -133,4 +134,58 @@ func TestAgentUpdateResultClipped(t *testing.T) {
 		t.Fatalf("a new failure was not audited: %+v", es)
 	}
 	web.ClearAgentUpdateFailure(dev)
+}
+
+// TestIdempotentPanicAndHeaders: a handler that panics does not leave its
+// Idempotency-Key "running" (the retry runs again), and a replay carries
+// the Location and Content-Type of the first answer.
+func TestIdempotentPanicAndHeaders(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.setupAdmin("192.168.1.10")
+	users, err := e.st.Users(ctx)
+	if err != nil || len(users) != 1 {
+		t.Fatal(users, err)
+	}
+	tid, _, err := e.st.CreateAPIToken(ctx, users[0].ID, "t", "admin", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	h := e.srv.IdempotentForTest(tid, func(w http.ResponseWriter, r *http.Request) {
+		runs++
+		if runs == 1 {
+			panic("boom")
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Location", "/api/v1/things/7")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("made"))
+	})
+	call := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/things", strings.NewReader(`{"a":1}`))
+		r.Header.Set("Idempotency-Key", "k-1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the panic was swallowed")
+			}
+		}()
+		call()
+	}()
+	w := call()
+	if w.Code != http.StatusCreated || runs != 2 {
+		t.Fatalf("retry after a panic: %d, runs %d", w.Code, runs)
+	}
+	w = call()
+	if runs != 2 || w.Code != http.StatusCreated || w.Body.String() != "made" || w.Header().Get("Idempotent-Replayed") != "true" {
+		t.Fatalf("not replayed: %d %q runs %d", w.Code, w.Body.String(), runs)
+	}
+	if w.Header().Get("Location") != "/api/v1/things/7" || w.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Fatalf("replay headers: %v", w.Header())
+	}
 }

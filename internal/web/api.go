@@ -164,22 +164,41 @@ func (s *Server) idempotent(next http.HandlerFunc) http.HandlerFunc {
 			s.serverError(w, r, err)
 			return
 		case ans != nil:
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			ct := ans.ContentType
+			if ct == "" {
+				ct = "application/json; charset=utf-8"
+			}
+			w.Header().Set("Content-Type", ct)
+			if ans.Location != "" {
+				w.Header().Set("Location", ans.Location)
+			}
 			w.Header().Set("Idempotent-Replayed", "true")
 			w.WriteHeader(ans.Status)
-			_, _ = w.Write(ans.Body) // #nosec G705 -- the stored JSON answer of this API, sent as application/json
+			_, _ = w.Write(ans.Body) // #nosec G705 -- the stored answer of this API, sent with its own Content-Type
 			return
 		}
 		rec := &bufferedResponse{h: http.Header{}}
-		next(rec, r)
+		ctx = context.WithoutCancel(ctx)
+		func() {
+			// a panic must not leave the key "running" (every retry would
+			// get 409 until it goes stale): forget it, then panic on so the
+			// server logs it as usual
+			defer func() {
+				if p := recover(); p != nil {
+					_ = s.store.AbortIdempotent(ctx, t.ID, key)
+					panic(p)
+				}
+			}()
+			next(rec, r)
+		}()
 		if rec.status == 0 {
 			rec.status = http.StatusOK
 		}
 		// a failure on the server's side is not kept: a retry runs again
-		ctx = context.WithoutCancel(ctx)
 		if rec.status >= 500 {
 			_ = s.store.AbortIdempotent(ctx, t.ID, key)
-		} else if err := s.store.FinishIdempotent(ctx, t.ID, key, rec.status, rec.buf.Bytes()); err != nil {
+		} else if err := s.store.FinishIdempotent(ctx, t.ID, key, store.IdempotentAnswer{Status: rec.status, Body: rec.buf.Bytes(),
+			ContentType: rec.h.Get("Content-Type"), Location: rec.h.Get("Location")}); err != nil {
 			s.log.Error("storing an idempotent answer", "err", err)
 			_ = s.store.AbortIdempotent(ctx, t.ID, key)
 		}
