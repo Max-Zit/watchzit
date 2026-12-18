@@ -160,23 +160,12 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 		openByKey[p.Key] = p
 	}
 
-	// messages for log triggers: as far back as the longest of them looks
-	var logs []*store.LogMessage
-	logWindow := time.Duration(0)
+	// enabled device-down triggers: check-down and no-data stay quiet on a
+	// down device only where one of them speaks for it
+	var downTriggers []*store.Trigger
 	for _, t := range triggers {
-		if t.Enabled && t.Kind == store.TriggerLog && time.Duration(t.ForS)*time.Second > logWindow {
-			logWindow = time.Duration(t.ForS) * time.Second
-		}
-	}
-	if logWindow > 0 {
-		if logs, err = e.st.Logs(ctx, store.LogFilter{Since: now.Add(-logWindow), Limit: 5000}); err != nil {
-			return err
-		}
-	}
-	logsOf := map[int64][]*store.LogMessage{}
-	for _, m := range logs {
-		if m.DeviceID != 0 {
-			logsOf[m.DeviceID] = append(logsOf[m.DeviceID], m)
+		if t.Enabled && t.Kind == store.TriggerDeviceDown {
+			downTriggers = append(downTriggers, t)
 		}
 	}
 
@@ -216,6 +205,12 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 			}
 			continue
 		}
+		var logsOf map[int64][]*store.LogMessage
+		if t.Kind == store.TriggerLog {
+			if logsOf, err = e.logsFor(ctx, t, devs, now); err != nil {
+				return err
+			}
+		}
 		for i := range devs {
 			d := &devs[i]
 			if d.Paused || (t.DeviceID != 0 && t.DeviceID != d.ID) || (t.GroupID != 0 && t.GroupID != d.GroupID) {
@@ -227,7 +222,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 				}
 				continue
 			}
-			for _, c := range e.match(t, d, checksOf[d.ID], now, openByKey, seenPending) {
+			for _, c := range e.match(t, d, checksOf[d.ID], now, openByKey, seenPending, downTriggers) {
 				active[c.key()] = c
 			}
 		}
@@ -320,7 +315,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 }
 
 // match returns the conditions of one trigger on one device.
-func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.AlertCheck, now time.Time, open map[string]*store.Problem, seen map[string]bool) []*condition {
+func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.AlertCheck, now time.Time, open map[string]*store.Problem, seen map[string]bool, down []*store.Trigger) []*condition {
 	var out []*condition
 	switch t.Kind {
 	case store.TriggerDeviceDown:
@@ -328,7 +323,7 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			out = append(out, &condition{trigger: t, device: d, detail: downDetail(cs)})
 		}
 	case store.TriggerCheckDown:
-		if d.Status == store.StatusDown {
+		if downSpeaks(down, t, d, now) {
 			return nil // the device-down problem says it all
 		}
 		for _, c := range cs {
@@ -340,7 +335,7 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			}
 		}
 	case store.TriggerNoData:
-		if d.Status == store.StatusDown {
+		if downSpeaks(down, t, d, now) {
 			return nil // the device-down problem says it all
 		}
 		for _, c := range cs {
@@ -386,6 +381,63 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 		}
 	}
 	return out
+}
+
+// downSpeaks reports whether a device-down problem speaks for a down
+// device, so the check-down or no-data trigger t keeps quiet on it: an
+// enabled device-down trigger covers the device and has opened its problem
+// (its time has passed; maintenance and a down parent suppress it the same
+// way as t's problems, being the same device) or will open it no later
+// than t would open its own. Without such a trigger the checks are told
+// about themselves.
+func downSpeaks(down []*store.Trigger, t *store.Trigger, d *store.AlertDevice, now time.Time) bool {
+	if d.Status != store.StatusDown {
+		return false
+	}
+	for _, dt := range down {
+		if (dt.DeviceID != 0 && dt.DeviceID != d.ID) || (dt.GroupID != 0 && dt.GroupID != d.GroupID) {
+			continue
+		}
+		if now.Sub(d.StatusSince) >= time.Duration(dt.ForS)*time.Second || dt.ForS <= t.ForS {
+			return true
+		}
+	}
+	return false
+}
+
+// Log triggers read at most this many messages each (shared out over their
+// devices, at least logPerDeviceMin and at most logPerDeviceMax each).
+const (
+	logTriggerRows  = 20000
+	logPerDeviceMin = 20
+	logPerDeviceMax = 1000
+)
+
+// logsFor reads the messages a log trigger looks at: those of each device
+// in its scope within its own window, up to its level and of its sources.
+// Every device gets its own share, so a busy one cannot hide another's.
+func (e *Engine) logsFor(ctx context.Context, t *store.Trigger, devs []store.AlertDevice, now time.Time) (map[int64][]*store.LogMessage, error) {
+	window := time.Duration(t.ForS) * time.Second
+	if window <= 0 {
+		return nil, nil
+	}
+	var ids []int64
+	for i := range devs {
+		d := &devs[i]
+		if d.Paused || (t.DeviceID != 0 && t.DeviceID != d.ID) || (t.GroupID != 0 && t.GroupID != d.GroupID) {
+			continue
+		}
+		ids = append(ids, d.ID)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	per := min(max(logTriggerRows/len(ids), logPerDeviceMin), logPerDeviceMax)
+	level := int(t.Threshold)
+	if level < 0 || level > 7 {
+		level = 7
+	}
+	return e.st.RecentLogs(ctx, ids, now.Add(-window), level, t.CheckTypes, per)
 }
 
 // checkIn: a trigger for one check only matches that check.

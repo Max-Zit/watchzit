@@ -113,6 +113,41 @@ func (s *Store) Logs(ctx context.Context, f LogFilter) ([]*LogMessage, error) {
 	return out, rows.Err()
 }
 
+// RecentLogs reads, for each of the given devices on its own, its newest
+// messages since a time (at most perDevice of them, newest first) up to a
+// syslog level and of the given kinds (none: all). A log trigger reads its
+// devices this way, so a busy device cannot push another device's
+// messages out of the window. Each device is one walk down the
+// (device_id, at) index.
+func (s *Store) RecentLogs(ctx context.Context, devices []int64, since time.Time, maxLevel int, kinds []string, perDevice int) (map[int64][]*LogMessage, error) {
+	out := map[int64][]*LogMessage{}
+	if len(devices) == 0 || perDevice <= 0 {
+		return out, nil
+	}
+	if kinds == nil {
+		kinds = []string{}
+	}
+	rows, err := s.db.Query(ctx, `SELECT l.id, l.at, l.device_id, l.kind, l.facility, l.severity, l.host, l.tag, l.message
+		FROM unnest($1::bigint[]) AS d(id) CROSS JOIN LATERAL (
+			SELECT m.id, m.at, m.device_id, m.kind, m.facility, m.severity, m.host, m.tag, m.message FROM log_messages m
+			WHERE m.device_id = d.id AND m.at >= $2 AND m.severity <= $3 AND (cardinality($4::text[]) = 0 OR m.kind = ANY($4::text[]))
+			ORDER BY m.at DESC LIMIT $5) l
+		ORDER BY l.device_id, l.at DESC, l.id DESC`,
+		devices, since, maxLevel, kinds, perDevice)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		m := &LogMessage{}
+		if err := rows.Scan(&m.ID, &m.At, &m.DeviceID, &m.Kind, &m.Facility, &m.Severity, &m.Host, &m.Tag, &m.Message); err != nil {
+			return nil, err
+		}
+		out[m.DeviceID] = append(out[m.DeviceID], m)
+	}
+	return out, rows.Err()
+}
+
 func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\`, "%", `\%`, "_", `\_`).Replace(strings.TrimSpace(s))
 }
