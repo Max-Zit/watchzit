@@ -63,9 +63,11 @@ func ownerSID() *windows.SID {
 	return s
 }
 
-// trustedOwner: SYSTEM or the Administrators group.
+// trustedOwner: SYSTEM, the Administrators group or one of its members (an
+// administrator's elevated prompt can own what it made, and 1.10.1 made the
+// folder and its files that way).
 func trustedOwner(s *windows.SID) bool {
-	return s != nil && (s.IsWellKnown(windows.WinLocalSystemSid) || s.IsWellKnown(windows.WinBuiltinAdministratorsSid))
+	return s != nil && (s.IsWellKnown(windows.WinLocalSystemSid) || s.IsWellKnown(windows.WinBuiltinAdministratorsSid) || localAdmin(s))
 }
 
 func ownerOf(path string) (*windows.SID, error) {
@@ -128,7 +130,9 @@ func dirProblem(dir string) string {
 
 // trustDir moves an existing data folder that must not be used aside (a
 // rename with a suffix, so nothing in it is read and nothing is lost) and
-// returns where it went ("" when nothing was moved).
+// returns where it went ("" when nothing was moved). A folder moved aside
+// takes the enrollment with it, so the registry mark the installer reads
+// is cleared too. An enrolled 1.10.1 folder is adopted instead (adoptLegacy).
 func trustDir(dir string) (string, error) {
 	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -137,10 +141,15 @@ func trustDir(dir string) (string, error) {
 	if why == "" {
 		return "", nil
 	}
+	if adoptLegacy(dir) {
+		return "", nil
+	}
 	aside := fmt.Sprintf("%s.untrusted-%s", dir, time.Now().UTC().Format("20060102-150405"))
 	if err := os.Rename(dir, aside); err != nil {
 		return "", fmt.Errorf("%s cannot be used (%s) and cannot be moved aside: %w", dir, why, err)
 	}
+	// the enrollment went with it: the next installer run asks for a code
+	clearEnrolled()
 	return aside + " (" + why + ")", nil
 }
 
