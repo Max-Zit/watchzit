@@ -79,6 +79,10 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		// Checked (and made safe) before anything in it is read.
+		if err := agent.EnsureDir(*dir); err != nil {
+			return err
+		}
 		if c, err := agent.LoadConfig(*dir); err == nil && !*force {
 			if *ifNot {
 				fmt.Printf("Already enrolled with %s as %q; nothing to do.\n", c.ServerURL, c.Device)
@@ -141,6 +145,10 @@ func run(args []string) error {
 }
 
 func runAgent(ctx context.Context, dir string, log *slog.Logger) error {
+	// The data folder is checked (and made safe) before anything in it is read.
+	if err := agent.EnsureDir(dir); err != nil {
+		return err
+	}
 	// Wait for the enrollment: the MSI enrolls before it starts the service,
 	// or leaves a pending enrollment when the server could not be reached.
 	var cfg *agent.Config

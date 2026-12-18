@@ -74,6 +74,10 @@ func SavePending(dir string, d EnrollData) error {
 // LoadPending returns a stored enrollment, or ok=false.
 func LoadPending(dir string) (EnrollData, bool) {
 	var d EnrollData
+	// a pending enrollment someone else planted would send the agent elsewhere
+	if checkOwnFile(filepath.Join(dir, pendingFile)) != nil {
+		return d, false
+	}
 	b, err := os.ReadFile(filepath.Join(dir, pendingFile)) // #nosec G304 -- fixed name in the data directory
 	if err != nil || json.Unmarshal(b, &d) != nil {
 		return d, false

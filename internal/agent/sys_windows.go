@@ -20,26 +20,6 @@ import (
 	"github.com/max-zit/watchzit/internal/proto"
 )
 
-// protectDir gives only SYSTEM and Administrators access (no inherited
-// "Users: read" from ProgramData). When the agent runs as another user
-// (enrolled from an elevated prompt, or a test run), that user keeps access.
-func protectDir(dir string) error {
-	sddl := "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
-	if tu, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil && !tu.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
-		sddl += "(A;OICI;FA;;;" + tu.User.Sid.String() + ")"
-	}
-	sd, err := windows.SecurityDescriptorFromString(sddl)
-	if err != nil {
-		return err
-	}
-	dacl, _, err := sd.DACL()
-	if err != nil {
-		return err
-	}
-	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
-}
-
 // markEnrolled records the enrollment in the registry, where the MSI looks
 // for it (an upgrade then does not ask for a code again).
 func markEnrolled(on bool) {

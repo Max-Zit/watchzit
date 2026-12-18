@@ -58,20 +58,54 @@ func DefaultDir() string {
 
 // EnsureDir creates the data directory, readable only by SYSTEM and
 // administrators (root on other systems): it holds the agent's private key.
+//
+// On Windows a folder another user made beforehand (any user may create
+// folders in ProgramData, and its owner can always change its
+// permissions), or a junction or link in its place, is moved aside first
+// and never read: it could hold a planted configuration or key. The move
+// is written to the agent's log.
 func EnsureDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	moved, err := TrustDir(dir)
+	if err != nil {
 		return err
 	}
-	return ProtectDir(dir)
+	if err := makeDataDir(dir); err != nil {
+		return err
+	}
+	if err := ProtectDir(dir); err != nil {
+		return err
+	}
+	if moved != "" {
+		noteLog(dir, "the data folder was not safe to use and was moved aside to "+moved+"; a new one was made")
+	}
+	return nil
 }
 
 // ProtectDir restricts the data directory; tests replace it, because the
 // test user would lock itself out.
 var ProtectDir = protectDir
 
+// TrustDir moves an existing data directory that must not be used aside
+// and returns where it went (tests may replace it).
+var TrustDir = trustDir
+
+// noteLog appends one line to agent.log before a logger exists.
+func noteLog(dir, msg string) {
+	f, err := os.OpenFile(filepath.Join(dir, LogFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) // #nosec G304 -- fixed name in the data directory
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = fmt.Fprintf(f, "time=%s level=WARN msg=%q\n", time.Now().Format(time.RFC3339), msg)
+}
+
 // LoadConfig reads agent.json; ErrNotEnrolled when it does not exist.
 func LoadConfig(dir string) (*Config, error) {
-	b, err := os.ReadFile(filepath.Join(dir, configFile)) // #nosec G304 -- fixed name in the data directory
+	p := filepath.Join(dir, configFile)
+	if err := checkOwnFile(p); err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(p) // #nosec G304 -- fixed name in the data directory
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotEnrolled
 	}
@@ -125,6 +159,9 @@ func CheckFingerprint(s string) (string, error) {
 // LoadOrCreateKey returns the agent's ed25519 key, creating it once.
 func LoadOrCreateKey(dir string) (ed25519.PrivateKey, error) {
 	p := filepath.Join(dir, keyFile)
+	if err := checkOwnFile(p); err != nil {
+		return nil, err
+	}
 	b, err := os.ReadFile(p) // #nosec G304 -- fixed name in the data directory
 	if err == nil {
 		blk, _ := pem.Decode(b)
