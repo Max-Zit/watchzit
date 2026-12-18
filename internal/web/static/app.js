@@ -353,3 +353,38 @@ document.addEventListener("click", function (ev) {
     if (sel && sel.value === b.getAttribute("data-confirm-when") && !window.confirm(b.getAttribute("data-confirm-text"))) ev.preventDefault();
   });
 })();
+
+// Tick boxes in tables: a "select all" box shows all / some / none of its
+// rows (indeterminate when only some), and a click anywhere in a cell that
+// holds only a tick box toggles it.
+(function () {
+  "use strict";
+  var ALL = "input[type=checkbox][data-checkall], input[type=checkbox][data-check-all]";
+  function nameOf(all) { return all.getAttribute("data-checkall") || all.getAttribute("data-check-all"); }
+  function sync(all) {
+    var rows = (all.form || document).querySelectorAll('input[type=checkbox][name="' + nameOf(all) + '"]');
+    var on = 0;
+    Array.prototype.forEach.call(rows, function (c) { if (c.checked) on++; });
+    all.checked = rows.length > 0 && on === rows.length;
+    all.indeterminate = on > 0 && on < rows.length;
+  }
+  document.addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (!t || t.type !== "checkbox") return;
+    if (t.matches(ALL)) { t.indeterminate = false; return; }
+    if (!t.name) return;
+    Array.prototype.forEach.call((t.form || document).querySelectorAll(ALL), function (all) {
+      if (nameOf(all) === t.name) sync(all);
+    });
+  });
+  document.addEventListener("DOMContentLoaded", function () {
+    Array.prototype.forEach.call(document.querySelectorAll(ALL), sync);
+  });
+  document.addEventListener("click", function (ev) {
+    var cell = ev.target;
+    if (!cell || (cell.tagName !== "TD" && cell.tagName !== "TH")) return;
+    var inner = cell.querySelectorAll("input, button, a, select, textarea, label");
+    if (inner.length !== 1 || inner[0].type !== "checkbox" || inner[0].disabled) return;
+    inner[0].click();
+  });
+})();
