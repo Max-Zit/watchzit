@@ -14,7 +14,7 @@
 </table>
 <p><b>Proveri vezu</b> isprobava podešavanja bez čuvanja. Lozinka ili token se čuvaju šifrovano i više se ne prikazuju; ostavite polje prazno da ostane sačuvana.</p>
 <p>Za SQL baze izaberite šifrovanje: kada ga server nudi (podrazumevano), uvek sa bilo kojim sertifikatom, uvek sa pouzdanim sertifikatom, ili nikad. Za adrese sa https:// može da se prihvati samopotpisan sertifikat.</p>
-<p><b>Dajte konzoli korisnika koji sme samo da čita</b> potrebne tabele. WatchZit izvršava PostgreSQL i MySQL upite u transakciji samo za čitanje; SQL Server to nema, pa tamo podatke štite samo prava korisnika. Upite pišu operateri; posmatrači samo vide grafike.</p>
+<p><b>Dajte konzoli korisnika koji sme samo da čita</b> potrebne tabele. WatchZit izvršava PostgreSQL i MySQL upite u transakciji samo za čitanje; SQL Server nema transakcije samo za čitanje, pa tamo upit radi u transakciji koja se uvek poništava (šta promeni, vraća se); ipak, podatke zaista štite samo prava korisnika. Upite pišu operateri; posmatrači samo vide grafike.</p>
 
 <h2 id="graphs">Upiti na graficima</h2>
 <p>Na stranici uređaja kliknite <b>Izmeni grafike</b>, pa ✎ na grafiku ili <b>Dodaj grafik</b>. Pod <b>Izvori podataka</b> kliknite <b>Dodaj upit</b>, izaberite izvor i napišite upit. <b>Probaj</b> ga izvršava za vremenski opseg stranice i kaže koje serije daje (sa brojem tačaka) ili grešku baze. Grafik može da prikaže do 6 upita pored vrednosti uređaja, svaki sa imenom serije, jedinicom i bojom.</p>

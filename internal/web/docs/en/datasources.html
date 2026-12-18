@@ -14,7 +14,7 @@
 </table>
 <p><b>Test connection</b> tries the settings without saving them. The password or token is stored encrypted and never shown again; leave the field empty to keep it.</p>
 <p>For SQL databases choose the encryption: when the server offers it (default), always with any certificate, always with a trusted certificate, or never. For addresses with https:// a self-signed certificate can be accepted.</p>
-<p><b>Give the console a user that may only read</b> the tables it needs. WatchZit runs PostgreSQL and MySQL queries in a read-only transaction; SQL Server has no such thing, so there only the user's rights protect the data. Operators write queries; viewers only see the graphs.</p>
+<p><b>Give the console a user that may only read</b> the tables it needs. WatchZit runs PostgreSQL and MySQL queries in a read-only transaction; SQL Server has no read-only transactions, so there the query runs in a transaction that is always rolled back (what it changes is undone); still, only the user's rights really protect the data. Operators write queries; viewers only see the graphs.</p>
 
 <h2 id="graphs">Queries on graphs</h2>
 <p>On a device page click <b>Edit graphs</b>, then ✎ on a graph or <b>Add graph</b>. Under <b>Data sources</b> click <b>Add query</b>, choose the data source and write the query. <b>Try</b> runs it over the page's time range and tells the series it gives (with their number of points) or the error of the database. A graph can show up to 6 queries next to the values of the device, each with a series name, a unit and a colour.</p>

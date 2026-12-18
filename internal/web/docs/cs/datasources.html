@@ -14,7 +14,7 @@
 </table>
 <p><b>Otestovat spojení</b> vyzkouší nastavení, aniž by je uložilo. Heslo nebo token se ukládá zašifrovaně a už nikdy se nezobrazí; nechte pole prázdné, aby zůstalo zachováno.</p>
 <p>U databází SQL zvolte šifrování: když ho server nabízí (výchozí), vždy s libovolným certifikátem, vždy s důvěryhodným certifikátem, nebo nikdy. U adres s https:// lze přijmout certifikát podepsaný sám sebou.</p>
-<p><b>Dejte konzoli uživatele, který smí jen číst</b> tabulky, které potřebuje. WatchZit spouští dotazy PostgreSQL a MySQL v transakci jen pro čtení; SQL Server nic takového nemá, takže tam data chrání jen práva uživatele. Operátoři píší dotazy; pozorovatelé vidí jen grafy.</p>
+<p><b>Dejte konzoli uživatele, který smí jen číst</b> tabulky, které potřebuje. WatchZit spouští dotazy PostgreSQL a MySQL v transakci jen pro čtení; SQL Server transakce jen pro čtení nemá, proto tam dotaz běží v transakci, která se vždy vrátí zpět (co změní, se vrátí); skutečně data chrání ale jen práva uživatele. Operátoři píší dotazy; pozorovatelé vidí jen grafy.</p>
 
 <h2 id="graphs">Dotazy v grafech</h2>
 <p>Na stránce zařízení klikněte na <b>Upravit grafy</b>, pak na ✎ u grafu nebo na <b>Přidat graf</b>. V části <b>Zdroje dat</b> klikněte na <b>Přidat dotaz</b>, zvolte zdroj dat a napište dotaz. <b>Vyzkoušet</b> ho spustí v časovém rozsahu stránky a vypíše řady, které vrací (s počtem jejich bodů), nebo chybu databáze. Graf může ukazovat až 6 dotazů vedle hodnot zařízení, každý s názvem řady, jednotkou a barvou.</p>

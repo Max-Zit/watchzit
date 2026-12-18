@@ -14,7 +14,7 @@
 </table>
 <p><b>Testuj połączenie</b> sprawdza ustawienia bez ich zapisywania. Hasło lub token są przechowywane w postaci zaszyfrowanej i nigdy nie są ponownie wyświetlane; zostaw pole puste, aby je zachować.</p>
 <p>Dla baz SQL wybierz szyfrowanie: gdy serwer je oferuje (domyślnie), zawsze z dowolnym certyfikatem, zawsze z zaufanym certyfikatem lub nigdy. Dla adresów z https:// można zaakceptować certyfikat z podpisem własnym.</p>
-<p><b>Daj konsoli użytkownika, który może tylko odczytywać</b> potrzebne jej tabele. WatchZit wykonuje zapytania PostgreSQL i MySQL w transakcji tylko do odczytu; SQL Server nie ma takiej możliwości, więc tam dane chronią wyłącznie uprawnienia użytkownika. Operatorzy piszą zapytania; obserwatorzy widzą tylko wykresy.</p>
+<p><b>Daj konsoli użytkownika, który może tylko odczytywać</b> potrzebne jej tabele. WatchZit wykonuje zapytania PostgreSQL i MySQL w transakcji tylko do odczytu; SQL Server nie ma transakcji tylko do odczytu, więc tam zapytanie działa w transakcji, która zawsze jest wycofywana (to, co zmieni, zostaje cofnięte); naprawdę dane chronią jednak tylko uprawnienia użytkownika. Operatorzy piszą zapytania; obserwatorzy widzą tylko wykresy.</p>
 
 <h2 id="graphs">Zapytania na wykresach</h2>
 <p>Na stronie urządzenia kliknij <b>Edytuj wykresy</b>, a następnie ✎ na wykresie lub <b>Dodaj wykres</b>. W sekcji <b>Źródła danych</b> kliknij <b>Dodaj zapytanie</b>, wybierz źródło danych i napisz zapytanie. <b>Wypróbuj</b> uruchamia je w zakresie czasu strony i podaje zwrócone szeregi (z liczbą ich punktów) lub błąd bazy danych. Wykres może pokazywać do 6 zapytań obok wartości urządzenia, każde z nazwą szeregu, jednostką i kolorem.</p>

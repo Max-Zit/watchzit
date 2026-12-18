@@ -88,6 +88,9 @@ func openSQL(c Config) (*sql.DB, error) {
 	return db, nil
 }
 
+// openDB opens a SQL data source (tests replace it).
+var openDB = openSQL
+
 func testSQL(ctx context.Context, c Config) error {
 	db, err := openSQL(c)
 	if err != nil {
@@ -149,28 +152,26 @@ func Expand(kind, q string, r Request) string {
 	).Replace(q)
 }
 
-// querySQL runs a query in a read-only transaction where the database has
-// one. Its rows: a time column ("time", or the first one that holds times),
-// numeric columns (one series each) and optionally a text column that names
-// the series ("metric", or the first text one), as in long tables.
+// querySQL runs a query in a transaction that is always rolled back,
+// read-only where the database has that. Its rows: a time column ("time",
+// or the first one that holds times), numeric columns (one series each)
+// and optionally a text column that names the series ("metric", or the
+// first text one), as in long tables.
 func querySQL(ctx context.Context, c Config, r Request) ([]Series, error) {
-	db, err := openSQL(c)
+	db, err := openDB(c)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 	q := Expand(c.Kind, r.Query, r)
-	var rows *sql.Rows
-	if c.Kind == MSSQL { // the driver has no read-only transactions: use a read-only user
-		rows, err = db.QueryContext(ctx, q)
-	} else {
-		tx, terr := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if terr != nil {
-			return nil, terr
-		}
-		defer func() { _ = tx.Rollback() }()
-		rows, err = tx.QueryContext(ctx, q)
+	// SQL Server's driver has no read-only transactions: there whatever the
+	// query changes is undone by the rollback
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: c.Kind != MSSQL})
+	if err != nil {
+		return nil, err
 	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
 	}
