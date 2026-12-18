@@ -34,6 +34,9 @@ const (
 // the user) must not run the server out of memory; the rest wait.
 var hashSlots = make(chan struct{}, max(2, min(4, runtime.NumCPU())))
 
+// HashSlots is how many password hashes run at once.
+func HashSlots() int { return cap(hashSlots) }
+
 // slotWait is how long a sign-in waits for a hash slot before it gives up:
 // a burst of sign-ins must not queue up so long that nobody, the
 // administrator included, gets in.

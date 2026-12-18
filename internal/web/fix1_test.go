@@ -2,10 +2,13 @@ package web_test
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/max-zit/watchzit/internal/auth"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/web"
 )
 
 // TestOperatorCannotSwitchTLSOffForSecret: a check that sends a saved
@@ -55,5 +58,38 @@ func TestOperatorCannotSwitchTLSOffForSecret(t *testing.T) {
 	op.post("/checks/"+itoa64(cid), append(form, "secret", "own password")...)
 	if tls() {
 		t.Fatal("operator with their own password could not switch HTTPS off")
+	}
+}
+
+// TestPasswordChecksPerClient: the limit of password checks in flight counts
+// an IPv6 client by its /64, and one client never holds every hash slot.
+func TestPasswordChecksPerClient(t *testing.T) {
+	if n := web.PasswordChecksPerClient(); n < 1 || (auth.HashSlots() > 1 && n >= auth.HashSlots()) {
+		t.Fatalf("one client may hold %d of %d hash slots", n, auth.HashSlots())
+	}
+	for ip, want := range map[string]string{
+		"192.168.1.5":             "192.168.1.5",
+		"::ffff:192.168.1.5":      "192.168.1.5",
+		"2001:db8:1:2:aaaa::1":    "2001:db8:1:2::/64",
+		"2001:db8:1:2:ffff:1:2:3": "2001:db8:1:2::/64",
+		"2001:db8:1:3::1":         "2001:db8:1:3::/64",
+		"fe80::1%eth0":            "fe80::/64",
+		"not an address":          "not an address",
+	} {
+		if got := web.PasswordCheckKey(ip); got != want {
+			t.Errorf("%s: %s, want %s", ip, got, want)
+		}
+	}
+
+	e := newEnv(t)
+	admin, _ := e.setupAdmin("192.168.1.10")
+	admin.post("/users", "username", "ana", "password", "ana password 123", "role", "viewer")
+	release := web.HoldPasswordChecks("fd12:3456:789a:1::1")
+	defer release()
+	if r := e.client("[fd12:3456:789a:1::99]").post("/login", "username", "ana", "password", "ana password 123"); r.code != http.StatusServiceUnavailable {
+		t.Fatalf("same /64: %d", r.code)
+	}
+	if r := e.client("[fd12:3456:789a:2::1]").post("/login", "username", "ana", "password", "ana password 123"); r.code != http.StatusSeeOther {
+		t.Fatalf("another /64: %d", r.code)
 	}
 }
