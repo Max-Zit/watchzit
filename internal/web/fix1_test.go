@@ -1,0 +1,59 @@
+package web_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/max-zit/watchzit/internal/store"
+)
+
+// TestOperatorCannotSwitchTLSOffForSecret: a check that sends a saved
+// password over HTTPS stays on HTTPS for an operator (the password would
+// cross the network unencrypted); an administrator may switch it off, and
+// an operator who types a new password sends their own.
+func TestOperatorCannotSwitchTLSOffForSecret(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin, _ := e.setupAdmin("192.168.1.10")
+	op := signInOperator(t, e, admin)
+
+	srv, _ := e.st.CreateDevice(ctx, store.DeviceInput{Name: "win", Address: "10.0.0.5", Kind: "server"})
+	cid, err := e.st.CreateCheck(ctx, srv, store.CheckInput{Type: store.CheckWinRM, Params: store.CheckParams{User: "mon", Secret: "admin password", Port: 5986, TLS: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tls := func() bool {
+		c, _ := e.st.CheckByID(ctx, cid)
+		return c.Params.TLS
+	}
+	form := []string{"name", "winrm", "user", "mon", "port", "5986", "interval", "60", "timeout_ms", "5000"}
+	op.post("/checks/"+itoa64(cid), form...)
+	if !tls() {
+		t.Fatal("operator switched HTTPS off for a saved password")
+	}
+	body := op.get("/devices/" + itoa64(srv)).body
+	if !strings.Contains(body, "Only an administrator can switch HTTPS off") || !strings.Contains(body, `<input type="hidden" name="tls" value="1">`) {
+		t.Fatal("the operator's check form is not locked")
+	}
+	// saving the locked form as it is keeps HTTPS on and works
+	op.post("/checks/"+itoa64(cid), "name", "winrm", "user", "mon", "port", "5986", "interval", "120", "timeout_ms", "5000", "tls", "1")
+	if c, _ := e.st.CheckByID(ctx, cid); !c.Params.TLS || c.IntervalS != 120 {
+		t.Fatalf("operator could not save the check: %+v", c)
+	}
+	// an administrator may
+	admin.post("/checks/"+itoa64(cid), form...)
+	if tls() {
+		t.Fatal("administrator could not switch HTTPS off")
+	}
+	// switching it on is always fine
+	op.post("/checks/"+itoa64(cid), append(form, "tls", "1")...)
+	if !tls() {
+		t.Fatal("operator could not switch HTTPS on")
+	}
+	// an operator with a new password of their own may switch it off
+	op.post("/checks/"+itoa64(cid), append(form, "secret", "own password")...)
+	if tls() {
+		t.Fatal("operator with their own password could not switch HTTPS off")
+	}
+}

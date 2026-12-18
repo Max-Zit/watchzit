@@ -942,6 +942,7 @@
   "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Nedůvěryhodné certifikáty u kontroly s uloženým heslem může přijmout jen správce: heslo by šlo jakémukoli serveru, který odpoví.",
   "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Jak záloha běží, může změnit nebo klíč hostitele zapomenout jen správce: záloha používá uložené heslo nebo klíč.",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "Profil SNMP může vybrat jen správce: jeho heslo jde na adresu zařízení.",
+  "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted.": "Jen administrátor může vypnout HTTPS u kontroly s uloženým heslem: heslo by se posílalo nešifrovaně.",
   "Only by hand": "Jen ručně",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "Spojují je jen kabely, které nefungují nebo je blokuje spanning tree: provoz tudy teď neprochází.",
   "Only cables that spanning tree blocks join them: no traffic passes there now.": "Spojují je jen kabely, které spanning tree blokuje: provoz tudy teď neprochází.",

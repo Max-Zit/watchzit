@@ -942,6 +942,7 @@
   "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "パスワードが保存されたチェックで信頼されていない証明書を受け入れられるのは管理者だけです。応答したどのサーバーにもパスワードが送られてしまうためです。",
   "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "バックアップの実行方法の変更とホストキーの消去は管理者だけが行えます。バックアップは保存済みのパスワードまたはキーを使います。",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "SNMP プロファイルを選べるのは管理者だけです。そのパスワードはデバイスのアドレスに送られます。",
+  "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted.": "パスワードが保存されたチェックで HTTPS をオフにできるのは管理者だけです。パスワードが暗号化されずに送信されるためです。",
   "Only by hand": "手動のみ",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "ダウンしているか、スパニングツリーでブロックされたケーブルでしかつながっていません。現在この経路に通信は流れていません。",
   "Only cables that spanning tree blocks join them: no traffic passes there now.": "スパニングツリーがブロックしているケーブルでしかつながっていません。現在そこを通るトラフィックはありません。",

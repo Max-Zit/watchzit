@@ -942,6 +942,7 @@
   "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "只有管理员可以在保存了密码的检查上接受不受信任的证书：否则密码会发往任何应答的服务器。",
   "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "只有管理员可以更改备份的运行方式或忘记主机密钥：备份使用已保存的密码或密钥。",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "只有管理员可以选择 SNMP 配置文件：其密码会发送到设备的地址。",
+  "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted.": "只有管理员才能在保存了密码的检查上关闭 HTTPS：否则密码将以未加密方式发送。",
   "Only by hand": "仅手动",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "只有已断开或被生成树阻塞的线缆连接它们：目前没有流量经过。",
   "Only cables that spanning tree blocks join them: no traffic passes there now.": "只有被生成树阻塞的线缆连接它们：目前没有流量经过。",

@@ -942,6 +942,7 @@
   "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Kayıtlı parolası olan bir kontrolde güvenilmeyen sertifikaları yalnızca bir yönetici kabul edebilir: parola yanıt veren her sunucuya gider.",
   "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Yedeklemenin nasıl çalıştığını yalnızca bir yönetici değiştirebilir veya ana bilgisayar anahtarını unutturabilir: yedekleme kayıtlı parolayı ya da anahtarı kullanır.",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "SNMP profilini yalnızca bir yönetici seçebilir: parolası cihazın adresine gider.",
+  "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted.": "Kayıtlı parolası olan bir denetimde HTTPS'yi yalnızca bir yönetici kapatabilir: parola şifrelenmeden gönderilirdi.",
   "Only by hand": "Yalnızca elle",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "Onları yalnızca kapalı ya da spanning tree tarafından engellenen kablolar bağlıyor: şu anda oradan trafik geçmiyor.",
   "Only cables that spanning tree blocks join them: no traffic passes there now.": "Onları yalnızca spanning tree'nin engellediği kablolar bağlıyor: şu an oradan trafik geçmiyor.",

@@ -942,6 +942,7 @@
   "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Samo administrator može da prihvati sertifikate kojima se ne veruje na proveri sa sačuvanom lozinkom: lozinka bi otišla bilo kom serveru koji odgovori.",
   "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Samo administrator može da promeni kako backup radi ili da zaboravi host ključ: backup koristi sačuvanu lozinku ili ključ.",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "SNMP profil može da izabere samo administrator: njegova lozinka ide na adresu uređaja.",
+  "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted.": "Samo administrator može da isključi HTTPS na proveri sa sačuvanom lozinkom: lozinka bi se slala nešifrovano.",
   "Only by hand": "Samo ručno",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "Spajaju ih samo kablovi koji ne rade ili ih spanning tree blokira: sada tuda ne prolazi saobraćaj.",
   "Only cables that spanning tree blocks join them: no traffic passes there now.": "Povezuju ih samo kablovi koje spanning tree blokira: saobraćaj sada tuda ne ide.",

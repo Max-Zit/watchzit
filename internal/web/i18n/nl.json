@@ -942,6 +942,7 @@
   "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Alleen een beheerder kan niet-vertrouwde certificaten accepteren bij een controle met een opgeslagen wachtwoord: het wachtwoord zou naar elke server gaan die antwoordt.",
   "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Alleen een beheerder kan wijzigen hoe de back-up loopt of de hostsleutel vergeten: de back-up gebruikt het opgeslagen wachtwoord of de opgeslagen sleutel.",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "Alleen een beheerder kan het SNMP-profiel kiezen: het wachtwoord gaat naar het adres van het apparaat.",
+  "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted.": "Alleen een beheerder kan HTTPS uitschakelen bij een controle met een opgeslagen wachtwoord: het wachtwoord zou onversleuteld worden verzonden.",
   "Only by hand": "Alleen handmatig",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "Alleen kabels die down zijn of door spanning tree worden geblokkeerd verbinden ze: er loopt nu geen verkeer.",
   "Only cables that spanning tree blocks join them: no traffic passes there now.": "Alleen kabels die spanning tree blokkeert verbinden ze: daar gaat nu geen verkeer over.",

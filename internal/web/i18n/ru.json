@@ -942,6 +942,7 @@
   "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Принимать недоверенные сертификаты в проверке с сохранённым паролем может только администратор: пароль ушёл бы любому ответившему серверу.",
   "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Изменить способ резервного копирования или забыть ключ хоста может только администратор: копирование использует сохранённый пароль или ключ.",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "Выбрать профиль SNMP может только администратор: его пароль отправляется на адрес устройства.",
+  "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted.": "Отключить HTTPS у проверки с сохранённым паролем может только администратор: пароль передавался бы без шифрования.",
   "Only by hand": "Только вручную",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "Их соединяют только неработающие кабели или кабели, заблокированные spanning tree: сейчас трафик там не идёт.",
   "Only cables that spanning tree blocks join them: no traffic passes there now.": "Их соединяют только кабели, заблокированные spanning tree: сейчас трафик там не идёт.",

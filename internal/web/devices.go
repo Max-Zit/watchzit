@@ -539,6 +539,8 @@ var (
 
 const errInsecureSecret = "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers."
 
+const errPlainSecret = "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted."
+
 func (s *Server) secretsGuard(r *http.Request, dev *store.Device, in store.DeviceInput) string {
 	if userFrom(r).IsAdmin() {
 		return ""
@@ -691,6 +693,12 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	// types a new password sends their own)
 	if in.Params.Insecure && !c.Params.Insecure && c.Params.Secret != "" && in.Params.Secret == "" && !userFrom(r).IsAdmin() {
 		s.redirectErr(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), errInsecureSecret)
+		return
+	}
+	// the same for switching HTTPS off: the saved password would cross the
+	// network unencrypted
+	if !in.Params.TLS && c.Params.TLS && c.Params.Secret != "" && in.Params.Secret == "" && !userFrom(r).IsAdmin() {
+		s.redirectErr(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), errPlainSecret)
 		return
 	}
 	if err := s.store.UpdateCheck(r.Context(), c.ID, in); err != nil {

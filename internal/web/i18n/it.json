@@ -942,6 +942,7 @@
   "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Solo un amministratore può accettare certificati non attendibili su un controllo con password salvata: la password andrebbe a qualsiasi server che risponde.",
   "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Solo un amministratore può cambiare come viene eseguito il backup o dimenticare la chiave host: il backup usa la password o la chiave salvata.",
   "Only an administrator can choose the SNMP profile: its password goes to the device's address.": "Solo un amministratore può scegliere il profilo SNMP: la sua password va all'indirizzo del dispositivo.",
+  "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted.": "Solo un amministratore può disattivare HTTPS su un controllo con una password salvata: la password verrebbe inviata non cifrata.",
   "Only by hand": "Solo a mano",
   "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.": "Li uniscono solo cavi non attivi o bloccati dallo spanning tree: ora lì non passa traffico.",
   "Only cables that spanning tree blocks join them: no traffic passes there now.": "Li uniscono solo cavi bloccati dallo spanning tree: ora non vi passa traffico.",
