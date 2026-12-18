@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">Mi sono chiuso fuori</h2>
-<p>Dopo troppi accessi falliti l'indirizzo viene bloccato per un po'. Sul server: <code>watchzit-server --unblock-ip all</code>. Se le reti consentite ti escludono: <code>watchzit-server --reset-allowlist</code>.</p>
+<p>Dopo troppi accessi falliti l'indirizzo viene bloccato per un po'. Sul server: <code>watchzit-server --unblock-ip all</code>. Se le reti consentite ti escludono: <code>watchzit-server --reset-allowlist</code>. Quando arrivano molti accessi insieme (più di due da un indirizzo, o tutte le verifiche delle password occupate per qualche secondo), la pagina di accesso risponde <b>Il server è occupato; riprova tra un momento.</b> Attendi un momento e accedi di nuovo; non conta come tentativo fallito.</p>
 
 <h2 id="logs">Dove sono i log?</h2>
 <p><code>journalctl -u watchzit-server</code> e <code>/var/lib/watchzit/logs/server.log</code>; l'helper degli aggiornamenti scrive <code>/var/log/watchzit-helper/helper.log</code>. <a href="/settings/diagnostics">Impostazioni → Diagnostica</a> mostra le righe più recenti e fornisce uno ZIP senza segreti da inviare all'assistenza.</p>

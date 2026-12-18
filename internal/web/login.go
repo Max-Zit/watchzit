@@ -248,8 +248,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusTooManyRequests, "login", p)
 		return
 	}
+	busy := func() {
+		p.Error = translate(lang, "The server is busy; try again in a moment.")
+		s.render(w, r, http.StatusServiceUnavailable, "login", p)
+	}
+	if !passwordChecks.take(ip) {
+		busy()
+		return
+	}
+	defer passwordChecks.done(ip)
 	if s.guard.userThrottled(d.Username) {
-		auth.BurnTime(r.FormValue("password"))
+		_ = auth.BurnTime(r.Context(), r.FormValue("password"))
 		p.Error = translate(lang, "Too many failed attempts for this user. Try again later.")
 		s.render(w, r, http.StatusTooManyRequests, "login", p)
 		return
@@ -280,6 +289,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		u, err = s.store.CheckPassword(r.Context(), d.Username, r.FormValue("password"))
 	}
 	if err != nil {
+		if errors.Is(err, auth.ErrBusy) {
+			busy()
+			return
+		}
 		if !errors.Is(err, store.ErrNotFound) {
 			s.serverError(w, r, err)
 			return

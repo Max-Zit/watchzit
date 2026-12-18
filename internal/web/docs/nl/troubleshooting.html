@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">Ik heb mezelf buitengesloten</h2>
-<p>Na te veel mislukte aanmeldingen wordt het adres een tijdlang geblokkeerd. Op de server: <code>watchzit-server --unblock-ip all</code>. Als de toegestane netwerken u uitsluiten: <code>watchzit-server --reset-allowlist</code>.</p>
+<p>Na te veel mislukte aanmeldingen wordt het adres een tijdlang geblokkeerd. Op de server: <code>watchzit-server --unblock-ip all</code>. Als de toegestane netwerken u uitsluiten: <code>watchzit-server --reset-allowlist</code>. Als er veel aanmeldingen tegelijk binnenkomen (meer dan twee van één adres, of alle wachtwoordcontroles een paar seconden bezet), antwoordt de aanmeldpagina <b>De server is bezet; probeer het zo meteen opnieuw.</b> Wacht even en meld u opnieuw aan; dit telt niet als mislukte poging.</p>
 
 <h2 id="logs">Waar staan de logboeken?</h2>
 <p><code>journalctl -u watchzit-server</code> en <code>/var/lib/watchzit/logs/server.log</code>; de updatehelper schrijft naar <code>/var/log/watchzit-helper/helper.log</code>. <a href="/settings/diagnostics">Instellingen → Diagnose</a> toont de nieuwste regels en geeft een ZIP zonder geheimen om naar support te sturen.</p>

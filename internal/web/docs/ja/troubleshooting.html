@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">自分自身を締め出してしまった</h2>
-<p>サインインの失敗が多すぎると、そのアドレスは一定時間ブロックされます。サーバー上で <code>watchzit-server --unblock-ip all</code> を実行します。許可するネットワークから自分が外れている場合は <code>watchzit-server --reset-allowlist</code> を実行します。</p>
+<p>サインインの失敗が多すぎると、そのアドレスは一定時間ブロックされます。サーバー上で <code>watchzit-server --unblock-ip all</code> を実行します。許可するネットワークから自分が外れている場合は <code>watchzit-server --reset-allowlist</code> を実行します。 多数のサインインが同時に届いたとき（1 つのアドレスから 3 件以上、またはすべてのパスワード照合が数秒間ふさがっているとき）、サインインページは<b>サーバーが混み合っています。少ししてからもう一度お試しください。</b>と返します。少し待ってからもう一度サインインしてください。失敗した試行には数えられません。</p>
 
 <h2 id="logs">ログはどこにありますか？</h2>
 <p><code>journalctl -u watchzit-server</code> と <code>/var/lib/watchzit/logs/server.log</code> です。更新ヘルパーは <code>/var/log/watchzit-helper/helper.log</code> に書き込みます。<a href="/settings/diagnostics">設定 → 診断</a>では最新の行が表示され、サポートに送るための秘密情報を含まない ZIP を取得できます。</p>

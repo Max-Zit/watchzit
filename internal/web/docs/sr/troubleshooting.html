@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">Zaključao sam se</h2>
-<p>Posle previše neuspelih prijava adresa se blokira na neko vreme. Na serveru: <code>watchzit-server --unblock-ip all</code>. Ako vas dozvoljene mreže isključuju: <code>watchzit-server --reset-allowlist</code>.</p>
+<p>Posle previše neuspelih prijava adresa se blokira na neko vreme. Na serveru: <code>watchzit-server --unblock-ip all</code>. Ako vas dozvoljene mreže isključuju: <code>watchzit-server --reset-allowlist</code>. Kada stigne mnogo prijava odjednom (više od dve sa jedne adrese ili su sve provere lozinki zauzete nekoliko sekundi), stranica za prijavu odgovara <b>Server je zauzet; pokušajte ponovo za trenutak.</b> Sačekajte trenutak i prijavite se ponovo; to se ne računa kao neuspeli pokušaj.</p>
 
 <h2 id="logs">Gde su logovi?</h2>
 <p><code>journalctl -u watchzit-server</code> i <code>/var/lib/watchzit/logs/server.log</code>; pomoćnik za ažuriranja piše <code>/var/log/watchzit-helper/helper.log</code>. <a href="/settings/diagnostics">Podešavanja → Dijagnostika</a> prikazuje najnovije redove i daje ZIP bez tajni koji možete poslati podršci.</p>

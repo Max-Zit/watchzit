@@ -1,54 +1,67 @@
 {
-  "cs": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Jak záloha běží, může změnit nebo klíč hostitele zapomenout jen správce: záloha používá uložené heslo nebo klíč.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Nedůvěryhodné certifikáty u kontroly s uloženým heslem může přijmout jen správce: heslo by šlo jakémukoli serveru, který odpoví."
+  "cs" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Nedůvěryhodné certifikáty u kontroly s uloženým heslem může přijmout jen správce: heslo by šlo jakémukoli serveru, který odpoví.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Jak záloha běží, může změnit nebo klíč hostitele zapomenout jen správce: záloha používá uložené heslo nebo klíč.",
+    "The server is busy; try again in a moment." : "Server je zaneprázdněný; zkuste to za chvíli znovu."
   },
-  "de": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Nur ein Administrator kann ändern, wie die Sicherung läuft, oder den Host-Schlüssel vergessen: Sie verwendet das gespeicherte Passwort oder den gespeicherten Schlüssel.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Nur ein Administrator kann bei einer Prüfung mit gespeichertem Passwort nicht vertrauenswürdige Zertifikate akzeptieren: Das Passwort ginge an jeden Server, der antwortet."
+  "de" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Nur ein Administrator kann bei einer Prüfung mit gespeichertem Passwort nicht vertrauenswürdige Zertifikate akzeptieren: Das Passwort ginge an jeden Server, der antwortet.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Nur ein Administrator kann ändern, wie die Sicherung läuft, oder den Host-Schlüssel vergessen: Sie verwendet das gespeicherte Passwort oder den gespeicherten Schlüssel.",
+    "The server is busy; try again in a moment." : "Der Server ist ausgelastet; versuchen Sie es gleich noch einmal."
   },
-  "es": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Solo un administrador puede cambiar cómo se hace la copia u olvidar la clave de host: la copia usa la contraseña o la clave guardada.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Solo un administrador puede aceptar certificados no fiables en una comprobación con contraseña guardada: la contraseña iría a cualquier servidor que responda."
+  "es" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Solo un administrador puede aceptar certificados no fiables en una comprobación con contraseña guardada: la contraseña iría a cualquier servidor que responda.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Solo un administrador puede cambiar cómo se hace la copia u olvidar la clave de host: la copia usa la contraseña o la clave guardada.",
+    "The server is busy; try again in a moment." : "El servidor está ocupado; inténtelo de nuevo en un momento."
   },
-  "fr": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Seul un administrateur peut modifier le déroulement de la sauvegarde ou oublier la clé d'hôte : elle utilise le mot de passe ou la clé enregistrés.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Seul un administrateur peut accepter des certificats non approuvés sur un contrôle avec un mot de passe enregistré : le mot de passe irait à n'importe quel serveur qui répond."
+  "fr" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Seul un administrateur peut accepter des certificats non approuvés sur un contrôle avec un mot de passe enregistré : le mot de passe irait à n'importe quel serveur qui répond.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Seul un administrateur peut modifier le déroulement de la sauvegarde ou oublier la clé d'hôte : elle utilise le mot de passe ou la clé enregistrés.",
+    "The server is busy; try again in a moment." : "Le serveur est occupé ; réessayez dans un instant."
   },
-  "it": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Solo un amministratore può cambiare come viene eseguito il backup o dimenticare la chiave host: il backup usa la password o la chiave salvata.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Solo un amministratore può accettare certificati non attendibili su un controllo con password salvata: la password andrebbe a qualsiasi server che risponde."
+  "it" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Solo un amministratore può accettare certificati non attendibili su un controllo con password salvata: la password andrebbe a qualsiasi server che risponde.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Solo un amministratore può cambiare come viene eseguito il backup o dimenticare la chiave host: il backup usa la password o la chiave salvata.",
+    "The server is busy; try again in a moment." : "Il server è occupato; riprova tra un momento."
   },
-  "ja": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "バックアップの実行方法の変更とホストキーの消去は管理者だけが行えます。バックアップは保存済みのパスワードまたはキーを使います。",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "パスワードが保存されたチェックで信頼されていない証明書を受け入れられるのは管理者だけです。応答したどのサーバーにもパスワードが送られてしまうためです。"
+  "ja" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "パスワードが保存されたチェックで信頼されていない証明書を受け入れられるのは管理者だけです。応答したどのサーバーにもパスワードが送られてしまうためです。",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "バックアップの実行方法の変更とホストキーの消去は管理者だけが行えます。バックアップは保存済みのパスワードまたはキーを使います。",
+    "The server is busy; try again in a moment." : "サーバーが混み合っています。少ししてからもう一度お試しください。"
   },
-  "nl": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Alleen een beheerder kan wijzigen hoe de back-up loopt of de hostsleutel vergeten: de back-up gebruikt het opgeslagen wachtwoord of de opgeslagen sleutel.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Alleen een beheerder kan niet-vertrouwde certificaten accepteren bij een controle met een opgeslagen wachtwoord: het wachtwoord zou naar elke server gaan die antwoordt."
+  "nl" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Alleen een beheerder kan niet-vertrouwde certificaten accepteren bij een controle met een opgeslagen wachtwoord: het wachtwoord zou naar elke server gaan die antwoordt.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Alleen een beheerder kan wijzigen hoe de back-up loopt of de hostsleutel vergeten: de back-up gebruikt het opgeslagen wachtwoord of de opgeslagen sleutel.",
+    "The server is busy; try again in a moment." : "De server is bezet; probeer het zo meteen opnieuw."
   },
-  "pl": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Sposób wykonywania kopii może zmienić lub klucz hosta zapomnieć tylko administrator: kopia używa zapisanego hasła lub klucza.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Niezaufane certyfikaty przy sprawdzeniu z zapisanym hasłem może akceptować tylko administrator: hasło trafiłoby do każdego serwera, który odpowie."
+  "pl" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Niezaufane certyfikaty przy sprawdzeniu z zapisanym hasłem może akceptować tylko administrator: hasło trafiłoby do każdego serwera, który odpowie.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Sposób wykonywania kopii może zmienić lub klucz hosta zapomnieć tylko administrator: kopia używa zapisanego hasła lub klucza.",
+    "The server is busy; try again in a moment." : "Serwer jest zajęty; spróbuj ponownie za chwilę."
   },
-  "pt": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Só um administrador pode mudar a forma como a cópia é feita ou esquecer a chave do anfitrião: a cópia usa a palavra-passe ou a chave guardada.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Só um administrador pode aceitar certificados não confiáveis numa verificação com palavra-passe guardada: a palavra-passe iria para qualquer servidor que responda."
+  "pt" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Só um administrador pode aceitar certificados não confiáveis numa verificação com palavra-passe guardada: a palavra-passe iria para qualquer servidor que responda.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Só um administrador pode mudar a forma como a cópia é feita ou esquecer a chave do anfitrião: a cópia usa a palavra-passe ou a chave guardada.",
+    "The server is busy; try again in a moment." : "O servidor está ocupado; tente novamente daqui a pouco."
   },
-  "ru": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Изменить способ резервного копирования или забыть ключ хоста может только администратор: копирование использует сохранённый пароль или ключ.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Принимать недоверенные сертификаты в проверке с сохранённым паролем может только администратор: пароль ушёл бы любому ответившему серверу."
+  "ru" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Принимать недоверенные сертификаты в проверке с сохранённым паролем может только администратор: пароль ушёл бы любому ответившему серверу.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Изменить способ резервного копирования или забыть ключ хоста может только администратор: копирование использует сохранённый пароль или ключ.",
+    "The server is busy; try again in a moment." : "Сервер занят; повторите попытку через мгновение."
   },
-  "sr": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Samo administrator može da promeni kako backup radi ili da zaboravi host ključ: backup koristi sačuvanu lozinku ili ključ.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Samo administrator može da prihvati sertifikate kojima se ne veruje na proveri sa sačuvanom lozinkom: lozinka bi otišla bilo kom serveru koji odgovori."
+  "sr" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Samo administrator može da prihvati sertifikate kojima se ne veruje na proveri sa sačuvanom lozinkom: lozinka bi otišla bilo kom serveru koji odgovori.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Samo administrator može da promeni kako backup radi ili da zaboravi host ključ: backup koristi sačuvanu lozinku ili ključ.",
+    "The server is busy; try again in a moment." : "Server je zauzet; pokušajte ponovo za trenutak."
   },
-  "tr": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "Yedeklemenin nasıl çalıştığını yalnızca bir yönetici değiştirebilir veya ana bilgisayar anahtarını unutturabilir: yedekleme kayıtlı parolayı ya da anahtarı kullanır.",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "Kayıtlı parolası olan bir kontrolde güvenilmeyen sertifikaları yalnızca bir yönetici kabul edebilir: parola yanıt veren her sunucuya gider."
+  "tr" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "Kayıtlı parolası olan bir kontrolde güvenilmeyen sertifikaları yalnızca bir yönetici kabul edebilir: parola yanıt veren her sunucuya gider.",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "Yedeklemenin nasıl çalıştığını yalnızca bir yönetici değiştirebilir veya ana bilgisayar anahtarını unutturabilir: yedekleme kayıtlı parolayı ya da anahtarı kullanır.",
+    "The server is busy; try again in a moment." : "Sunucu meşgul; biraz sonra yeniden deneyin."
   },
-  "zh": {
-    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key.": "只有管理员可以更改备份的运行方式或忘记主机密钥：备份使用已保存的密码或密钥。",
-    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers.": "只有管理员可以在保存了密码的检查上接受不受信任的证书：否则密码会发往任何应答的服务器。"
+  "zh" : {
+    "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers." : "只有管理员可以在保存了密码的检查上接受不受信任的证书：否则密码会发往任何应答的服务器。",
+    "Only an administrator can change how the backup runs or forget the host key: it uses the saved password or key." : "只有管理员可以更改备份的运行方式或忘记主机密钥：备份使用已保存的密码或密钥。",
+    "The server is busy; try again in a moment." : "服务器繁忙，请稍后再试。"
   }
 }

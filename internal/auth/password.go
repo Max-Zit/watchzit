@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
@@ -32,10 +34,37 @@ const (
 // the user) must not run the server out of memory; the rest wait.
 var hashSlots = make(chan struct{}, max(2, min(4, runtime.NumCPU())))
 
-func idKey(pw, salt []byte, t, m uint32, p uint8, n uint32) []byte {
-	hashSlots <- struct{}{}
+// slotWait is how long a sign-in waits for a hash slot before it gives up:
+// a burst of sign-ins must not queue up so long that nobody, the
+// administrator included, gets in.
+var slotWait = 2 * time.Second
+
+// ErrBusy: every hash slot stayed taken for slotWait (or the request ended
+// first); the sign-in should be tried again in a moment.
+var ErrBusy = errors.New("the server is busy; try again in a moment")
+
+// idKey computes a hash in a slot; bounded waits for the slot at most
+// slotWait and only as long as ctx lives.
+func idKey(ctx context.Context, bounded bool, pw, salt []byte, t, m uint32, p uint8, n uint32) ([]byte, error) {
+	select {
+	case hashSlots <- struct{}{}:
+	default:
+		if !bounded {
+			hashSlots <- struct{}{}
+			break
+		}
+		wait := time.NewTimer(slotWait)
+		defer wait.Stop()
+		select {
+		case hashSlots <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ErrBusy
+		case <-wait.C:
+			return nil, ErrBusy
+		}
+	}
 	defer func() { <-hashSlots }()
-	return argon2.IDKey(pw, salt, t, m, p, n)
+	return argon2.IDKey(pw, salt, t, m, p, n), nil
 }
 
 // MinPasswordLen is the shortest password the console accepts.
@@ -58,14 +87,29 @@ func HashPassword(pw string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := idKey([]byte(pw), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	key, err := idKey(context.Background(), false, []byte(pw), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	if err != nil {
+		return "", err
+	}
 	b64 := base64.RawStdEncoding
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argonMemory, argonTime, argonThreads,
 		b64.EncodeToString(salt), b64.EncodeToString(key)), nil
 }
 
-// VerifyPassword reports whether pw matches the encoded hash.
+// VerifyPassword reports whether pw matches the encoded hash; it waits for
+// a hash slot as long as it takes.
 func VerifyPassword(encoded, pw string) (bool, error) {
+	return verify(context.Background(), false, encoded, pw)
+}
+
+// VerifyPasswordContext is VerifyPassword for a sign-in: it waits for a
+// hash slot at most about two seconds and only while ctx lives, else it
+// returns ErrBusy.
+func VerifyPasswordContext(ctx context.Context, encoded, pw string) (bool, error) {
+	return verify(ctx, true, encoded, pw)
+}
+
+func verify(ctx context.Context, bounded bool, encoded, pw string) (bool, error) {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
 		return false, errors.New("unknown password hash format")
@@ -89,7 +133,10 @@ func VerifyPassword(encoded, pw string) (bool, error) {
 	if err != nil || len(want) == 0 || len(want) > 64 {
 		return false, errors.New("bad argon2 hash")
 	}
-	got := idKey([]byte(pw), salt, t, m, p, uint32(len(want))) // #nosec G115 -- len(want) <= 64
+	got, err := idKey(ctx, bounded, []byte(pw), salt, t, m, p, uint32(len(want))) // #nosec G115 -- len(want) <= 64
+	if err != nil {
+		return false, err
+	}
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 
@@ -97,8 +144,12 @@ func VerifyPassword(encoded, pw string) (bool, error) {
 // time of a failed sign-in does not tell whether the user exists.
 var dummyHash, _ = HashPassword("watchzit-no-such-user")
 
-// BurnTime spends the time of one password verification.
-func BurnTime(pw string) { _, _ = VerifyPassword(dummyHash, pw) }
+// BurnTime spends the time of one password verification; like
+// VerifyPasswordContext it waits for a hash slot only briefly (ErrBusy).
+func BurnTime(ctx context.Context, pw string) error {
+	_, err := VerifyPasswordContext(ctx, dummyHash, pw)
+	return err
+}
 
 // RandomToken returns n random bytes, URL-safe base64 encoded.
 func RandomToken(n int) string {

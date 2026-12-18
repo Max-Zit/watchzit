@@ -134,7 +134,8 @@ func (s *Store) Users(ctx context.Context) ([]*User, error) {
 
 // CheckPassword verifies a sign-in. It returns ErrNotFound for unknown or
 // disabled users and for a wrong password, and spends the same time in
-// every case.
+// every case. When the server is too busy to check the password soon it
+// returns auth.ErrBusy.
 func (s *Store) CheckPassword(ctx context.Context, username, password string) (*User, error) {
 	var id int64
 	var hash string
@@ -142,10 +143,12 @@ func (s *Store) CheckPassword(ctx context.Context, username, password string) (*
 	err := s.db.QueryRow(ctx, `SELECT id, password_hash, disabled FROM users WHERE lower(username)=lower($1) AND source='local'`, strings.TrimSpace(username)).
 		Scan(&id, &hash, &disabled)
 	if err != nil {
-		auth.BurnTime(password)
+		if berr := auth.BurnTime(ctx, password); berr != nil && errors.Is(notFound(err), ErrNotFound) {
+			return nil, berr // busy: as a known user would be
+		}
 		return nil, notFound(err)
 	}
-	ok, err := auth.VerifyPassword(hash, password)
+	ok, err := auth.VerifyPasswordContext(ctx, hash, password)
 	if err != nil {
 		return nil, err
 	}

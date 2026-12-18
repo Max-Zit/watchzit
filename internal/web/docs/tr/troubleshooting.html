@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">Kendimi dışarıda bıraktım</h2>
-<p>Çok fazla başarısız girişten sonra adres bir süreliğine engellenir. Sunucuda: <code>watchzit-server --unblock-ip all</code>. İzin verilen ağlar sizi dışarıda bırakıyorsa: <code>watchzit-server --reset-allowlist</code>.</p>
+<p>Çok fazla başarısız girişten sonra adres bir süreliğine engellenir. Sunucuda: <code>watchzit-server --unblock-ip all</code>. İzin verilen ağlar sizi dışarıda bırakıyorsa: <code>watchzit-server --reset-allowlist</code>. Aynı anda çok sayıda oturum açma geldiğinde (bir adresten ikiden fazla veya tüm parola denetimleri birkaç saniye dolu olduğunda) oturum açma sayfası <b>Sunucu meşgul; biraz sonra yeniden deneyin.</b> yanıtını verir. Biraz bekleyip yeniden oturum açın; bu başarısız deneme sayılmaz.</p>
 
 <h2 id="logs">Günlükler nerede?</h2>
 <p><code>journalctl -u watchzit-server</code> ve <code>/var/lib/watchzit/logs/server.log</code>; güncelleme yardımcısı <code>/var/log/watchzit-helper/helper.log</code> dosyasına yazar. <a href="/settings/diagnostics">Ayarlar → Tanılama</a> en yeni satırları gösterir ve desteğe göndermek için gizli bilgiler içermeyen bir ZIP verir.</p>

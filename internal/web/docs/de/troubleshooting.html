@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">Ich habe mich ausgesperrt</h2>
-<p>Nach zu vielen fehlgeschlagenen Anmeldungen wird die Adresse für eine Weile gesperrt. Auf dem Server: <code>watchzit-server --unblock-ip all</code>. Wenn die erlaubten Netzwerke Sie ausschließen: <code>watchzit-server --reset-allowlist</code>.</p>
+<p>Nach zu vielen fehlgeschlagenen Anmeldungen wird die Adresse für eine Weile gesperrt. Auf dem Server: <code>watchzit-server --unblock-ip all</code>. Wenn die erlaubten Netzwerke Sie ausschließen: <code>watchzit-server --reset-allowlist</code>. Kommen viele Anmeldungen gleichzeitig (mehr als zwei von einer Adresse oder alle Passwortprüfungen einige Sekunden lang belegt), antwortet die Anmeldeseite <b>Der Server ist ausgelastet; versuchen Sie es gleich noch einmal.</b> Warten Sie kurz und melden Sie sich erneut an; das zählt nicht als Fehlversuch.</p>
 
 <h2 id="logs">Wo sind die Protokolle?</h2>
 <p><code>journalctl -u watchzit-server</code> und <code>/var/lib/watchzit/logs/server.log</code>; der Update-Helfer schreibt <code>/var/log/watchzit-helper/helper.log</code>. <a href="/settings/diagnostics">Einstellungen → Diagnose</a> zeigt die neuesten Zeilen und liefert ein ZIP ohne Geheimnisse, das Sie an den Support senden können.</p>

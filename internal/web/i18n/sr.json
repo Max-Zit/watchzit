@@ -1455,6 +1455,7 @@
   "The scan runs; this page shows the hosts it finds.": "Skeniranje traje; ova stranica prikazuje hostove koje pronađe.",
   "The server %s shows this host key:": "Server %s pokazuje ovaj ključ hosta:",
   "The server address must look like ldaps://dc1.example.local (or ldap://dc1.example.local with StartTLS).": "Adresa servera mora da izgleda kao ldaps://dc1.example.local (ili ldap://dc1.example.local sa StartTLS).",
+  "The server is busy; try again in a moment.": "Server je zauzet; pokušajte ponovo za trenutak.",
   "The server is still busy with the previous request. Try again in a minute.": "Server još radi na prethodnom zahtevu. Pokušajte ponovo za minut.",
   "The server restarts; the console is back in a minute or two.": "Server se restartuje; konzola se vraća za minut-dva.",
   "The service account cannot sign in to the directory: %v": "Servisni nalog ne može da se prijavi u direktorijum: %v",

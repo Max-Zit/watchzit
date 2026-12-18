@@ -1455,6 +1455,7 @@
   "The scan runs; this page shows the hosts it finds.": "De scan loopt; deze pagina toont de gevonden hosts.",
   "The server %s shows this host key:": "De server %s toont deze hostsleutel:",
   "The server address must look like ldaps://dc1.example.local (or ldap://dc1.example.local with StartTLS).": "Het serveradres moet eruitzien als ldaps://dc1.example.local (of ldap://dc1.example.local met StartTLS).",
+  "The server is busy; try again in a moment.": "De server is bezet; probeer het zo meteen opnieuw.",
   "The server is still busy with the previous request. Try again in a minute.": "De server is nog bezig met het vorige verzoek. Probeer het over een minuut opnieuw.",
   "The server restarts; the console is back in a minute or two.": "De server herstart; de console is over een paar minuten terug.",
   "The service account cannot sign in to the directory: %v": "Het serviceaccount kan zich niet aanmelden bij de directory: %v",

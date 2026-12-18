@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">I locked myself out</h2>
-<p>After too many failed sign-ins the address is blocked for a while. On the server: <code>watchzit-server --unblock-ip all</code>. If the allowed networks exclude you: <code>watchzit-server --reset-allowlist</code>.</p>
+<p>After too many failed sign-ins the address is blocked for a while. On the server: <code>watchzit-server --unblock-ip all</code>. If the allowed networks exclude you: <code>watchzit-server --reset-allowlist</code>. When many sign-ins arrive at once (more than two from one address, or every password check busy for a few seconds), the sign-in page answers <b>The server is busy; try again in a moment.</b> Wait a moment and sign in again; this does not count as a failed attempt.</p>
 
 <h2 id="logs">Where are the logs?</h2>
 <p><code>journalctl -u watchzit-server</code> and <code>/var/lib/watchzit/logs/server.log</code>; the update helper writes <code>/var/log/watchzit-helper/helper.log</code>. <a href="/settings/diagnostics">Settings → Diagnostics</a> shows the newest lines and gives a ZIP without secrets to send to support.</p>

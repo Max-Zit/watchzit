@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">我把自己锁在外面了</h2>
-<p>登录失败次数过多后，该地址会被暂时封锁。在服务器上运行：<code>watchzit-server --unblock-ip all</code>。如果允许的网络把您排除在外：<code>watchzit-server --reset-allowlist</code>。</p>
+<p>登录失败次数过多后，该地址会被暂时封锁。在服务器上运行：<code>watchzit-server --unblock-ip all</code>。如果允许的网络把您排除在外：<code>watchzit-server --reset-allowlist</code>。 当同时有大量登录请求时（同一地址超过两个，或所有密码校验在几秒内都被占用），登录页面会显示<b>服务器繁忙，请稍后再试。</b>请稍等片刻后重新登录；这不算作失败的尝试。</p>
 
 <h2 id="logs">日志在哪里？</h2>
 <p><code>journalctl -u watchzit-server</code> 和 <code>/var/lib/watchzit/logs/server.log</code>；更新助手写入 <code>/var/log/watchzit-helper/helper.log</code>。<a href="/settings/diagnostics">设置 → 诊断</a>会显示最新的日志行，并提供一个不含机密信息的 ZIP，可发送给技术支持。</p>

@@ -1455,6 +1455,7 @@
   "The scan runs; this page shows the hosts it finds.": "Сканирование идёт; эта страница показывает найденные хосты.",
   "The server %s shows this host key:": "Сервер %s показывает этот ключ хоста:",
   "The server address must look like ldaps://dc1.example.local (or ldap://dc1.example.local with StartTLS).": "Адрес сервера должен выглядеть как ldaps://dc1.example.local (или ldap://dc1.example.local со StartTLS).",
+  "The server is busy; try again in a moment.": "Сервер занят; повторите попытку через мгновение.",
   "The server is still busy with the previous request. Try again in a minute.": "Сервер всё ещё занят предыдущим запросом. Повторите через минуту.",
   "The server restarts; the console is back in a minute or two.": "Сервер перезагружается; консоль вернётся через минуту-две.",
   "The service account cannot sign in to the directory: %v": "Служебная учётная запись не может войти в каталог: %v",

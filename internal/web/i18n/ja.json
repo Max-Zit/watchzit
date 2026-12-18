@@ -1455,6 +1455,7 @@
   "The scan runs; this page shows the hosts it finds.": "スキャン中です。このページに見つかったホストが表示されます。",
   "The server %s shows this host key:": "サーバー %s は次のホスト鍵を提示しています:",
   "The server address must look like ldaps://dc1.example.local (or ldap://dc1.example.local with StartTLS).": "サーバーアドレスは ldaps://dc1.example.local（または StartTLS を使う ldap://dc1.example.local）の形式である必要があります。",
+  "The server is busy; try again in a moment.": "サーバーが混み合っています。少ししてからもう一度お試しください。",
   "The server is still busy with the previous request. Try again in a minute.": "サーバーはまだ前の要求を処理中です。1 分後にもう一度お試しください。",
   "The server restarts; the console is back in a minute or two.": "サーバーを再起動しています。コンソールは 1～2 分で戻ります。",
   "The service account cannot sign in to the directory: %v": "サービスアカウントでディレクトリにサインインできません: %v",

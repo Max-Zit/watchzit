@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">Je me suis bloqué l'accès</h2>
-<p>Après trop de connexions échouées, l'adresse est bloquée pendant un moment. Sur le serveur : <code>watchzit-server --unblock-ip all</code>. Si les réseaux autorisés vous excluent : <code>watchzit-server --reset-allowlist</code>.</p>
+<p>Après trop de connexions échouées, l'adresse est bloquée pendant un moment. Sur le serveur : <code>watchzit-server --unblock-ip all</code>. Si les réseaux autorisés vous excluent : <code>watchzit-server --reset-allowlist</code>. Quand beaucoup de connexions arrivent en même temps (plus de deux depuis une adresse, ou toutes les vérifications de mot de passe occupées pendant quelques secondes), la page de connexion répond <b>Le serveur est occupé ; réessayez dans un instant.</b> Attendez un instant et reconnectez-vous ; cela ne compte pas comme une tentative échouée.</p>
 
 <h2 id="logs">Où se trouvent les journaux ?</h2>
 <p><code>journalctl -u watchzit-server</code> et <code>/var/lib/watchzit/logs/server.log</code> ; l'assistant de mise à jour écrit dans <code>/var/log/watchzit-helper/helper.log</code>. <a href="/settings/diagnostics">Paramètres → Diagnostic</a> affiche les dernières lignes et fournit un ZIP sans secrets à envoyer au support.</p>

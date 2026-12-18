@@ -1455,6 +1455,7 @@
   "The scan runs; this page shows the hosts it finds.": "Tarama sürüyor; bu sayfa bulunan ana bilgisayarları gösterir.",
   "The server %s shows this host key:": "%s sunucusu şu ana makine anahtarını gösteriyor:",
   "The server address must look like ldaps://dc1.example.local (or ldap://dc1.example.local with StartTLS).": "Sunucu adresi ldaps://dc1.example.local gibi olmalıdır (veya StartTLS ile ldap://dc1.example.local).",
+  "The server is busy; try again in a moment.": "Sunucu meşgul; biraz sonra yeniden deneyin.",
   "The server is still busy with the previous request. Try again in a minute.": "Sunucu hâlâ önceki istekle meşgul. Bir dakika sonra tekrar deneyin.",
   "The server restarts; the console is back in a minute or two.": "Sunucu yeniden başlıyor; konsol bir iki dakika içinde geri gelir.",
   "The service account cannot sign in to the directory: %v": "Hizmet hesabı dizinde oturum açamıyor: %v",

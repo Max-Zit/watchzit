@@ -1455,6 +1455,7 @@
   "The scan runs; this page shows the hosts it finds.": "Prohledávání běží; tato stránka ukazuje nalezené hosty.",
   "The server %s shows this host key:": "Server %s ukazuje tento klíč hostitele:",
   "The server address must look like ldaps://dc1.example.local (or ldap://dc1.example.local with StartTLS).": "Adresa serveru musí vypadat jako ldaps://dc1.example.local (nebo ldap://dc1.example.local se StartTLS).",
+  "The server is busy; try again in a moment.": "Server je zaneprázdněný; zkuste to za chvíli znovu.",
   "The server is still busy with the previous request. Try again in a minute.": "Server je stále zaneprázdněn předchozím požadavkem. Zkuste to znovu za minutu.",
   "The server restarts; the console is back in a minute or two.": "Server se restartuje; konzole bude zpět za minutu či dvě.",
   "The service account cannot sign in to the directory: %v": "Servisní účet se nemůže přihlásit do adresáře: %v",

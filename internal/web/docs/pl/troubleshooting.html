@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">Zablokowałem sobie dostęp</h2>
-<p>Po zbyt wielu nieudanych logowaniach adres jest na pewien czas blokowany. Na serwerze: <code>watchzit-server --unblock-ip all</code>. Jeśli dozwolone sieci cię wykluczają: <code>watchzit-server --reset-allowlist</code>.</p>
+<p>Po zbyt wielu nieudanych logowaniach adres jest na pewien czas blokowany. Na serwerze: <code>watchzit-server --unblock-ip all</code>. Jeśli dozwolone sieci cię wykluczają: <code>watchzit-server --reset-allowlist</code>. Gdy naraz przychodzi wiele logowań (więcej niż dwa z jednego adresu albo wszystkie sprawdzenia haseł zajęte przez kilka sekund), strona logowania odpowiada <b>Serwer jest zajęty; spróbuj ponownie za chwilę.</b> Odczekaj chwilę i zaloguj się ponownie; nie liczy się to jako nieudana próba.</p>
 
 <h2 id="logs">Gdzie są logi?</h2>
 <p><code>journalctl -u watchzit-server</code> oraz <code>/var/lib/watchzit/logs/server.log</code>; pomocnik aktualizacji zapisuje <code>/var/log/watchzit-helper/helper.log</code>. <a href="/settings/diagnostics">Ustawienia → Diagnostyka</a> pokazuje najnowsze wiersze i daje plik ZIP bez sekretów do wysłania do wsparcia.</p>

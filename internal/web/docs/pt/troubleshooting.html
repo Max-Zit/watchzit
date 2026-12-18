@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">Fiquei sem acesso</h2>
-<p>Após demasiados inícios de sessão falhados, o endereço fica bloqueado durante algum tempo. No servidor: <code>watchzit-server --unblock-ip all</code>. Se as redes autorizadas o excluírem: <code>watchzit-server --reset-allowlist</code>.</p>
+<p>Após demasiados inícios de sessão falhados, o endereço fica bloqueado durante algum tempo. No servidor: <code>watchzit-server --unblock-ip all</code>. Se as redes autorizadas o excluírem: <code>watchzit-server --reset-allowlist</code>. Quando chegam muitos inícios de sessão ao mesmo tempo (mais de dois de um endereço, ou todas as verificações de palavra-passe ocupadas durante alguns segundos), a página de início de sessão responde <b>O servidor está ocupado; tente novamente daqui a pouco.</b> Aguarde um pouco e inicie sessão de novo; isto não conta como tentativa falhada.</p>
 
 <h2 id="logs">Onde estão os logs?</h2>
 <p><code>journalctl -u watchzit-server</code> e <code>/var/lib/watchzit/logs/server.log</code>; o auxiliar de atualizações escreve em <code>/var/log/watchzit-helper/helper.log</code>. <a href="/settings/diagnostics">Configurações → Diagnóstico</a> mostra as linhas mais recentes e fornece um ZIP sem segredos para enviar ao suporte.</p>

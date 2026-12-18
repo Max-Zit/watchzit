@@ -1455,6 +1455,7 @@
   "The scan runs; this page shows the hosts it finds.": "A análise está a decorrer; esta página mostra os hosts encontrados.",
   "The server %s shows this host key:": "O servidor %s mostra esta chave de anfitrião:",
   "The server address must look like ldaps://dc1.example.local (or ldap://dc1.example.local with StartTLS).": "O endereço do servidor deve ser como ldaps://dc1.example.local (ou ldap://dc1.example.local com StartTLS).",
+  "The server is busy; try again in a moment.": "O servidor está ocupado; tente novamente daqui a pouco.",
   "The server is still busy with the previous request. Try again in a minute.": "O servidor ainda está ocupado com o pedido anterior. Tente novamente dentro de um minuto.",
   "The server restarts; the console is back in a minute or two.": "O servidor reinicia; a consola volta dentro de um ou dois minutos.",
   "The service account cannot sign in to the directory: %v": "A conta de serviço não consegue iniciar sessão no diretório: %v",

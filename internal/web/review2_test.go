@@ -2,10 +2,13 @@ package web_test
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/web"
 )
 
 // TestOperatorCannotRepointBackupSecrets: a configuration backup with a saved
@@ -101,5 +104,37 @@ func TestOperatorCannotRepointBackupSecrets(t *testing.T) {
 	op.post("/checks/"+itoa64(cid), form...)
 	if insecure() {
 		t.Fatal("operator could not switch it off")
+	}
+}
+
+// TestSignInBusy: one address has at most two password checks in flight;
+// more are answered at once with 503 "busy", not queued and not counted as
+// failures, and other addresses still sign in.
+func TestSignInBusy(t *testing.T) {
+	e := newEnv(t)
+	admin, _ := e.setupAdmin("192.168.1.10")
+	admin.post("/users", "username", "ana", "password", "ana password 123", "role", "viewer")
+	release := web.HoldPasswordChecks("192.168.1.50")
+	flood := e.client("192.168.1.50")
+	for i := 0; i < 20; i++ {
+		r := flood.post("/login", "username", "ana", "password", "ana password 123")
+		if r.code != http.StatusServiceUnavailable || !strings.Contains(r.body, "The server is busy; try again in a moment.") {
+			t.Fatalf("burst sign-in %d: %d", i, r.code)
+		}
+	}
+	// others are not held up, and the busy answers were no failed attempts
+	if r := e.client("192.168.1.77").post("/login", "username", "ana", "password", "ana password 123"); r.code != http.StatusSeeOther {
+		t.Fatalf("sign-in from another address: %d %s", r.code, r.body)
+	}
+	release()
+	if r := flood.post("/login", "username", "ana", "password", "ana password 123"); r.code != http.StatusSeeOther {
+		t.Fatalf("sign-in after the burst: %d", r.code)
+	}
+	// translated
+	r := e.client("192.168.1.51")
+	release = web.HoldPasswordChecks("192.168.1.51")
+	defer release()
+	if b := r.do(http.MethodPost, "/login", url.Values{"username": {"ana"}, "password": {"x"}}, map[string]string{"Accept-Language": "de"}).body; !strings.Contains(b, "Der Server ist ausgelastet") {
+		t.Fatal("busy text not translated")
 	}
 }

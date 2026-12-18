@@ -24,7 +24,7 @@
 </ul>
 
 <h2 id="blocked">Zablokoval jsem si přístup</h2>
-<p>Po příliš mnoha neúspěšných přihlášeních se adresa na čas zablokuje. Na serveru: <code>watchzit-server --unblock-ip all</code>. Pokud vás povolené sítě vylučují: <code>watchzit-server --reset-allowlist</code>.</p>
+<p>Po příliš mnoha neúspěšných přihlášeních se adresa na čas zablokuje. Na serveru: <code>watchzit-server --unblock-ip all</code>. Pokud vás povolené sítě vylučují: <code>watchzit-server --reset-allowlist</code>. Když přijde mnoho přihlášení najednou (víc než dvě z jedné adresy nebo jsou všechny kontroly hesel na několik sekund obsazené), přihlašovací stránka odpoví <b>Server je zaneprázdněný; zkuste to za chvíli znovu.</b> Chvíli počkejte a přihlaste se znovu; nepočítá se to jako neúspěšný pokus.</p>
 
 <h2 id="logs">Kde jsou logy?</h2>
 <p><code>journalctl -u watchzit-server</code> a <code>/var/lib/watchzit/logs/server.log</code>; pomocník aktualizací zapisuje <code>/var/log/watchzit-helper/helper.log</code>. <a href="/settings/diagnostics">Nastavení → Diagnostika</a> ukazuje nejnovější řádky a dá ZIP bez tajných údajů k odeslání podpoře.</p>
