@@ -255,3 +255,64 @@ func TestAgentUpdateFailureReported(t *testing.T) {
 		t.Fatal("the failed update is not in the audit log")
 	}
 }
+
+// A saved manifest of the same version that does not fit the agent
+// installers (stale, say a re-signed release) is dropped and the update
+// source asked again before the installers are called wrong; a copied
+// manifest.json is then ignored but left where it is.
+func TestAgentUpdateStaleSavedRelease(t *testing.T) {
+	for _, copied := range []bool{false, true} {
+		key := testReleaseKey(t)
+		pkg := []byte("the agent of 9.9.9, as released")
+		_, rel := thisAgent("9.9.9")
+		src := t.TempDir()
+		signedRelease(t, src, "9.9.9", key, map[string][]byte{rel: pkg})
+		fresh, _ := os.ReadFile(filepath.Join(src, "release-9.9.9.json"))
+		_ = os.Rename(filepath.Join(src, "release-9.9.9.json"), filepath.Join(src, "manifest.json"))
+		_ = os.Rename(filepath.Join(src, "release-9.9.9.json.sig"), filepath.Join(src, "manifest.json.sig"))
+		t.Setenv("WATCHZIT_UPDATE_SOURCE", "file://"+filepath.ToSlash(src))
+		u := startUpdateEnv(t, pkg, false, func(dl string) {
+			signedRelease(t, dl, "9.9.9", key, map[string][]byte{rel: []byte("an older build")})
+			if copied {
+				_ = os.Rename(filepath.Join(dl, "release-9.9.9.json"), filepath.Join(dl, "manifest.json"))
+				_ = os.Rename(filepath.Join(dl, "release-9.9.9.json.sig"), filepath.Join(dl, "manifest.json.sig"))
+			}
+		})
+		u.c.post("/agents/updates", "do", "now")
+		waitFor(t, "the update installed", func() bool { return len(u.installed()) == 1 })
+		if b := u.c.get("/agents").body; strings.Contains(b, "not those of the signed release") {
+			t.Fatalf("copied %v: mismatch still reported", copied)
+		}
+		kept, _ := os.ReadFile(filepath.Join(u.dl, "release-9.9.9.json"))
+		if string(kept) != string(fresh) {
+			t.Fatalf("copied %v: the saved release was not replaced", copied)
+		}
+		if _, err := os.Stat(filepath.Join(u.dl, "manifest.json")); copied && err != nil {
+			t.Fatal("the copied manifest.json was removed")
+		}
+	}
+}
+
+// A mismatch is reported only while it lasts: once the installer is the
+// released one again, updates are signed and the Agents page is clear.
+func TestAgentUpdateMismatchClears(t *testing.T) {
+	key := testReleaseKey(t)
+	pkg := []byte("the agent of 9.9.9")
+	_, rel := thisAgent("9.9.9")
+	name, _ := thisAgent("9.9.9")
+	u := startUpdateEnv(t, []byte("a changed agent"), true, func(dl string) {
+		signedRelease(t, dl, "9.9.9", key, map[string][]byte{rel: pkg})
+	})
+	u.c.post("/agents/updates", "do", "now")
+	if b := u.c.get("/agents").body; !strings.Contains(b, "not those of the signed release") {
+		t.Fatalf("a changed agent installer is not reported:\n%s", b)
+	}
+	if err := os.WriteFile(filepath.Join(u.dl, name), pkg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u.c.post("/agents/updates", "do", "now")
+	waitFor(t, "the update installed", func() bool { return len(u.installed()) == 1 })
+	if b := u.c.get("/agents").body; strings.Contains(b, "not those of the signed release") {
+		t.Fatal("the mismatch is still reported")
+	}
+}

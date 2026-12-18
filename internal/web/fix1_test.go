@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/max-zit/watchzit/internal/auth"
 	"github.com/max-zit/watchzit/internal/store"
@@ -92,4 +93,44 @@ func TestPasswordChecksPerClient(t *testing.T) {
 	if r := e.client("[fd12:3456:789a:2::1]").post("/login", "username", "ana", "password", "ana password 123"); r.code != http.StatusSeeOther {
 		t.Fatalf("another /64: %d", r.code)
 	}
+}
+
+// TestAgentUpdateResultClipped: what an agent reports of a failed update is
+// clipped (version, message by runes), and the same failure is audited once
+// rather than on every report.
+func TestAgentUpdateResultClipped(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	const dev = 987654
+	audits := func() []store.AuditEntry {
+		es, err := e.st.AuditEntries(ctx, store.AuditFilter{Query: "agent.update.failed", Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return es
+	}
+	long := strings.Repeat("é", 400)
+	e.srv.AgentUpdateFailedForTest(ctx, dev, strings.Repeat("9", 100)+"\n<script>", long)
+	es := audits()
+	if len(es) != 1 {
+		t.Fatalf("%d audit rows", len(es))
+	}
+	if !strings.Contains(es[0].Detail, "agent did not install ?: ") || !utf8.ValidString(es[0].Detail) || strings.Count(es[0].Detail, "é") != 300 {
+		t.Fatalf("detail not clipped: %q", es[0].Detail)
+	}
+	if got := web.AgentUpdateFailures()[dev]; !utf8.ValidString(got) || utf8.RuneCountInString(got) != 301 {
+		t.Fatalf("shown failure: %d runes", utf8.RuneCountInString(got))
+	}
+	// the same failure again: no new row; another one: a new row
+	for i := 0; i < 5; i++ {
+		e.srv.AgentUpdateFailedForTest(ctx, dev, "x", long)
+	}
+	if n := len(audits()); n != 1 {
+		t.Fatalf("repeated failure audited %d times", n)
+	}
+	e.srv.AgentUpdateFailedForTest(ctx, dev, "9.9.9", "disk full")
+	if es := audits(); len(es) != 2 || !strings.Contains(es[0].Detail, "agent did not install 9.9.9: disk full") {
+		t.Fatalf("a new failure was not audited: %+v", es)
+	}
+	web.ClearAgentUpdateFailure(dev)
 }
