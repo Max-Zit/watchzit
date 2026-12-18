@@ -140,7 +140,10 @@ type agentsData struct {
 	Latest   string
 	Outdated map[int64]bool
 	Updates  AgentUpdateSettings
-	MaxUses  int
+	// why agents are not updated ("" when they are), failed updates per device
+	UpdateProblem string
+	UpdateFailed  map[int64]string
+	MaxUses       int
 }
 
 func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +167,12 @@ func (s *Server) showAgents(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	d.Now, d.AgentURL, d.Files = s.now(), s.agentURL(r), s.agentDownloads()
 	d.Updates, d.Outdated = s.agentUpdateSettings(ctx), map[int64]bool{}
+	d.UpdateFailed = agentUpdateFailuresCopy()
+	if _, p, ok := s.cachedRelease(); ok {
+		d.UpdateProblem = releaseProblemText(s.lang(r, userFrom(r)), s.Version, p)
+	} else if !proto.ValidVersion(s.Version) {
+		d.UpdateProblem = releaseProblemText(s.lang(r, userFrom(r)), s.Version, releaseDevBuild)
+	}
 	if proto.ValidVersion(s.Version) {
 		d.Latest = s.Version
 	}

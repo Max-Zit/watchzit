@@ -161,6 +161,8 @@ func (a *Agent) session(ctx context.Context) error {
 	// remote collector: results queued while the channel was down go
 	// first; jobs (a discovery scan, an SNMP read) answer through jobDone
 	jobDone := make(chan poller.RemoteJobResult, 4)
+	// a failed agent update, told to a console that takes it
+	updFailed := make(chan proto.AgentUpdateResult, 1)
 	// consoles since 1.3.3 acknowledge stored batches (Welcome.Acks); the
 	// unacknowledged ones go back to the queue when the channel ends
 	acks, welcomed := false, false
@@ -240,6 +242,12 @@ func (a *Agent) session(ctx context.Context) error {
 					go func() {
 						if err := a.selfUpdate(sctx, dc, u); err != nil {
 							a.Log.Warn("agent update failed", "version", u.Version, "err", err)
+							if u.Results {
+								select {
+								case updFailed <- proto.AgentUpdateResult{Version: u.Version, Error: err.Error()}:
+								default:
+								}
+							}
 						}
 					}()
 				}
@@ -284,6 +292,10 @@ func (a *Agent) session(ctx context.Context) error {
 			}
 		case <-collTick.C:
 			if err := sendQueued(); err != nil {
+				return err
+			}
+		case r := <-updFailed:
+			if err := sendMsg(sctx, ws, proto.TypeUpdateResult, r); err != nil {
 				return err
 			}
 		case r := <-jobDone:

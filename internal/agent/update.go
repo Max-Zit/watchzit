@@ -12,10 +12,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"time"
 
 	"github.com/max-zit/watchzit/internal/proto"
+	"github.com/max-zit/watchzit/internal/update"
 )
 
 var updating atomic.Bool
@@ -24,9 +26,18 @@ var updating atomic.Bool
 // Windows, the new program in place of the old one on Linux.
 var Install = installUpdate
 
-// selfUpdate downloads the agent the server names over the pinned channel,
-// checks it against the size and SHA-256 the server sent, and installs it.
-// Only newer versions; one update at a time.
+// UpdateRetry is how long an installed update keeps another one from
+// starting, while the installer replaces this agent (tests shorten it).
+var UpdateRetry = 15 * time.Minute
+
+// selfUpdate installs the agent the server names only when the release key
+// signed it for this system: the signed release manifest the server sends
+// must list the agent of this platform with the version, size and SHA-256
+// of the request, so a console that was taken over cannot make agents run
+// a program of its own (fail closed: no valid signature, no update). The
+// installer is then downloaded over the pinned channel, checked against
+// that size and SHA-256 and installed. Only newer versions; one update at
+// a time.
 func (a *Agent) selfUpdate(ctx context.Context, hc *http.Client, u proto.AgentUpdate) error {
 	want, err := hex.DecodeString(u.SHA256)
 	if !proto.ValidVersion(u.Version) || err != nil || len(want) != sha256.Size || u.Size <= 0 || u.Size > proto.MaxPackageSize || u.Name == "" || u.Name != filepath.Base(u.Name) {
@@ -34,6 +45,10 @@ func (a *Agent) selfUpdate(ctx context.Context, hc *http.Client, u proto.AgentUp
 	}
 	if proto.CompareVersions(u.Version, Version) <= 0 {
 		return nil // already this version or newer
+	}
+	if _, err := update.CheckAgentUpdate(u.Manifest, []byte(u.ManifestSig), update.TrustedKeys, u.Version,
+		update.AgentPlatform(runtime.GOOS, runtime.GOARCH), u.SHA256, u.Size); err != nil {
+		return err
 	}
 	if !updating.CompareAndSwap(false, true) {
 		return nil
@@ -79,6 +94,7 @@ func (a *Agent) selfUpdate(ctx context.Context, hc *http.Client, u proto.AgentUp
 		_ = os.Remove(path)
 		return errors.New("the downloaded agent does not match the server's checksum")
 	}
+	retry := UpdateRetry
 	a.Log.Info("installing agent update", "version", u.Version, "file", path)
 	if err := Install(path, u.Version, filepath.Join(dir, "update-"+u.Version+".log")); err != nil {
 		return fmt.Errorf("cannot install the update: %w", err)
@@ -86,7 +102,7 @@ func (a *Agent) selfUpdate(ctx context.Context, hc *http.Client, u proto.AgentUp
 	ok = true
 	// the installer replaces this agent; if that does not happen, allow
 	// another attempt later
-	time.AfterFunc(15*time.Minute, func() { updating.Store(false) })
+	time.AfterFunc(retry, func() { updating.Store(false) })
 	return nil
 }
 

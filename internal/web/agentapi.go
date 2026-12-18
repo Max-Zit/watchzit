@@ -279,6 +279,9 @@ func (s *Server) agentMessage(ctx context.Context, c *agentConn, env proto.Envel
 		c.hmu.Lock()
 		c.version, c.os, c.arch = h.AgentVersion, h.OS, h.Arch
 		c.hmu.Unlock()
+		if !s.agentOutdated(h.AgentVersion) {
+			clearAgentUpdateFailure(c.deviceID)
+		}
 		if err := s.welcome(ctx, c); err != nil {
 			return err
 		}
@@ -321,6 +324,13 @@ func (s *Server) agentMessage(ctx context.Context, c *agentConn, env proto.Envel
 		if rr.Seq != 0 {
 			return sendAgent(ctx, c.ws, proto.TypeCollectorAck, poller.RemoteAck{Seq: rr.Seq})
 		}
+		return nil
+	case proto.TypeUpdateResult:
+		var ur proto.AgentUpdateResult
+		if err := json.Unmarshal(env.Data, &ur); err != nil {
+			return err
+		}
+		s.agentUpdateFailed(ctx, c, ur)
 		return nil
 	case proto.TypeInventory:
 		var inv proto.Inventory

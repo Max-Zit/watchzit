@@ -591,6 +591,10 @@ func (s *Server) handleVersionUpload(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = s.submit(r, helper.Request{Action: helper.ActionUpdate, Version: m.Version, Upload: true})
 	}
+	if err == nil {
+		// the new version sends it with agent updates (no internet needed)
+		s.keepRelease(m.Version, raw, sig)
+	}
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		s.redirectErr(w, r, back, err.Error())

@@ -7,8 +7,11 @@ import (
 
 // Agent self-update. On the authenticated channel (TLS pinned to the
 // server's certificate) the server names the version, the installer and
-// its SHA-256; the agent downloads the installer from the agent endpoint
-// over the same pinned TLS, checks size and hash and installs it.
+// its SHA-256, and sends the signed manifest of that release. The agent
+// installs only the agent the release key signed for its own system: it
+// checks the signature, version, size and SHA-256, downloads the installer
+// from the agent endpoint over the same pinned TLS and checks it again.
+// Older agents ignore the manifest fields.
 
 // AgentUpdate names the installer to update to.
 type AgentUpdate struct {
@@ -16,6 +19,19 @@ type AgentUpdate struct {
 	Name    string `json:"name"` // file under /agent/download/
 	SHA256  string `json:"sha256"`
 	Size    int64  `json:"size"`
+	// Manifest is manifest.json of the release, byte for byte, and
+	// ManifestSig its manifest.json.sig (Ed25519, base64).
+	Manifest    []byte `json:"manifest,omitempty"`
+	ManifestSig string `json:"manifest_sig,omitempty"`
+	// Results: the server takes an AgentUpdateResult when the update fails
+	// (older servers close the channel on unknown messages).
+	Results bool `json:"results,omitempty"`
+}
+
+// AgentUpdateResult tells the server why an update was not installed.
+type AgentUpdateResult struct {
+	Version string `json:"version"`
+	Error   string `json:"error"`
 }
 
 // MaxPackageSize limits the installer an agent downloads.

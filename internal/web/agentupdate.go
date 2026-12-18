@@ -67,6 +67,10 @@ func (s *Server) offerAgentUpdate(ctx context.Context, c *agentConn, force bool)
 	if !ok {
 		return false
 	}
+	u := proto.AgentUpdate{Version: s.Version, Name: f.Name, SHA256: f.SHA256, Size: f.Size}
+	if s.signAgentUpdate(ctx, &u, f.Platform) != releaseOK {
+		return false // the Agents page says why
+	}
 	agentOffers.Lock()
 	last := agentOffers.at[c.deviceID]
 	if !force && time.Since(last) < time.Hour {
@@ -77,7 +81,7 @@ func (s *Server) offerAgentUpdate(ctx context.Context, c *agentConn, force bool)
 	agentOffers.Unlock()
 	sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if err := sendAgent(sctx, c.ws, proto.TypeUpdate, proto.AgentUpdate{Version: s.Version, Name: f.Name, SHA256: f.SHA256, Size: f.Size}); err != nil {
+	if err := sendAgent(sctx, c.ws, proto.TypeUpdate, u); err != nil {
 		return false
 	}
 	by := "system"
@@ -91,6 +95,10 @@ func (s *Server) offerAgentUpdate(ctx context.Context, c *agentConn, force bool)
 func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 	const back = "/agents#updates"
 	if r.FormValue("do") == "now" {
+		if rel, p := s.agentRelease(r.Context()); rel == nil {
+			s.redirectErr(w, r, back, releaseProblemText(s.lang(r, userFrom(r)), s.Version, p))
+			return
+		}
 		n := 0
 		for _, c := range s.hub.all() {
 			if s.offerAgentUpdate(r.Context(), c, true) {
