@@ -59,7 +59,7 @@
 <p><a href="/settings/console-backup">设置 → 控制台备份</a>会备份整个控制台：包含所有测量数据的数据库、已存储密码的密钥、Launcher 密钥以及代理所信任的证书——新服务器接管所需的一切。备份每天在选定的时间（以及通过<b>立即备份</b>）写入数据目录中的 <code>backups</code>；保留最新的若干个（默认 7 个）。</p>
 <ul>
   <li><b>加密</b>：设置口令（至少 12 个字符）后，文件会被加密（AES-256-GCM）。请将口令保存在其他地方：没有口令将无法恢复备份。</li>
-  <li><b>SFTP 副本</b>：每个备份还会复制到另一台服务器上的文件夹（密码或私钥）。首次<b>测试 SFTP 文件夹</b>会显示需要信任的服务器主机密钥；副本只会发送到具有该密钥的服务器。该文件夹保留的备份数量与服务器相同。由于备份包含设备的已保存密码，SFTP 复制需要设置备份密码短语；之前未设置密码短语就已配置的复制会继续运行，但在设置密码短语之前页面会显示警告。那里只会删除按备份命名的文件（<code>watchzit-backup-YYYYMMDD-HHMMSS.wzb</code>），文件夹中的其他文件会保留。</li>
+  <li><b>SFTP 副本</b>：每个备份还会复制到另一台服务器上的文件夹（密码或私钥）。首次<b>测试 SFTP 文件夹</b>会显示需要信任的服务器主机密钥；副本只会发送到具有该密钥的服务器。该文件夹保留的备份数量与服务器相同。由于备份包含设备的已保存密码，SFTP 复制需要设置备份密码短语；之前未设置密码短语就已配置的复制会继续运行，但在设置密码短语之前页面会显示警告。更改此类复制的服务器、用户、端口或文件夹需要设置密码短语。那里只会删除按备份命名的文件（<code>watchzit-backup-YYYYMMDD-HHMMSS.wzb</code>），文件夹中的其他文件会保留。</li>
   <li><b>备份失败时发送邮件</b>会通过“设置 → 通知”中的 SMTP 服务器发送通知。</li>
   <li><b>恢复</b>需在服务器停止时进行：在设备镜像上使用设置菜单项<b>恢复控制台备份</b>；使用 Linux 软件包时，先运行 <code>systemctl stop watchzit-server</code>，然后在加载 <code>/etc/watchzit/server.env</code> 的情况下以用户 watchzit 运行 <code>watchzit-server --data-dir /var/lib/watchzit --restore FILE</code>（加密的备份从 <code>WATCHZIT_BACKUP_PASSPHRASE</code> 或 <code>--restore-passphrase-file</code> 读取口令），最后启动服务器。恢复会在一个事务中替换所有内容；旧版本的备份会在服务器启动时升级到最新。代理会继续工作：它们信任的是同一个证书。</li>
 </ul>

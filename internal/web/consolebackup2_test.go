@@ -113,3 +113,59 @@ func TestConsoleBackupListAndDownload(t *testing.T) {
 		t.Fatalf("downloaded %d of %d bytes", got, size)
 	}
 }
+
+// TestConsoleBackupLegacySFTPTarget: an SFTP copy from before the passphrase
+// rule keeps running as it is, but pointing it at another host, user, port
+// or folder needs a passphrase.
+func TestConsoleBackupLegacySFTPTarget(t *testing.T) {
+	e := newEnv(t)
+	e.srv.DataDir = t.TempDir()
+	admin, _ := e.setupAdmin("192.168.1.10")
+	ctx := t.Context()
+	base := map[string]string{"enabled": "1", "hour": "2", "keep": "7", "sftp_enabled": "1", "sftp_host": "nas.example.com", "sftp_port": "22", "sftp_user": "wz", "sftp_dir": "backups"}
+	form := func(k, v string) []string {
+		var kv []string
+		for key, val := range base {
+			if key == k {
+				val = v
+			}
+			kv = append(kv, key, val)
+		}
+		return kv
+	}
+	const pass = "a long backup passphrase"
+	admin.post("/settings/console-backup", append(form("", ""), "sftp_password", "nas password", "passphrase", pass, "passphrase2", pass)...)
+	old := e.srv.ConsoleBackupSettingsForTest(ctx)
+	if !old.SFTP.Enabled {
+		t.Fatal("set-up refused")
+	}
+	// as from before the rule: no passphrase
+	old.Passphrase = ""
+	reset := func() {
+		if err := e.st.SetSetting(ctx, "console_backup", old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, change := range [][2]string{{"sftp_host", "evil.example.com"}, {"sftp_user", "other"}, {"sftp_port", "2222"}, {"sftp_dir", "elsewhere"}} {
+		reset()
+		r := admin.post("/settings/console-backup", form(change[0], change[1])...)
+		b := e.srv.ConsoleBackupSettingsForTest(ctx)
+		if b.SFTP.Host != "nas.example.com" || b.SFTP.User != "wz" || b.SFTP.Port != 22 || b.SFTP.Dir != "backups" {
+			t.Fatalf("%s changed without a passphrase: %+v", change[0], b.SFTP)
+		}
+		if !strings.Contains(admin.get(r.loc).body, "The SFTP copy needs a backup passphrase") {
+			t.Fatalf("%s: no message", change[0])
+		}
+	}
+	// unchanged target: still saves (another hour)
+	reset()
+	admin.post("/settings/console-backup", form("hour", "4")...)
+	if b := e.srv.ConsoleBackupSettingsForTest(ctx); !b.SFTP.Enabled || b.Hour != 4 {
+		t.Fatalf("unchanged set-up could not be saved: %+v", b)
+	}
+	// with a passphrase the target may change
+	admin.post("/settings/console-backup", append(form("sftp_host", "nas2.example.com"), "passphrase", pass, "passphrase2", pass)...)
+	if b := e.srv.ConsoleBackupSettingsForTest(ctx); b.SFTP.Host != "nas2.example.com" || b.Passphrase == "" {
+		t.Fatalf("change with a passphrase refused: %+v", b.SFTP)
+	}
+}

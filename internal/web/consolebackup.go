@@ -321,8 +321,10 @@ func (s *Server) handleConsoleBackupSave(w http.ResponseWriter, r *http.Request)
 	b := s.consoleBackupSettings(r.Context())
 	// the copy leaves the server with the stored passwords of the devices:
 	// new SFTP copies need a passphrase (a set-up from before keeps working,
-	// with a warning on the page, until the passphrase is removed)
+	// with a warning on the page, until the passphrase is removed or it is
+	// pointed somewhere else: another host, user, port or folder)
 	wasCopying, hadPass := b.SFTP.Enabled, b.Passphrase != ""
+	oldTarget := sftpTarget(b)
 	b.Enabled = r.FormValue("enabled") == "1"
 	b.Hour, _ = strconv.Atoi(r.FormValue("hour"))
 	b.Keep, _ = strconv.Atoi(r.FormValue("keep"))
@@ -373,7 +375,8 @@ func (s *Server) handleConsoleBackupSave(w http.ResponseWriter, r *http.Request)
 	if b.SFTP.Port == 0 {
 		b.SFTP.Port = 22
 	}
-	if b.SFTP.Enabled && b.Passphrase == "" && (!wasCopying || hadPass) {
+	legacy := wasCopying && !hadPass && sftpTarget(b) == oldTarget
+	if b.SFTP.Enabled && b.Passphrase == "" && !legacy {
 		s.redirectErr(w, r, back, "The SFTP copy needs a backup passphrase: the backup holds the stored passwords of the devices.")
 		return
 	}
@@ -517,4 +520,14 @@ func backupStamp(n string) string {
 		}
 	}
 	return ""
+}
+
+// sftpTarget is where an SFTP copy goes: host, user, port and folder.
+func sftpTarget(b ConsoleBackupSettings) string {
+	c := b.SFTP
+	port := c.Port
+	if port == 0 {
+		port = 22
+	}
+	return strings.Join([]string{c.Host, c.User, strconv.Itoa(port), c.Dir}, "\x00")
 }
