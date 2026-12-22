@@ -103,6 +103,7 @@ type NetOp struct {
 	Token     string
 	IP        string
 	Key       string // the Idempotency-Key
+	HostKey   string // of the device, only for CreateNetOp: one action per machine
 	CreatedAt time.Time
 	StartedAt *time.Time
 	EndedAt   *time.Time
@@ -133,7 +134,7 @@ func scanNetOp(row interface{ Scan(...any) error }) (*NetOp, error) {
 const netOpsLock = 7263003
 
 // CreateNetOp queues an action: ErrOpBusy while another one runs on the
-// device, ErrOpLimit after perHour actions of the console in an hour. An
+// device (or on another entry of the same machine), ErrOpLimit after perHour actions of the console in an hour. An
 // action the same token already started with the same key is returned with
 // again set (a retry after the server stopped does not start a second one).
 func (s *Store) CreateNetOp(ctx context.Context, o NetOp, perHour int) (op *NetOp, again bool, err error) {
@@ -162,9 +163,13 @@ func (s *Store) CreateNetOp(ctx context.Context, o NetOp, perHour int) (op *NetO
 		return nil, false, ErrOpLimit
 	}
 	params, _ := json.Marshal(o.Params)
-	op, err = scanNetOp(tx.QueryRow(ctx, `INSERT INTO net_ops(device_id, device, op, params, own_login, username, token_id, token_name, ip, idem_key, created_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+netOpCols,
-		o.DeviceID, o.Device, o.Op, params, o.OwnLogin, o.User, o.TokenID, o.Token, truncate(o.IP, 64), o.Key, now))
+	machine := ""
+	if o.HostKey != "" {
+		machine = s.KeyedHash([]byte("machine\n"), []byte(o.HostKey))
+	}
+	op, err = scanNetOp(tx.QueryRow(ctx, `INSERT INTO net_ops(device_id, device, op, params, own_login, username, token_id, token_name, ip, idem_key, created_at, machine)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING `+netOpCols,
+		o.DeviceID, o.Device, o.Op, params, o.OwnLogin, o.User, o.TokenID, o.Token, truncate(o.IP, 64), o.Key, now, machine))
 	if isUnique(err) {
 		return nil, false, ErrOpBusy
 	}
@@ -172,6 +177,31 @@ func (s *Store) CreateNetOp(ctx context.Context, o NetOp, perHour int) (op *NetO
 		return nil, false, err
 	}
 	return op, false, tx.Commit(ctx)
+}
+
+// NetOpsRunning counts the actions that have not ended.
+func (s *Store) NetOpsRunning(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM net_ops WHERE status IN ('queued','running')`).Scan(&n)
+	return n, err
+}
+
+// OpsTokenValid tells whether a token may still start network actions: it
+// was not revoked and has not expired, has the permission, and its user is
+// enabled and an operator or administrator.
+func (s *Store) OpsTokenValid(ctx context.Context, tokenID int64) (bool, error) {
+	var ops, disabled bool
+	var role, userRole string
+	var ends *time.Time
+	err := s.db.QueryRow(ctx, `SELECT t.ops, t.role, t.expires_at, u.role, u.disabled FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.id=$1`, tokenID).
+		Scan(&ops, &role, &ends, &userRole, &disabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return ops && !disabled && CanOps(EffectiveRole(role, userRole)) && (ends == nil || !s.now().After(*ends)), nil
 }
 
 // StartNetOp marks a queued action as running; ErrNotFound: it is not
