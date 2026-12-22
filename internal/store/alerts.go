@@ -346,6 +346,7 @@ type AlertCheck struct {
 	Type        string
 	Name        string
 	Params      CheckParams
+	IntervalS   int
 	Paused      bool
 	Status      string
 	StatusSince time.Time
@@ -373,7 +374,7 @@ func (s *Store) AlertInputs(ctx context.Context) ([]AlertDevice, []AlertCheck, e
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	rows, err = s.db.Query(ctx, `SELECT id, device_id, type, name, params, paused, status, status_since, last_text, last_values, last_run FROM checks`)
+	rows, err = s.db.Query(ctx, `SELECT id, device_id, type, name, params, interval_s, paused, status, status_since, last_text, last_values, last_run FROM checks`)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -382,7 +383,7 @@ func (s *Store) AlertInputs(ctx context.Context) ([]AlertDevice, []AlertCheck, e
 	for rows.Next() {
 		var c AlertCheck
 		var params, vals []byte
-		if err := rows.Scan(&c.ID, &c.DeviceID, &c.Type, &c.Name, &params, &c.Paused, &c.Status, &c.StatusSince, &c.LastText, &vals, &c.LastRun); err != nil {
+		if err := rows.Scan(&c.ID, &c.DeviceID, &c.Type, &c.Name, &params, &c.IntervalS, &c.Paused, &c.Status, &c.StatusSince, &c.LastText, &vals, &c.LastRun); err != nil {
 			return nil, nil, err
 		}
 		_ = json.Unmarshal(params, &c.Params)
