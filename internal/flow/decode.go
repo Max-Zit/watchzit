@@ -6,6 +6,7 @@ package flow
 import (
 	"encoding/binary"
 	"errors"
+	"math"
 	"net/netip"
 	"sync"
 	"time"
@@ -33,8 +34,8 @@ type Decoder struct {
 	perExporter map[netip.Addr]int
 	lastSweep   time.Time
 	now         func() time.Time
-	// sampling rates an exporter announced (v9 option data), by exporter
-	sampling map[netip.Addr]uint32
+	// sampling rates an exporter announced (option data), by exporter
+	sampling map[netip.Addr]float64
 }
 
 // Template table limits. Exporters resend their templates every few
@@ -69,7 +70,7 @@ type template struct {
 
 // NewDecoder makes a decoder.
 func NewDecoder() *Decoder {
-	return &Decoder{templates: map[tmplKey]*template{}, perExporter: map[netip.Addr]int{}, sampling: map[netip.Addr]uint32{}, now: time.Now}
+	return &Decoder{templates: map[tmplKey]*template{}, perExporter: map[netip.Addr]int{}, sampling: map[netip.Addr]float64{}, now: time.Now}
 }
 
 // storeTemplate keeps t under k. Replacing an existing key is always
@@ -172,9 +173,34 @@ const (
 	fSamplingInt = 34  // v9 SAMPLING_INTERVAL
 	fTotalBytes  = 85  // IPFIX octetTotalCount
 	fTotalPkts   = 86  // IPFIX packetTotalCount
-	fSampPktInt  = 305 // IPFIX samplingPacketInterval
+	fSampPktInt  = 305 // IPFIX samplingPacketInterval: packets taken in a row …
+	fSampPktGap  = 306 // IPFIX samplingPacketSpace: … and packets skipped after them
+	fSampSize    = 309 // IPFIX samplingSize: packets taken …
+	fSampPop     = 310 // IPFIX samplingPopulation: … out of this many
 	fSampInt     = 50  // IPFIX samplerRandomInterval / v9 FLOW_SAMPLER_RANDOM_INTERVAL
 )
+
+// samplingRate is how many packets one sampled packet stands for. single is
+// a field that holds the rate itself; the pairs of IPFIX (RFC 5477) say it
+// exactly and win. samplingPacketInterval without a space is taken as the
+// rate: that is how exporters which send it alone mean it.
+func samplingRate(single, interval, gap uint64, hasGap bool, size, pop uint64) float64 {
+	switch {
+	case interval > 0 && hasGap:
+		return (float64(interval) + float64(gap)) / float64(interval)
+	case size > 0 && pop >= size:
+		return float64(pop) / float64(size)
+	}
+	return float64(single)
+}
+
+// scaled multiplies a counter by the sampling rate.
+func scaled(v uint64, rate float64) uint64 {
+	if x := math.Round(float64(v) * rate); x < math.MaxInt64 {
+		return uint64(x)
+	}
+	return v // no real flow is that large
+}
 
 func (d *Decoder) decodeV9(exporter netip.Addr, b []byte) ([]Record, error) {
 	if len(b) < 20 {
@@ -300,7 +326,9 @@ func (d *Decoder) readData(exporter netip.Addr, t *template, b []byte) []Record 
 	}
 	for len(b) >= min {
 		var r Record
-		var rate, outBytes, outPkts uint64
+		var outBytes, outPkts, totBytes, totPkts uint64
+		var single, interval, gap, size, pop uint64
+		var hasGap, deltaBytes, deltaPkts bool
 		for _, f := range t.fields {
 			l := int(f.len)
 			if f.len == 65535 { // IPFIX variable length
@@ -324,10 +352,16 @@ func (d *Decoder) readData(exporter netip.Addr, t *template, b []byte) []Record 
 				continue
 			}
 			switch f.typ {
-			case fBytes, fTotalBytes:
+			case fBytes:
 				r.Bytes += uintOf(v)
-			case fPackets, fTotalPkts:
+				deltaBytes = true
+			case fPackets:
 				r.Packets += uintOf(v)
+				deltaPkts = true
+			case fTotalBytes:
+				totBytes += uintOf(v)
+			case fTotalPkts:
+				totPkts += uintOf(v)
 			case fOutBytes:
 				outBytes = uintOf(v)
 			case fOutPackets:
@@ -354,20 +388,37 @@ func (d *Decoder) readData(exporter netip.Addr, t *template, b []byte) []Record 
 				if l == 16 {
 					r.Dst = netip.AddrFrom16([16]byte(v)).Unmap()
 				}
-			case fSamplingInt, fSampPktInt, fSampInt:
-				rate = uintOf(v)
+			case fSamplingInt, fSampInt:
+				single = uintOf(v)
+			case fSampPktInt:
+				interval = uintOf(v)
+				single = interval
+			case fSampPktGap:
+				gap, hasGap = uintOf(v), true
+			case fSampSize:
+				size = uintOf(v)
+			case fSampPop:
+				pop = uintOf(v)
 			}
 		}
+		rate := samplingRate(single, interval, gap, hasGap, size, pop)
 		if t.options {
 			// an options record announcing the sampling rate
 			if rate > 0 && rate < 1<<31 {
 				d.mu.Lock()
 				if _, ok := d.sampling[exporter]; ok || len(d.sampling) < 10000 {
-					d.sampling[exporter] = uint32(rate) // #nosec G115 -- checked
+					d.sampling[exporter] = rate
 				}
 				d.mu.Unlock()
 			}
 			continue
+		}
+		// the total since the flow began contains the delta: only without one
+		if !deltaBytes {
+			r.Bytes = totBytes
+		}
+		if !deltaPkts {
+			r.Packets = totPkts
 		}
 		if r.Bytes == 0 && outBytes > 0 {
 			r.Bytes, r.Packets = outBytes, outPkts
@@ -377,12 +428,12 @@ func (d *Decoder) readData(exporter netip.Addr, t *template, b []byte) []Record 
 		}
 		if rate == 0 {
 			d.mu.Lock()
-			rate = uint64(d.sampling[exporter])
+			rate = d.sampling[exporter]
 			d.mu.Unlock()
 		}
 		if rate > 1 {
-			r.Bytes *= rate
-			r.Packets *= rate
+			r.Bytes = scaled(r.Bytes, rate)
+			r.Packets = scaled(r.Packets, rate)
 		}
 		out = append(out, r)
 	}

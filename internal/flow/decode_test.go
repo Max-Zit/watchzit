@@ -86,6 +86,96 @@ func TestIPFIX(t *testing.T) {
 	}
 }
 
+// ipfixField is a field of a synthetic template with its value.
+type ipfixField struct {
+	typ, len uint16
+	val      uint64
+}
+
+// ipfixSet makes a template (an options template with one scope field when
+// options) and one data record from fields.
+func ipfixSet(id uint16, options bool, fs ...ipfixField) buf {
+	tmpl, data := buf{}.u16(id).u16(uint16(len(fs))), buf{}
+	set := uint16(2)
+	if options {
+		set, tmpl = 3, tmpl.u16(1)
+	}
+	for _, f := range fs {
+		tmpl = tmpl.u16(f.typ).u16(f.len)
+		data = append(data, binary.BigEndian.AppendUint64(nil, f.val)[8-f.len:]...)
+	}
+	out := append(buf{}.u16(set).u16(uint16(4+len(tmpl))), tmpl...)
+	return append(append(out, buf{}.u16(id).u16(uint16(4+len(data)))...), data...)
+}
+
+func ipfixPacket(sets ...buf) buf {
+	var body buf
+	for _, s := range sets {
+		body = append(body, s...)
+	}
+	return append(buf{}.u16(10).u16(uint16(16+len(body))).u32(0).u32(1).u32(42), body...)
+}
+
+// TestIPFIXSampling: the sampling rate from the fields of an options record
+// or of the flow itself.
+func TestIPFIXSampling(t *testing.T) {
+	flow := []ipfixField{{8, 4, 0x0a000001}, {12, 4, 0x0a000002}, {1, 8, 1000}, {2, 8, 10}}
+	for _, x := range []struct {
+		name           string
+		fields         []ipfixField
+		bytes, packets uint64
+	}{
+		{"1 packet, 999 skipped", []ipfixField{{305, 4, 1}, {306, 4, 999}}, 1_000_000, 10_000},
+		{"space before the interval", []ipfixField{{306, 4, 999}, {305, 4, 1}}, 1_000_000, 10_000},
+		{"2 packets, 3 skipped", []ipfixField{{305, 4, 2}, {306, 4, 3}}, 2500, 25},
+		{"every packet", []ipfixField{{305, 4, 100}, {306, 4, 0}}, 1000, 10},
+		{"the interval alone", []ipfixField{{305, 4, 100}}, 100_000, 1000},
+		{"1 out of 512", []ipfixField{{309, 4, 1}, {310, 4, 512}}, 512_000, 5120},
+		{"10 out of 1000", []ipfixField{{310, 4, 1000}, {309, 4, 10}}, 100_000, 1000},
+		{"a size alone", []ipfixField{{309, 4, 10}}, 1000, 10},
+		{"the older field", []ipfixField{{34, 4, 50}}, 50_000, 500},
+		{"nothing", nil, 1000, 10},
+	} {
+		opt := append([]ipfixField{{149, 4, 42}}, x.fields...)
+		for where, pkt := range map[string]buf{
+			"options": ipfixPacket(ipfixSet(400, true, opt...), ipfixSet(300, false, flow...)),
+			"flow":    ipfixPacket(ipfixSet(300, false, append(flow[:4:4], x.fields...)...)),
+		} {
+			rs, err := NewDecoder().Decode(exp, pkt)
+			if err != nil || len(rs) != 1 {
+				t.Fatalf("%s (%s): %v %+v", x.name, where, err, rs)
+			}
+			if rs[0].Bytes != x.bytes || rs[0].Packets != x.packets {
+				t.Errorf("%s (%s): %d bytes, %d packets, want %d and %d", x.name, where, rs[0].Bytes, rs[0].Packets, x.bytes, x.packets)
+			}
+		}
+	}
+}
+
+// TestIPFIXDeltaAndTotal: a flow with delta and total counters counts once.
+func TestIPFIXDeltaAndTotal(t *testing.T) {
+	ends := []ipfixField{{8, 4, 0x0a000001}, {12, 4, 0x0a000002}}
+	for _, x := range []struct {
+		name           string
+		fields         []ipfixField
+		bytes, packets uint64
+	}{
+		{"both", []ipfixField{{1, 8, 1000}, {2, 8, 10}, {85, 8, 50_000}, {86, 8, 500}}, 1000, 10},
+		{"both, total first", []ipfixField{{86, 8, 500}, {85, 8, 50_000}, {2, 8, 10}, {1, 8, 1000}}, 1000, 10},
+		{"nothing new since the last record", []ipfixField{{1, 8, 0}, {2, 8, 0}, {85, 8, 50_000}, {86, 8, 500}}, 0, 0},
+		{"total only", []ipfixField{{85, 8, 50_000}, {86, 8, 500}}, 50_000, 500},
+		{"delta bytes, total packets", []ipfixField{{1, 8, 1000}, {86, 8, 500}}, 1000, 500},
+	} {
+		rs, err := NewDecoder().Decode(exp, ipfixPacket(ipfixSet(300, false, append(ends[:2:2], x.fields...)...)))
+		if err != nil || len(rs) != 1 {
+			t.Fatalf("%s: %v %+v", x.name, err, rs)
+		}
+		if rs[0].Bytes != x.bytes || rs[0].Packets != x.packets {
+			t.Errorf("%s: %d bytes, %d packets, want %d and %d", x.name, rs[0].Bytes, rs[0].Packets, x.bytes, x.packets)
+		}
+	}
+}
+
 func TestSFlow(t *testing.T) {
 	// Ethernet with a VLAN tag, IPv4, TCP 50000 → 443
 	frame := buf{}.u32(0).u16(0).u32(0).u16(0).u16(0x8100).u16(10).u16(0x0800)
