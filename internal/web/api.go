@@ -35,6 +35,7 @@ func (s *Server) apiHandler() http.Handler {
 	write := func(pattern string, h http.HandlerFunc) {
 		mux.Handle(pattern, s.apiAuth(store.RoleOperator, s.idempotent(h)))
 	}
+	mux.Handle("GET /api/v1/zit/info", s.apiInfo())
 	read("GET /api/v1/status", s.apiStatus)
 	read("GET /api/v1/devices", s.apiDevices)
 	read("GET /api/v1/devices/{id}", s.apiDevice)
@@ -49,6 +50,25 @@ func (s *Server) apiHandler() http.Handler {
 	return mux
 }
 
+// apiBlocked answers a request from an address that has to wait after
+// failed tokens; trusted tells whether the address is a trusted API client.
+func (s *Server) apiBlocked(w http.ResponseWriter, r *http.Request) (trusted, blocked bool) {
+	ctx, ip := r.Context(), clientIP(r)
+	trusted = s.trustedAPIClient(ctx, ip)
+	if trusted {
+		if wait := s.apiFails.wait(ip, s.now()); wait > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			apiError(w, http.StatusTooManyRequests, "too many failed API tokens from this address; wait a minute")
+			return trusted, true
+		}
+	} else if until := s.guard.blocked(ctx, ip); !until.IsZero() {
+		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(until).Seconds())+1))
+		apiError(w, http.StatusTooManyRequests, "too many failed attempts from this address")
+		return trusted, true
+	}
+	return trusted, false
+}
+
 // apiAuth checks the address, the token and its role: the request needs
 // at least minRole, and the handlers see the user with the token's
 // effective role (never more than the token was given).
@@ -57,16 +77,8 @@ func (s *Server) apiAuth(minRole string, next http.HandlerFunc) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		ctx := r.Context()
 		ip := clientIP(r)
-		trusted := s.trustedAPIClient(ctx, ip)
-		if trusted {
-			if wait := s.apiFails.wait(ip, s.now()); wait > 0 {
-				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-				apiError(w, http.StatusTooManyRequests, "too many failed API tokens from this address; wait a minute")
-				return
-			}
-		} else if until := s.guard.blocked(ctx, ip); !until.IsZero() {
-			w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(until).Seconds())+1))
-			apiError(w, http.StatusTooManyRequests, "too many failed attempts from this address")
+		trusted, blocked := s.apiBlocked(w, r)
+		if blocked {
 			return
 		}
 		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
