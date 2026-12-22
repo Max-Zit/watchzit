@@ -191,8 +191,10 @@ var (
 	// the same words with a value
 	reSecretValue = regexp.MustCompile(`(?i)(pass[a-z]*|pwd|secret|key|token|psk|pin|authorization)["']?\s*[:=]\s*["']?\S`)
 	// forms of secrets: a password in a URL, a hash, a PEM block, a token
-	reSecretForm = regexp.MustCompile(`(?i)://[^\s/@]*:[^\s@]*@|://[^\s/:@\[]+:\d*[^\d\s/"'\]),;?]|\$[0-9a-z]{1,8}\$\S|-----BEGIN|\bbearer\s+\S|\bENC\s+\S`)
-	reLongToken  = regexp.MustCompile(`[A-Za-z0-9+/_=]{32,}|[A-Za-z0-9+/_=-]{40,}`)
+	reSecretForm = regexp.MustCompile(`(?i)://[^\s/]*@|://[^\s/@]*:[^\s@]*@|://[^\s/:@\[]+:\d*[^\d\s/"'\]),;?]|\$[0-9a-z]{1,8}\$\S|-----BEGIN|\bbearer\s+\S|\bENC\s+\S`)
+	// what a URL asks for on its host is often the secret itself
+	reURL       = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://[^\s/"'?#\\]*)([/?#\\][^\s"']*)`)
+	reLongToken = regexp.MustCompile(`[A-Za-z0-9+/_=]{32,}|[A-Za-z0-9+/_=-]{40,}`)
 )
 
 // looksSecret finds what is a secret by its form, wherever it stands.
@@ -213,6 +215,26 @@ func freeSecret(s string) bool {
 	})
 }
 
+// openURLs leaves only the scheme and the host of the URLs in s; hidden gets
+// the parts taken out (it may be nil).
+func openURLs(s string, hidden func(string)) string {
+	if !strings.Contains(s, "://") {
+		return s
+	}
+	return reURL.ReplaceAllStringFunc(s, func(u string) string {
+		m := reURL.FindStringSubmatch(u)
+		if m[2] == "/" || m[2] == "/"+Masked {
+			return u
+		}
+		if hidden != nil {
+			for _, w := range strings.FieldsFunc(m[2], func(r rune) bool { return strings.ContainsRune(`/?&=#\`, r) }) {
+				hidden(w)
+			}
+		}
+		return m[1] + "/" + Masked
+	})
+}
+
 // quotedSecret is freeSecret (free) or looksSecret for a value as a
 // configuration writes it: also for the text it stands for, because RouterOS
 // writes пароль as \D0\BF…. Free text in an unknown character set cannot be
@@ -229,10 +251,10 @@ func quotedSecret(v string, free bool) bool {
 	return judge(v) || judge(plain) || judge(oneLine(plain))
 }
 
-// MaskText is a comment or description as it may be shown: itself, or
-// [masked] when it may hold a secret.
+// MaskText is a comment or description as it may be shown: itself (of URLs
+// only the host), or [masked] when it may hold a secret.
 func MaskText(s string) string {
-	if freeSecret(s) {
+	if s = openURLs(s, nil); freeSecret(s) {
 		return Masked
 	}
 	return s
@@ -241,7 +263,7 @@ func MaskText(s string) string {
 // maskNote is MaskText for the "# …" lines a device writes itself (version,
 // model), whose words often look like passwords.
 func maskNote(s string) string {
-	if reSecretWord.MatchString(s) || looksSecret(s) {
+	if s = openURLs(s, nil); reSecretWord.MatchString(s) || looksSecret(s) {
 		return Masked
 	}
 	return s
@@ -419,11 +441,14 @@ func (m *masker) mtLine(line string, section *string) string {
 			v, end = strings.TrimSuffix(v, "]"), "]"
 		}
 		rest = r
+		if key == "" || !mtIsSecret(path, key) {
+			v = openURLs(v, m.secret)
+		}
 		switch {
 		case key == "" && !(v == "find" || mtUnset.MatchString(v) || verb == "set" && !named && mtBare.MatchString(v)):
 			return Masked // only "set" names what it changes without a key
 		case v == "" || v == `""`:
-		case key != "" && mtIsSecret(path, key), mtFree[strings.ToLower(key)] && quotedSecret(v, true), !mtOpen[key] && quotedSecret(v, false), strings.Contains(v, "://") && strings.Contains(v, "?"):
+		case key != "" && mtIsSecret(path, key), mtFree[strings.ToLower(key)] && quotedSecret(v, true), !mtOpen[key] && quotedSecret(v, false):
 			m.secret(v)
 			hidden = append(hidden, strings.Trim(v, `"`))
 			v = Masked
@@ -537,6 +562,12 @@ func (m *masker) fgLine(line string, complete bool, blocks *fgBlocks) string {
 	k := strings.ToLower(key)
 	secret := !complete || strings.Contains(value, "\n") || !fgOpen.MatchString(k) && containsAny(k, fgSecret) || k == "pin" || k == "uri" || strings.HasSuffix(k, "-pin") || strings.HasSuffix(k, "-uri") ||
 		k == "name" && blocks.community()
+	if !secret {
+		if v := openURLs(value, m.secret); v != value {
+			value = v
+			line = cmd + " " + key + " " + value
+		}
+	}
 	enc := false
 	for v := value; v != "" && !secret; {
 		w, more, ok := word(v)
@@ -545,7 +576,7 @@ func (m *masker) fgLine(line string, complete bool, blocks *fgBlocks) string {
 			return cmd + " " + key + " " + Masked
 		}
 		enc = enc || w == "ENC"
-		secret = enc || quotedSecret(w, fgFree.MatchString(k)) || strings.Contains(w, "://") && strings.Contains(w, "?")
+		secret = enc || quotedSecret(w, fgFree.MatchString(k))
 		v = more
 	}
 	if !secret {
@@ -686,6 +717,7 @@ func (m *masker) ciLine(t, top string) string {
 		}
 		return shown(strings.TrimSpace(keep)+" "+Masked+tail, append(f, value))
 	}
+	t = openURLs(t, m.secret)
 	if x := reCiUser.FindStringSubmatch(t); x != nil {
 		if x[2] == "" {
 			return t

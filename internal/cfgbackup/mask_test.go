@@ -489,6 +489,35 @@ func TestMaskEscapedText(t *testing.T) {
 	}
 }
 
+// TestMaskURLs: of a URL only the scheme and the host are shown; the part
+// taken out is not shown elsewhere either.
+func TestMaskURLs(t *testing.T) {
+	mt := func(l string) (string, string) { return MikroTik, "/system identity set name=a\n" + l + "\n" }
+	fg := func(l string) (string, string) { return FortiGate, "config system external-resource\nedit \"a\"\n" + l + "\nnext\nend\n" }
+	ci := func(l string) (string, string) { return Cisco, "hostname a\n" + l + "\nend\n" }
+	for _, x := range []struct {
+		form       func(string) (string, string)
+		line, want string
+	}{
+		{mt, "/ip dns set servers=1.1.1.1 use-doh-server=https://dns.nextdns.io/SeCrab verify-doh-cert=yes", "servers=1.1.1.1 use-doh-server=https://dns.nextdns.io/[masked] verify-doh-cert=yes"},
+		{mt, "/ip dns adlist add url=\"https://lists.example.com/\\?SeCr\"", "url=\"https://lists.example.com/[masked]\""},
+		{mt, "/ip address add comment=\"see https://wiki.example.com/r/SeCr now\" address=10.0.0.1/24", "comment=\"see https://wiki.example.com/[masked] now\""},
+		{mt, "/ip dns set use-doh-server=https://1.1.1.1/", "use-doh-server=https://1.1.1.1/"},
+		{mt, "/ip dns set use-doh-server=https://SeCr@dns.example.com", "use-doh-server=[masked]"},
+		{fg, "set resource \"https://feeds.example.com/SeCrtoken/list.txt\"", "set resource \"https://feeds.example.com/[masked]\""},
+		{fg, "set comments \"from https://feeds.example.com/SeCr\"", "set comments \"from https://feeds.example.com/[masked]\""},
+		{ci, " description see http://10.0.0.1/SeCr", " description see http://10.0.0.1/[masked]"},
+	} {
+		out, ok := Mask(x.form(x.line))
+		if noSecret(t, x.line, out); !ok || !strings.Contains(out, x.want) {
+			t.Errorf("%s:\n%s", x.line, out)
+		}
+	}
+	if s := MaskText("docs https://a.example.com/x/y"); s != "docs https://a.example.com/[masked]" {
+		t.Error(s)
+	}
+}
+
 // FuzzMask: whatever a device sends, masking does not fail, and a secret
 // planted in a known place of the configuration is never shown, whatever
 // surrounds it.
