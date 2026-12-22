@@ -156,6 +156,7 @@ func run() error {
 		return err
 	}
 	defer st.Close()
+	st.SetLogger(log)
 	if inContainer() {
 		if err := recordVersion(*dataDir, version); err != nil {
 			log.Warn("cannot record the version in the data directory", "err", err)

@@ -1,0 +1,154 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// SaveResults stores the outcome of runs and refreshes the affected
+// devices; it returns the checks whose status changed. A result the
+// database refuses is logged and left out, the others are kept.
+func (s *Store) SaveResults(ctx context.Context, rs []CheckResult) ([]StatusChange, error) {
+	if len(rs) == 0 {
+		return nil, nil
+	}
+	rs = cleanResults(rs)
+	saved := &savedResults{devs: map[int64]bool{}}
+	err := s.saveBatch(ctx, rs, saved)
+	if isDataErr(err) {
+		err = nil
+		for i := range rs {
+			one := s.saveBatch(ctx, rs[i:i+1], saved)
+			if isDataErr(one) {
+				s.log.Error("the result of a check cannot be stored", "check", rs[i].CheckID, "err", one)
+				continue
+			}
+			if one != nil {
+				err = one // the connection: the rest would fail too
+				break
+			}
+		}
+	}
+	for _, x := range saved.details {
+		derr := s.saveSwitchDetail(ctx, x.dev, x.d)
+		if isDataErr(derr) {
+			s.log.Error("the tables of a switch check cannot be stored", "device", x.dev, "err", derr)
+			continue
+		}
+		err = errors.Join(err, derr)
+	}
+	for id := range saved.devs {
+		err = errors.Join(err, s.RefreshDeviceStatus(ctx, id))
+	}
+	return saved.changes, err
+}
+
+// savedResults is what the stored results of SaveResults changed.
+type savedResults struct {
+	devs    map[int64]bool
+	changes []StatusChange
+	details []switchDetailOf
+}
+
+type switchDetailOf struct {
+	dev int64
+	d   *SwitchDetail
+}
+
+// saveBatch stores results in one transaction and adds them to saved: all
+// or none.
+func (s *Store) saveBatch(ctx context.Context, rs []CheckResult, saved *savedResults) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var devs []int64
+	var changes []StatusChange
+	var details []switchDetailOf
+	for _, r := range rs {
+		var dev int64
+		var old string
+		// nil Values keep the stored ones (a first counter poll has no rate yet)
+		var vals []byte
+		if r.Values != nil {
+			vals, _ = json.Marshal(r.Values)
+		}
+		err := tx.QueryRow(ctx, `UPDATE checks c SET status=$2, last_run=$3, last_text=$4, last_values=COALESCE($5, c.last_values),
+			status_since=CASE WHEN c.status=$2 THEN c.status_since ELSE $3 END
+			FROM checks o WHERE c.id=$1 AND o.id=c.id RETURNING c.device_id, o.status`, r.CheckID, r.Status, r.At, truncate(r.Text, 300), vals).Scan(&dev, &old)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue // deleted meanwhile
+		}
+		if err != nil {
+			return err
+		}
+		if r.Path != nil {
+			if err := savePath(ctx, tx, r); err != nil {
+				return err
+			}
+		}
+		devs = append(devs, dev)
+		if r.Switch != nil {
+			details = append(details, switchDetailOf{dev, r.Switch})
+		}
+		if old != r.Status {
+			changes = append(changes, StatusChange{CheckID: r.CheckID, DeviceID: dev, From: old, To: r.Status, At: r.At, Text: r.Text})
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	for _, d := range devs {
+		saved.devs[d] = true
+	}
+	saved.changes = append(saved.changes, changes...)
+	saved.details = append(saved.details, details...)
+	return nil
+}
+
+// cleanResults returns the results with what the database cannot hold taken
+// out: a device can answer anything (Latin-1 or binary text), and a value
+// can be not a number.
+func cleanResults(rs []CheckResult) []CheckResult {
+	out := make([]CheckResult, len(rs))
+	for i, r := range rs {
+		r.Text = cleanText(r.Text)
+		if r.Values != nil {
+			vals := make(map[string]float64, len(r.Values))
+			for k, v := range r.Values {
+				if !math.IsNaN(v) && !math.IsInf(v, 0) {
+					vals[cleanText(k)] = v
+				}
+			}
+			r.Values = vals
+		}
+		out[i] = r
+	}
+	return out
+}
+
+// cleanText makes s valid UTF-8 without NUL.
+func cleanText(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "?"), "\x00", "")
+}
+
+// isDataErr reports the database refusing the data itself (a value it
+// cannot hold, a constraint, a size), not a lost connection or a timeout.
+func isDataErr(err error) bool {
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) || len(pe.Code) != 5 {
+		return false
+	}
+	switch pe.Code[:2] {
+	case "22", "23", "54":
+		return true
+	}
+	return false
+}

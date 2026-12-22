@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ type Store struct {
 	db  *pgxpool.Pool
 	box *box
 	now func() time.Time
+	log *slog.Logger
 }
 
 // Open connects to PostgreSQL and applies pending migrations.
@@ -64,7 +66,7 @@ func Connect(ctx context.Context, url string) (*Store, error) {
 		pool.Close()
 		return nil, fmt.Errorf("database: %w", err)
 	}
-	return &Store{db: pool, now: time.Now}, nil
+	return &Store{db: pool, now: time.Now, log: slog.Default()}, nil
 }
 
 // AppliedSchema is the newest migration applied to the database, 0 for an
@@ -84,6 +86,9 @@ func (s *Store) Close() { s.db.Close() }
 
 // Pool is the underlying pool (tests).
 func (s *Store) Pool() *pgxpool.Pool { return s.db }
+
+// SetLogger replaces the logger.
+func (s *Store) SetLogger(log *slog.Logger) { s.log = log }
 
 // SetClock replaces the clock (tests).
 func (s *Store) SetClock(now func() time.Time) { s.now = now }
