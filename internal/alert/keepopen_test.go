@@ -47,7 +47,7 @@ func TestValueProblemsKeptOpen(t *testing.T) {
 			{"down, with the last value", store.CheckICMP, store.StatusDown, 48 * time.Hour, map[string]float64{"rtt_ms": 10}, false, true},
 			{"unknown", store.CheckICMP, store.StatusUnknown, time.Minute, map[string]float64{"rtt_ms": 10}, false, true},
 			{"up again, no value yet", store.CheckICMP, store.StatusUp, time.Minute, map[string]float64{}, false, true},
-			{"up, the value is gone", store.CheckICMP, store.StatusUp, 3 * time.Minute, map[string]float64{"loss_pct": 0}, false, false},
+			{"up for long, the value missing for the first time", store.CheckICMP, store.StatusUp, 48 * time.Hour, map[string]float64{"loss_pct": 0}, false, true},
 			{"up, a usual value", store.CheckICMP, store.StatusUp, time.Second, map[string]float64{"rtt_ms": 10}, false, false},
 			{"paused", store.CheckICMP, store.StatusUnknown, time.Minute, nil, true, false},
 			{"a check without the value", store.CheckTCP, store.StatusDown, time.Minute, nil, false, false},
@@ -72,6 +72,41 @@ func TestValueProblemsKeptOpen(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestValueMissingWhileUp: an open problem survives runs of an up check
+// that lack its value, also after a restart of the server (the first run
+// has no rate), and ends when the value stays away for two runs.
+func TestValueMissingWhileUp(t *testing.T) {
+	v := newEval(t)
+	stp := v.check(v.device("sw"), store.CheckSNMPSTP, "Spanning tree")
+	v.exec(`DELETE FROM triggers`)
+	v.trigger(store.TriggerInput{Name: "Changes", Kind: store.TriggerMetric, Metric: "topology_changes", Op: ">", Threshold: 10})
+	with, without := map[string]float64{"topology_changes": 50, "blocked_ports": 1}, map[string]float64{"blocked_ports": 1}
+	v.result(store.StatusUp, with, stp)
+	v.now = v.now.Add(time.Hour) // up for long
+	v.result(store.StatusUp, with, stp)
+	const open = "sw: Changes (Spanning tree)"
+	v.want("over the limit", open)
+	v.told = nil
+
+	v.restart()
+	v.now = v.now.Add(30 * time.Second)
+	v.result(store.StatusUp, without, stp)
+	v.want("first run after the restart", open)
+	v.pass(time.Minute)
+	v.result(store.StatusUp, with, stp)
+	v.want("second run", open)
+	v.pass(10 * time.Minute)
+
+	v.result(store.StatusUp, without, stp)
+	v.want("missing", open)
+	v.pass(2 * time.Minute)
+	v.want("missing again, counted anew", open)
+	v.wantTold("until here")
+	v.pass(30 * time.Second)
+	v.want("gone for two runs", "")
+	v.wantTold("gone", "resolved sw: Changes")
 }
 
 // TestKeptProblemEnds: a metric problem kept open while its check is down

@@ -52,6 +52,7 @@ type Engine struct {
 	started   time.Time  // the first evaluation of this run of the server
 	untold    []Event    // "resolved" that waits for the database (see tell)
 	pending   map[string]time.Time
+	missing   map[string]missing // open problems whose check is up without the value
 	trends    map[string]trend
 	baselines map[string]*baseline
 	kick      chan struct{}
@@ -59,7 +60,7 @@ type Engine struct {
 
 // New creates an engine.
 func New(st *store.Store, log *slog.Logger) *Engine {
-	return &Engine{st: st, log: log, now: time.Now, Every: 15 * time.Second, pending: map[string]time.Time{}, trends: map[string]trend{}, baselines: map[string]*baseline{}, kick: make(chan struct{}, 1)}
+	return &Engine{st: st, log: log, now: time.Now, Every: 15 * time.Second, pending: map[string]time.Time{}, missing: map[string]missing{}, trends: map[string]trend{}, baselines: map[string]*baseline{}, kick: make(chan struct{}, 1)}
 }
 
 // SetClock replaces the clock (tests).
@@ -236,6 +237,12 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 	for k := range e.pending {
 		if !seenPending[k] {
 			delete(e.pending, k)
+		}
+	}
+
+	for k, m := range e.missing {
+		if !m.seen.Equal(now) {
+			delete(e.missing, k)
 		}
 	}
 
@@ -450,7 +457,7 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			}
 			v, ok := freshValue(c, t.Metric)
 			if !ok {
-				out = append(out, keepOpen(t, d, c, now, open)...)
+				out = append(out, e.keepOpen(t, d, c, now, open)...)
 				continue
 			}
 			if !(t.Op == ">" && v > t.Threshold || t.Op == "<" && v < t.Threshold) {
@@ -483,20 +490,34 @@ func freshValue(c *store.AlertCheck, metric string) (v float64, ok bool) {
 	return v, ok && c.Status == store.StatusUp && !math.IsNaN(v)
 }
 
+// missing is since when an up check gives no value for an open problem, and
+// the evaluation that saw it last.
+type missing struct{ since, seen time.Time }
+
 // keepOpen keeps an open problem about a value as it is while its check has
-// no fresh one (the check is down or unknown, or up again but still without
-// the value: a rate needs two runs): only a real value inside the limits
-// resolves it. A value the check does not have, or stopped giving while it
-// is up, ends the problem, so it cannot stay open forever; so do pausing or
-// deleting the check, its device or the trigger (never matched then).
-func keepOpen(t *store.Trigger, d *store.AlertDevice, c *store.AlertCheck, now time.Time, open map[string]*store.Problem) []*condition {
+// no fresh one (the check is down or unknown, or up but without the value: a
+// rate needs two runs, also after a restart of the server): only a real
+// value inside the limits resolves it. A value the check does not have, or
+// did not give for two runs while it is up, ends the problem, so it cannot
+// stay open forever; so do pausing or deleting the check, its device or the
+// trigger (never matched then).
+func (e *Engine) keepOpen(t *store.Trigger, d *store.AlertDevice, c *store.AlertCheck, now time.Time, open map[string]*store.Problem) []*condition {
 	cond := &condition{trigger: t, device: d, check: c}
 	p := open[cond.key()]
 	if p == nil || !store.HasMetric(c.Type, t.Metric, c.Params) {
 		return nil
 	}
-	if c.Status == store.StatusUp && now.Sub(c.StatusSince) >= twoRuns(c) {
-		return nil
+	if c.Status == store.StatusUp {
+		k := cond.key()
+		m, ok := e.missing[k]
+		if !ok || m.since.Before(e.started) { // not counted while the server was away
+			m.since = now
+		}
+		m.seen = now
+		e.missing[k] = m
+		if now.Sub(m.since) >= twoRuns(c) {
+			return nil
+		}
 	}
 	cond.detail = p.Detail
 	return []*condition{cond}

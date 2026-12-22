@@ -92,7 +92,7 @@ func (e *Engine) matchForecast(ctx context.Context, t *store.Trigger, d *store.A
 		}
 		v, ok := freshValue(c, t.Metric)
 		if !ok {
-			out = append(out, keepOpen(t, d, c, now, open)...)
+			out = append(out, e.keepOpen(t, d, c, now, open)...)
 			continue
 		}
 		s, ok := e.trendOf(ctx, c.ID, t.Metric, now)

@@ -151,7 +151,7 @@ func (e *Engine) matchAnomaly(ctx context.Context, t *store.Trigger, d *store.Al
 		}
 		v, ok := freshValue(c, t.Metric)
 		if !ok {
-			out = append(out, keepOpen(t, d, c, now, open)...)
+			out = append(out, e.keepOpen(t, d, c, now, open)...)
 			continue
 		}
 		b := e.baselineOf(ctx, c.ID, t.Metric, now)
