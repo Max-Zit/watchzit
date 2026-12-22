@@ -378,18 +378,24 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 	var out []*condition
 	switch t.Kind {
 	case store.TriggerDeviceDown:
-		if d.Status == store.StatusDown && now.Sub(d.StatusSince) >= time.Duration(t.ForS)*time.Second {
-			cond := &condition{trigger: t, device: d, detail: downDetail(cs)}
-			if p := open[cond.key()]; p != nil && cond.detail == "" {
-				cond.detail = p.Detail // no check tells right now (their collector is offline)
-			}
+		if d.Status != store.StatusDown {
+			break
+		}
+		cond := &condition{trigger: t, device: d, detail: downDetail(cs)}
+		p := open[cond.key()]
+		if p != nil && cond.detail == "" {
+			cond.detail = p.Detail // no check tells right now (their collector is offline)
+		}
+		// an open problem goes on while the device is down, whatever the
+		// clock says (it may have been set back)
+		if p != nil || now.Sub(d.StatusSince) >= time.Duration(t.ForS)*time.Second {
 			out = append(out, cond)
 		}
 	case store.TriggerCheckDown:
 		// the device-down problem says it all; problems already open stay
 		// open while the device is down (when device-down waits longer,
 		// they opened first: no "resolved" for checks that are still down)
-		quiet := downSpeaks(down, time.Duration(t.ForS)*time.Second, d, now)
+		quiet := downSpeaks(down, time.Duration(t.ForS)*time.Second, d, now, open)
 		for _, c := range cs {
 			if c.Paused || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
 				continue
@@ -432,7 +438,7 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			if !isOpen && last.Before(e.started) {
 				last = e.started
 			}
-			if now.Sub(last) < wait || !isOpen && downSpeaks(down, wait, d, now) { // as for check-down
+			if now.Sub(last) < wait || !isOpen && downSpeaks(down, wait, d, now, open) { // as for check-down
 				continue
 			}
 			out = append(out, cond)
@@ -505,11 +511,12 @@ func twoRuns(c *store.AlertCheck) time.Duration {
 // downSpeaks reports whether a device-down problem speaks for a down
 // device, so a check-down or no-data trigger that waits this long keeps
 // quiet on it: an enabled device-down trigger covers the device and has
-// opened its problem (its time has passed; maintenance and a down parent
-// suppress it the same way as the other problems, being the same device)
-// or will open it no later than the other trigger would open its own.
+// opened its problem (it is open or its time has passed; maintenance and a
+// down parent suppress it the same way as the other problems, being the
+// same device) or will open it no later than the other trigger would open
+// its own.
 // Without such a trigger the checks are told about themselves.
-func downSpeaks(down []*store.Trigger, wait time.Duration, d *store.AlertDevice, now time.Time) bool {
+func downSpeaks(down []*store.Trigger, wait time.Duration, d *store.AlertDevice, now time.Time, open map[string]*store.Problem) bool {
 	if d.Status != store.StatusDown {
 		return false
 	}
@@ -517,7 +524,7 @@ func downSpeaks(down []*store.Trigger, wait time.Duration, d *store.AlertDevice,
 		if (dt.DeviceID != 0 && dt.DeviceID != d.ID) || (dt.GroupID != 0 && dt.GroupID != d.GroupID) {
 			continue
 		}
-		if forS := time.Duration(dt.ForS) * time.Second; now.Sub(d.StatusSince) >= forS || forS <= wait {
+		if forS := time.Duration(dt.ForS) * time.Second; now.Sub(d.StatusSince) >= forS || forS <= wait || open[(&condition{trigger: dt, device: d}).key()] != nil {
 			return true
 		}
 	}

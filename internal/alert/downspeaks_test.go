@@ -33,7 +33,7 @@ func TestDownSpeaks(t *testing.T) {
 		{"one of several", []*store.Trigger{dd(2, 0, 60), dd(0, 7, 30)}, dev, true},
 		{"device up", []*store.Trigger{dd(0, 0, 60)}, &store.AlertDevice{ID: 1, Status: store.StatusUp}, false},
 	} {
-		if got := downSpeaks(tc.down, time.Minute, tc.dev, now); got != tc.want {
+		if got := downSpeaks(tc.down, time.Minute, tc.dev, now, nil); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}

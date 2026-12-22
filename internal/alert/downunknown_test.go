@@ -49,6 +49,31 @@ func TestDownWithoutResult(t *testing.T) {
 	v.wantTold("a real up", "resolved site: Device down", "resolved half: Check down")
 }
 
+// TestClockSetBack: open problems of a device and a check that are down go
+// on when the clock is set back, and the device-down problem still speaks
+// for the device's checks.
+func TestClockSetBack(t *testing.T) {
+	v := newEval(t)
+	changeKind := func(forS int) {
+		t.Helper()
+		v.exec(`UPDATE triggers SET for_s=$1 WHERE kind='device_down'`, forS)
+	}
+	changeKind(300) // waits longer than check-down
+	dev, half := v.device("site"), v.device("half")
+	ping, up, ssh := v.check(dev, store.CheckICMP, "Ping"), v.check(half, store.CheckICMP, "Ping"), v.check(half, store.CheckTCP, "SSH")
+	v.result(store.StatusDown, nil, ping, ssh)
+	v.result(store.StatusUp, nil, up)
+	v.now = v.now.Add(5 * time.Minute)
+	const all = "half: Check down (SSH), site: Device down"
+	v.want("down", all)
+	v.told = nil
+	v.now = v.now.Add(-2 * time.Hour)
+	v.want("clock set back", all)
+	v.now = v.now.Add(2 * time.Hour)
+	v.want("clock right again", all)
+	v.wantTold("clock moved")
+}
+
 // TestDownCheckGone: a device does not stay down for a check that was
 // deleted or paused when the others never had a result; another check that
 // is down keeps it down; nothing is left when no check is.
