@@ -200,6 +200,13 @@ func TestRate(t *testing.T) {
 	if _, ok := rate(prev, cur, 10); ok {
 		t.Fatal("rate across a changed counter set")
 	}
+	// the 64-bit counter did not answer once: two different counters
+	if _, ok := rate(c(1000, 32), c(1<<40, 64), 10); ok {
+		t.Fatal("rate from a 32-bit to a 64-bit counter")
+	}
+	if _, ok := rate(c(1000, 64), c(5000, 32), 10); ok {
+		t.Fatal("rate from a 64-bit to a 32-bit counter")
+	}
 	if _, ok := rate(c(1, 32), c(2, 32), 0.5); ok {
 		t.Fatal("too short interval counted")
 	}
@@ -302,5 +309,72 @@ func TestCounterRatesFullLink(t *testing.T) {
 	got = counterRates(prev, at.Add(2*time.Second), cur)
 	if _, ok := got["out_bps"]; !ok {
 		t.Fatalf("32-bit forward rate above the speed dropped %v", got)
+	}
+}
+
+// snmpEnv is a poller with a device whose SNMP agent runs in the test.
+func snmpEnv(t *testing.T) (*store.Store, *snmp.TestAgent, *Poller, int64) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, testdb.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	if err := st.UseSecretKey(make([]byte, 32)); err != nil {
+		t.Fatal(err)
+	}
+	agent, err := snmp.NewTestAgent("pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = agent.Close() })
+	snmpmon.LoadTestDevice(agent)
+	prof, err := st.CreateSNMPProfile(ctx, store.SNMPProfileInput{Name: "test", Version: 2, Port: int(agent.Addr().Port()), Community: "pub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := st.CreateDevice(ctx, store.DeviceInput{Name: "router", Address: "127.0.0.1", SNMP: prof})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return st, agent, New(st, tsdb.New(st.Pool(), log), log), dev
+}
+
+// TestCountersDroppedOnNewParams: a check that was pointed at another
+// interface does not make a rate out of two different counters.
+func TestCountersDroppedOnNewParams(t *testing.T) {
+	ctx := context.Background()
+	st, agent, p, dev := snmpEnv(t)
+	id, err := st.CreateCheck(ctx, dev, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: 1, IfName: "ether1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	run := func(after time.Duration) outcome {
+		t.Helper()
+		p.now = func() time.Time { return t0.Add(after) }
+		if err := p.load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return p.runCheck(ctx, p.entries[id].c)
+	}
+	snmpmon.SetTestTraffic(agent, 1, 1000, 1000)
+	snmpmon.SetTestTraffic(agent, 2, 1<<40, 1<<40)
+	run(0)
+	if err := st.UpdateCheckParams(ctx, id, store.CheckParams{TimeoutMS: 2000, IfIndex: 2, IfName: "ether2"}); err != nil {
+		t.Fatal(err)
+	}
+	if o := run(10 * time.Second); len(o.res.Values) != 0 {
+		t.Fatalf("rates across two interfaces: %v", o.res.Values)
+	}
+	// a new timeout reads the same counters
+	if err := st.UpdateCheckParams(ctx, id, store.CheckParams{TimeoutMS: 3000, IfIndex: 2, IfName: "ether2"}); err != nil {
+		t.Fatal(err)
+	}
+	snmpmon.SetTestTraffic(agent, 2, 1<<40+12500, 1<<40)
+	if o := run(20 * time.Second); o.res.Values["in_bps"] != 10000 {
+		t.Fatalf("rates after a new timeout: %v", o.res.Values)
 	}
 }

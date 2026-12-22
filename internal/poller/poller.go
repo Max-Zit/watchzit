@@ -10,6 +10,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/netip"
+	"reflect"
 	"sync"
 	"time"
 
@@ -59,7 +60,18 @@ type Poller struct {
 type counterState struct {
 	at     time.Time
 	vals   map[string]snmpmon.Counter
-	uptime uint64 // the device's sysUpTime with them (0: not read)
+	uptime uint64            // the device's sysUpTime with them (0: not read)
+	params store.CheckParams // what the check read then
+}
+
+// follows tells whether a reading with params p continues these counters.
+// A check whose settings changed (another interface or OID) reads another
+// counter, so it starts anew. The timeout and the root bridge last seen do
+// not matter for that.
+func (s *counterState) follows(p store.CheckParams) bool {
+	old := s.params
+	old.TimeoutMS, old.Root = p.TimeoutMS, p.Root
+	return reflect.DeepEqual(old, p)
 }
 
 type entry struct {
@@ -425,9 +437,9 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 	if len(r.Counters) > 0 {
 		p.mu.Lock()
 		prev := p.counters[c.ID]
-		p.counters[c.ID] = &counterState{at: now, vals: r.Counters, uptime: r.Uptime}
+		p.counters[c.ID] = &counterState{at: now, vals: r.Counters, uptime: r.Uptime, params: c.Params}
 		p.mu.Unlock()
-		if prev != nil {
+		if prev != nil && prev.follows(c.Params) {
 			rates := counterRates(prev, now, r)
 			for m, v := range rates {
 				sample(m, round2(v))
@@ -492,9 +504,11 @@ func counterRates(prev *counterState, now time.Time, r snmpmon.Reading) map[stri
 
 // rate turns two counter readings into a change per second. A 32-bit
 // counter that went backwards wrapped; a 64-bit one was reset (reboot).
-// A sum over a different set of sources than last time gives no rate.
+// A sum over a different set of sources than last time gives no rate, nor
+// does a switch between the 32-bit and the 64-bit counter: they are two
+// counters with different values.
 func rate(prev, cur snmpmon.Counter, dt float64) (float64, bool) {
-	if dt < 1 || prev.Set != cur.Set {
+	if dt < 1 || prev.Set != cur.Set || prev.Bits != cur.Bits {
 		return 0, false
 	}
 	var d uint64
