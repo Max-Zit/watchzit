@@ -251,9 +251,10 @@ func TestAgentUpdateFailureReported(t *testing.T) {
 	waitFor(t, "the failure on the agents page", func() bool {
 		return strings.Contains(u.c.get("/agents").body, "msiexec said no")
 	})
-	if b := u.c.get("/audit").body; !strings.Contains(b, "agent.update.failed") {
-		t.Fatal("the failed update is not in the audit log")
-	}
+	// the audit entry is written after the page shows the failure
+	waitFor(t, "the failed update in the audit log", func() bool {
+		return strings.Contains(u.c.get("/audit").body, "agent.update.failed")
+	})
 }
 
 // A saved manifest of the same version that does not fit the agent
