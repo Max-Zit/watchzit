@@ -56,6 +56,7 @@
   <li>Stranica uređaja tada prikazuje <b>portove</b> sa stanjem linka i saobraćajem uživo, i grafike svake vrednosti.</li>
 </ol>
 <p>Discovery pronalazi i ono što javlja uređaj te vrste: <b>potrošni materijal štampača</b> (toner, mastilo, bubnjevi, kutije za otpadni toner, kao nivo u procentima; gotov okidač <b>Toner ili mastilo pri kraju</b> upozorava ispod 10 %), <b>UPS-ove</b> (UPS-MIB ili APC PowerNet MIB na APC karticama: napunjenost baterije, preostala autonomija, opterećenje; provera je pala dok UPS radi na bateriji ili mu je baterija slaba, a <b>UPS kratka autonomija</b> upozorava ispod 10 minuta) i <b>senzore MikroTik uređaja</b> (temperature, napone, ventilatore, snagu, svaki kao OID proveru sa jedinicom).</p>
+<p>WatchZit čita i <b>šta je uređaj</b> — proizvođača, model, serijski broj i firmver, a za stek svičeva to za svakog člana — pri SNMP otkrivanju i zatim svakog sata, i prikazuje to na stranici uređaja. Podaci su iz ENTITY-MIB-a, a za MikroTik, FortiGate, štampače i UPS-ove i iz njihovih MIB-ova; ono što uređaj ne javlja ostaje prazno.</p>
 <div class="callout tip"><p>MikroTik, Cisco, HP, Ubiquiti, štampači i UPS uređaji govore SNMP. Na Linux-u instalirajte <code>snmpd</code>; na Windows-u SNMP servis.</p></div>
 
 <h2 id="vlans">VLAN-ovi</h2>
@@ -106,6 +107,7 @@
   <li>Izmene i neuspesi se upisuju u log uređaja (tag <code>config-backup</code>), pa log okidač može da pošalje obaveštenje.</li>
   <li>Posmatrači ne vide ni konfiguracije ni podešavanja backup-a.</li>
   <li>Kada backup ima sačuvanu lozinku ili ključ, operater može da ga pokrene i uključi ili isključi, ali metod, komandu, korisnika ili port menja i host ključ zaboravlja samo administrator — inače bi sačuvana lozinka mogla da pokrene drugu komandu ili ode na drugu mašinu. Operater koji unese svoju lozinku (i ključ) može sve da menja.</li>
+  <li>Sistemi koji koriste <a href="/docs/api#config-changes">REST API</a> dobijaju promene samo sa sakrivenim tajnama, i prosleđene portove iz najnovije konfiguracije.</li>
 </ul>
 
 <h2 id="hypervisor">Hipervizori</h2>

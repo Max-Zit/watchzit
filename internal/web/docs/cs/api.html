@@ -22,6 +22,10 @@
   <tr><td><code>GET /api/v1/status</code></td><td>verze, zařízení podle stavu, otevřené problémy podle závažnosti</td></tr>
   <tr><td><code>GET /api/v1/devices</code></td><td>zařízení; filtry <code>q</code>, <code>status</code>, <code>group</code></td></tr>
   <tr><td><code>GET /api/v1/devices/{id}</code></td><td>zařízení s jeho kontrolami a ID jejich řad</td></tr>
+  <tr><td><code>GET /api/v1/devices?cursor=</code></td><td>stejná zařízení po stránkách, s výrobcem, modelem, sériovým číslem a firmwarem; <code>changed_since</code> pro ta, která se změnila (<a href="#inventory">viz níže</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/config-changes</code></td><td>co se změnilo v uložených konfiguracích, bez tajných údajů (<a href="#config-changes">viz níže</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/port-forwards</code></td><td>přesměrování portů firewallu nebo routeru (<a href="#port-forwards">viz níže</a>)</td></tr>
+  <tr><td><code>GET /api/v1/zit/info</code></td><td>co zde odpovídá a co umí (<a href="#info">viz níže</a>)</td></tr>
   <tr><td><code>GET /api/v1/series/{id}?range=24h</code></td><td>body řady: čas, minimum, průměr, maximum</td></tr>
   <tr><td><code>GET /api/v1/problems</code></td><td>otevřené problémy; <code>view=history</code>, <code>severity</code>, <code>device</code></td></tr>
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>potvrzení: <code>{"note": "…"}</code></td></tr>
@@ -30,6 +34,29 @@
   <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>okamžité ukončení probíhajícího jednorázového okna; odpovědí je okno. Ukončení okna, které už skončilo, dá stejnou odpověď; naplánované nebo opakované okno dostane <code>409</code> (změňte ho v konzoli)</td></tr>
 </table>
 <p>Požadavky <code>POST</code> potřebují token s rolí operátora nebo správce. Časy jsou ve formátu RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Chyby mají tvar <code>{"error": "…"}</code> s odpovídajícím stavem HTTP. Změny se zapisují do protokolu auditu s názvem tokenu.</p>
+
+<h2 id="inventory">Vedení kopie zařízení</h2>
+<p>S parametrem <code>cursor</code> (prázdný pro první stránku) nebo <code>changed_since</code> odpovídá <code>GET /api/v1/devices</code> po stránkách: <code>devices</code>, <code>next_cursor</code> (<code>null</code> na poslední stránce) a <code>as_of</code>. <code>limit</code> je 1–500, bez něj 200; ostatní parametry opakujte s každým kurzorem. Každé zařízení přijde jednou, v pořadí svého ID, ať se mezitím změní cokoli. Bez těchto dvou parametrů je odpovědí prostý seznam jako vždy.</p>
+<ul>
+  <li><b>Pole:</b> tato zařízení a <code>GET /api/v1/devices/{id}</code> mají také <code>vendor</code>, <code>model</code>, <code>serial</code>, <code>firmware</code>, <code>units</code> (členové stacku), <code>supplies</code> (stavy náplní tiskáren v procentech), <code>inventory_at</code> a <code>changed_at</code>. Co zařízení nehlásí, je prázdné nebo <code>null</code>.</li>
+  <li><b>Co se počítá jako změna:</b> nové zařízení; jiný název, adresa, typ, skupina (i když se přejmenuje) nebo nadřazené zařízení; pozastavení; jiný výrobce, model, sériové číslo nebo firmware. Stav zařízení a jeho kontrol, stavy náplní a novější <code>firmware.latest</code> se nepočítají. Jako <code>changed_since</code> předejte <code>as_of</code> posledního úplného výpisu; zařízení pak může přijít podruhé. Smazaná zařízení se nehlásí: čas od času, a po obnovení zálohy konzole, přečtěte celý seznam.</li>
+  <li><b>Firmware:</b> <code>{"version", "latest", "latest_checked_at", "source"}</code>. <code>latest</code> je nejnovější stabilní RouterOS 7 pro zařízení MikroTik s RouterOS 7, pokud správce zapnul zjišťování (<a href="/settings/version#firmware">Nastavení → Aktualizace a server</a>); pro všechna ostatní je <code>null</code>.</li>
+</ul>
+
+<h2 id="config-changes">Změny konfigurace</h2>
+<p><code>GET /api/v1/devices/{id}/config-changes?after=</code> vypíše změny mezi uloženými <a href="/docs/devices#config-backup">zálohami konfigurace</a> zařízení, od nejstarší: <code>id</code>, <code>at</code>, <code>lines_added</code>, <code>lines_removed</code> a <code>diff</code>. Příště předejte <code>next_after</code> jako <code>after</code>; <code>more</code> říká, že čekají další změny (<code>limit</code> 1–50, bez něj 20).</p>
+<ul>
+  <li>Změněné řádky vyžadují token s rolí operátora nebo správce; s tokenem pozorovatele je <code>diff</code> <code>null</code> a uvádějí se jen počty.</li>
+  <li><b>Tajné údaje</b> se před porovnáním nahradí textem <code>[masked]</code>: hesla, klíče, community, certifikáty, skripty. Řádek, který může obsahovat tajný údaj v podobě, kterou WatchZit nezná, se nahradí celý. <code>secrets_changed</code> říká, že se některé řádky liší jen v tom, co je skryto. Heslo zapsané v komentáři nebo názvu bez jakéhokoli náznaku nelze rozpoznat, proto tam hesla nepište.</li>
+  <li>U konfigurací čtených vlastním příkazem a u verzí, jejichž předchůdce už není uložen, se uvádějí jen počty. <code>diff</code> končí po 64 KB (<code>diff_truncated</code>); <code>note</code> to vysvětluje slovy.</li>
+</ul>
+
+<h2 id="port-forwards">Přesměrování portů</h2>
+<p><code>GET /api/v1/devices/{id}/port-forwards</code> (role operátora nebo správce) čte pravidla z nejnovější uložené konfigurace: cílový NAT MikroTiku, virtuální IP FortiGate, statický NAT Cisco IOS. Každé má <code>external_ip</code>, <code>external_interface</code>, <code>external_port</code>, <code>internal_ip</code>, <code>internal_port</code>, <code>protocol</code>, <code>enabled</code> a <code>comment</code> (nejvýše 100 znaků, <code>[masked]</code>, když může obsahovat tajný údaj); prázdná adresa nebo port znamená všechny.</p>
+<p>Seznam ukazuje, co je nastaveno, ne co je dosažitelné: zda pravidlo firewallu provoz propustí, se neověřuje. <code>supported: false</code> znamená, že není konfigurace, kterou WatchZit umí přečíst, ne že nejsou žádná pravidla.</p>
+
+<h2 id="info">Co zde odpovídá</h2>
+<p><code>GET /api/v1/zit/info</code> dává bez tokenu <code>product</code> a <code>api_version</code>. S tokenem dává také <code>version</code>, <code>features</code> (co umí API této verze), <code>instance_id</code> (náhodná identita této instalace, kterou zachovají aktualizace i obnovená záloha konzole) a <code>token</code>: jeho název, roli, se kterou jedná, a jeho konec (<code>null</code>: žádný).</p>
 
 <h2 id="idempotency">Bezpečné opakování: Idempotency-Key</h2>
 <p>Požadavek <code>POST</code> může nést hlavičku <code>Idempotency-Key</code> (až 200 viditelných znaků ASCII, například UUID). WatchZit si odpověď pamatuje 24 hodin pro každý token: když se požadavek pošle znovu se stejným klíčem — například po vypršení časového limitu — dostane stejnou odpověď (s <code>Idempotent-Replayed: true</code>) a nic se neprovede dvakrát, takže opakování nikdy nenaplánuje druhé okno údržby. Stejný klíč s jiným požadavkem dostane <code>422</code>; dokud první požadavek ještě probíhá, opakování dostane <code>409</code>.</p>

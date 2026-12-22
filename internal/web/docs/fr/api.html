@@ -22,6 +22,10 @@
   <tr><td><code>GET /api/v1/status</code></td><td>version, appareils par état, problèmes ouverts par gravité</td></tr>
   <tr><td><code>GET /api/v1/devices</code></td><td>appareils ; filtres <code>q</code>, <code>status</code>, <code>group</code></td></tr>
   <tr><td><code>GET /api/v1/devices/{id}</code></td><td>un appareil avec ses contrôles et les identifiants de leurs séries</td></tr>
+  <tr><td><code>GET /api/v1/devices?cursor=</code></td><td>les mêmes appareils par pages, avec fabricant, modèle, numéro de série et micrologiciel ; <code>changed_since</code> pour ceux qui ont changé (<a href="#inventory">voir plus bas</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/config-changes</code></td><td>ce qui a changé dans les configurations sauvegardées, sans les secrets (<a href="#config-changes">voir plus bas</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/port-forwards</code></td><td>les redirections de ports d'un pare-feu ou d'un routeur (<a href="#port-forwards">voir plus bas</a>)</td></tr>
+  <tr><td><code>GET /api/v1/zit/info</code></td><td>ce qui répond ici et ce qu'il sait faire (<a href="#info">voir plus bas</a>)</td></tr>
   <tr><td><code>GET /api/v1/series/{id}?range=24h</code></td><td>les points d'une série : temps, minimum, moyenne, maximum</td></tr>
   <tr><td><code>GET /api/v1/problems</code></td><td>problèmes ouverts ; <code>view=history</code>, <code>severity</code>, <code>device</code></td></tr>
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>prendre en charge : <code>{"note": "…"}</code></td></tr>
@@ -30,6 +34,29 @@
   <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>terminer maintenant une fenêtre ponctuelle en cours ; la réponse est la fenêtre. Terminer une fenêtre déjà terminée donne la même réponse ; une fenêtre planifiée ou récurrente reçoit <code>409</code> (modifiez-la dans la console)</td></tr>
 </table>
 <p>Les requêtes <code>POST</code> nécessitent un jeton avec le rôle opérateur ou administrateur. Les dates sont au format RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Les erreurs prennent la forme <code>{"error": "…"}</code> avec un statut HTTP correspondant. Les modifications sont inscrites dans le journal d’audit avec le nom du jeton.</p>
+
+<h2 id="inventory">Tenir une copie des appareils</h2>
+<p>Avec <code>cursor</code> (vide pour la première page) ou <code>changed_since</code>, <code>GET /api/v1/devices</code> répond par pages : <code>devices</code>, <code>next_cursor</code> (<code>null</code> sur la dernière page) et <code>as_of</code>. <code>limit</code> vaut 1–500, 200 par défaut ; répétez les autres paramètres avec chaque curseur. Chaque appareil vient une seule fois, dans l'ordre de son identifiant, quoi qu'il change entre-temps. Sans ces deux paramètres, la réponse est la simple liste, comme toujours.</p>
+<ul>
+  <li><b>Champs :</b> ces appareils et <code>GET /api/v1/devices/{id}</code> ont aussi <code>vendor</code>, <code>model</code>, <code>serial</code>, <code>firmware</code>, <code>units</code> (les membres d'une pile), <code>supplies</code> (niveaux des imprimantes en pourcentage), <code>inventory_at</code> et <code>changed_at</code>. Ce qu'un appareil n'indique pas est vide ou <code>null</code>.</li>
+  <li><b>Ce qui compte comme un changement :</b> un nouvel appareil ; un autre nom, une autre adresse, un autre type, groupe (aussi quand il est renommé) ou parent ; la mise en pause ; un autre fabricant, modèle, numéro de série ou micrologiciel. L'état d'un appareil et de ses contrôles, les niveaux de consommables et un <code>firmware.latest</code> plus récent ne comptent pas. Donnez le <code>as_of</code> de la dernière liste complète comme <code>changed_since</code> ; un appareil peut alors revenir une deuxième fois. Les appareils supprimés ne sont pas signalés : relisez toute la liste de temps en temps, et après la restauration d'une sauvegarde de la console.</li>
+  <li><b>Micrologiciel :</b> <code>{"version", "latest", "latest_checked_at", "source"}</code>. <code>latest</code> est le RouterOS 7 stable le plus récent pour les appareils MikroTik sous RouterOS 7, si un administrateur a activé la recherche (<a href="/settings/version#firmware">Paramètres → Mises à jour et serveur</a>) ; pour tous les autres, c'est <code>null</code>.</li>
+</ul>
+
+<h2 id="config-changes">Changements de configuration</h2>
+<p><code>GET /api/v1/devices/{id}/config-changes?after=</code> énumère les changements entre les <a href="/docs/devices#config-backup">sauvegardes de configuration</a> d'un appareil, du plus ancien au plus récent : <code>id</code>, <code>at</code>, <code>lines_added</code>, <code>lines_removed</code> et <code>diff</code>. La fois suivante, donnez <code>next_after</code> comme <code>after</code> ; <code>more</code> dit que d'autres changements attendent (<code>limit</code> 1–50, 20 par défaut).</p>
+<ul>
+  <li>Les lignes modifiées demandent un jeton avec le rôle opérateur ou administrateur ; avec un jeton de lecteur, <code>diff</code> est <code>null</code> et seuls les nombres sont donnés.</li>
+  <li><b>Les secrets</b> sont remplacés par <code>[masked]</code> avant la comparaison : mots de passe, clés, communautés, certificats, scripts. Une ligne qui peut contenir un secret sous une forme inconnue de WatchZit est remplacée en entier. <code>secrets_changed</code> dit que certaines lignes ne diffèrent que par ce qui est masqué. Un mot de passe écrit dans un commentaire ou un nom sans aucun signe distinctif ne peut pas être reconnu ; n'y écrivez donc pas de mots de passe.</li>
+  <li>Pour les configurations lues avec une commande personnalisée, et pour les versions dont la précédente n'est plus conservée, seuls les nombres sont donnés. <code>diff</code> s'arrête après 64 Ko (<code>diff_truncated</code>) ; <code>note</code> l'explique en toutes lettres.</li>
+</ul>
+
+<h2 id="port-forwards">Redirections de ports</h2>
+<p><code>GET /api/v1/devices/{id}/port-forwards</code> (rôle opérateur ou administrateur) lit les règles de la dernière configuration sauvegardée : NAT de destination de MikroTik, IP virtuelles de FortiGate, NAT statique de Cisco IOS. Chacune a <code>external_ip</code>, <code>external_interface</code>, <code>external_port</code>, <code>internal_ip</code>, <code>internal_port</code>, <code>protocol</code>, <code>enabled</code> et <code>comment</code> (100 caractères au plus, <code>[masked]</code> s'il peut contenir un secret) ; une adresse ou un port vide signifie tous.</p>
+<p>La liste montre ce qui est configuré, pas ce qui est joignable : le fait qu'une règle de pare-feu laisse passer le trafic n'est pas vérifié. <code>supported: false</code> signifie qu'il n'y a pas de configuration que WatchZit sache lire, et non qu'il n'y a pas de règles.</p>
+
+<h2 id="info">Ce qui répond ici</h2>
+<p><code>GET /api/v1/zit/info</code> donne <code>product</code> et <code>api_version</code> sans jeton. Avec un jeton, il donne aussi <code>version</code>, <code>features</code> (ce que sait faire l'API de cette version), <code>instance_id</code> (une identité aléatoire de cette installation, conservée par les mises à jour et par la restauration d'une sauvegarde de la console) et <code>token</code> : son nom, le rôle avec lequel il agit et sa fin (<code>null</code> : aucune).</p>
 
 <h2 id="idempotency">Nouvelles tentatives sûres : Idempotency-Key</h2>
 <p>Un <code>POST</code> peut porter un en-tête <code>Idempotency-Key</code> (jusqu'à 200 caractères ASCII visibles, par exemple un UUID). WatchZit conserve la réponse pendant 24 heures par jeton : lorsque la requête est renvoyée avec la même clé — après un délai dépassé, par exemple —, elle reçoit la même réponse (avec <code>Idempotent-Replayed: true</code>) et rien n'est fait deux fois, de sorte qu'une nouvelle tentative ne planifie jamais une deuxième fenêtre de maintenance. La même clé avec une requête différente reçoit <code>422</code> ; tant que la première requête est encore en cours, une nouvelle tentative reçoit <code>409</code>.</p>

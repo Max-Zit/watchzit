@@ -22,6 +22,10 @@
   <tr><td><code>GET /api/v1/status</code></td><td>versión, dispositivos por estado, problemas abiertos por gravedad</td></tr>
   <tr><td><code>GET /api/v1/devices</code></td><td>dispositivos; filtros <code>q</code>, <code>status</code>, <code>group</code></td></tr>
   <tr><td><code>GET /api/v1/devices/{id}</code></td><td>un dispositivo con sus comprobaciones y los id de sus series</td></tr>
+  <tr><td><code>GET /api/v1/devices?cursor=</code></td><td>los mismos dispositivos por páginas, con fabricante, modelo, número de serie y firmware; <code>changed_since</code> para los que han cambiado (<a href="#inventory">más abajo</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/config-changes</code></td><td>qué cambió en las configuraciones guardadas, sin secretos (<a href="#config-changes">más abajo</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/port-forwards</code></td><td>las redirecciones de puertos de un cortafuegos o router (<a href="#port-forwards">más abajo</a>)</td></tr>
+  <tr><td><code>GET /api/v1/zit/info</code></td><td>qué responde aquí y qué sabe hacer (<a href="#info">más abajo</a>)</td></tr>
   <tr><td><code>GET /api/v1/series/{id}?range=24h</code></td><td>los puntos de una serie: hora, mínimo, media, máximo</td></tr>
   <tr><td><code>GET /api/v1/problems</code></td><td>problemas abiertos; <code>view=history</code>, <code>severity</code>, <code>device</code></td></tr>
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>reconocer: <code>{"note": "…"}</code></td></tr>
@@ -30,6 +34,29 @@
   <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>terminar ahora una ventana única en curso; la respuesta es la ventana. Terminar una ventana que ya ha terminado da la misma respuesta; una ventana planificada o periódica recibe <code>409</code> (cámbiela en la consola)</td></tr>
 </table>
 <p>Las peticiones <code>POST</code> necesitan un token con el rol de operador o administrador. Las horas siguen RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Los errores son <code>{"error": "…"}</code> con el código de estado HTTP correspondiente. Los cambios se escriben en el registro de auditoría con el nombre del token.</p>
+
+<h2 id="inventory">Mantener una copia de los dispositivos</h2>
+<p>Con <code>cursor</code> (vacío para la primera página) o <code>changed_since</code>, <code>GET /api/v1/devices</code> responde por páginas: <code>devices</code>, <code>next_cursor</code> (<code>null</code> en la última página) y <code>as_of</code>. <code>limit</code> es 1–500, 200 si falta; repita los demás parámetros con cada cursor. Cada dispositivo aparece una vez, en el orden de su id, cambie lo que cambie entretanto. Sin estos dos parámetros la respuesta es la lista sencilla de siempre.</p>
+<ul>
+  <li><b>Campos:</b> estos dispositivos y <code>GET /api/v1/devices/{id}</code> tienen además <code>vendor</code>, <code>model</code>, <code>serial</code>, <code>firmware</code>, <code>units</code> (los miembros de una pila), <code>supplies</code> (niveles de las impresoras en porcentaje), <code>inventory_at</code> y <code>changed_at</code>. Lo que un dispositivo no comunica queda vacío o <code>null</code>.</li>
+  <li><b>Qué cuenta como cambio:</b> un dispositivo nuevo; otro nombre, dirección, tipo, grupo (también si se renombra) o dispositivo superior; la pausa; otro fabricante, modelo, número de serie o firmware. El estado de un dispositivo y de sus comprobaciones, los niveles de consumibles y un <code>firmware.latest</code> más reciente no cuentan. Pase el <code>as_of</code> de la última lista completa como <code>changed_since</code>; un dispositivo puede entonces aparecer otra vez. Los dispositivos eliminados no se comunican: lea la lista completa de vez en cuando y después de restaurar una copia de seguridad de la consola.</li>
+  <li><b>Firmware:</b> <code>{"version", "latest", "latest_checked_at", "source"}</code>. <code>latest</code> es el RouterOS 7 estable más reciente para los dispositivos MikroTik con RouterOS 7, si un administrador activó la consulta (<a href="/settings/version#firmware">Configuración → Actualizaciones y servidor</a>); para todos los demás es <code>null</code>.</li>
+</ul>
+
+<h2 id="config-changes">Cambios de configuración</h2>
+<p><code>GET /api/v1/devices/{id}/config-changes?after=</code> enumera los cambios entre las <a href="/docs/devices#config-backup">copias de la configuración</a> guardadas de un dispositivo, del más antiguo al más reciente: <code>id</code>, <code>at</code>, <code>lines_added</code>, <code>lines_removed</code> y <code>diff</code>. La próxima vez pase <code>next_after</code> como <code>after</code>; <code>more</code> indica que esperan más cambios (<code>limit</code> 1–50, 20 si falta).</p>
+<ul>
+  <li>Las líneas cambiadas necesitan un token con el rol de operador o administrador; con un token de observador <code>diff</code> es <code>null</code> y solo se dan las cantidades.</li>
+  <li><b>Los secretos</b> se sustituyen por <code>[masked]</code> antes de comparar las versiones: contraseñas, claves, comunidades, certificados, scripts. Una línea que pueda contener un secreto en una forma que WatchZit no conoce se sustituye entera. <code>secrets_changed</code> indica que algunas líneas solo difieren en lo ocultado. Una contraseña escrita en un comentario o un nombre sin ninguna señal de que lo es no se puede reconocer; no escriba contraseñas ahí.</li>
+  <li>Para las configuraciones leídas con un comando propio, y para las versiones cuya anterior ya no se conserva, solo se dan las cantidades. <code>diff</code> termina tras 64 KB (<code>diff_truncated</code>); <code>note</code> lo explica con palabras.</li>
+</ul>
+
+<h2 id="port-forwards">Redirecciones de puertos</h2>
+<p><code>GET /api/v1/devices/{id}/port-forwards</code> (rol de operador o administrador) lee las reglas de la configuración guardada más reciente: NAT de destino de MikroTik, IP virtuales de FortiGate, NAT estático de Cisco IOS. Cada una tiene <code>external_ip</code>, <code>external_interface</code>, <code>external_port</code>, <code>internal_ip</code>, <code>internal_port</code>, <code>protocol</code>, <code>enabled</code> y <code>comment</code> (hasta 100 caracteres, <code>[masked]</code> si puede contener un secreto); una dirección o un puerto vacío significa todos.</p>
+<p>La lista muestra lo que está configurado, no lo que se puede alcanzar: no se comprueba si una regla del cortafuegos deja pasar el tráfico. <code>supported: false</code> significa que no hay una configuración que WatchZit sepa leer, no que no haya reglas.</p>
+
+<h2 id="info">Qué responde aquí</h2>
+<p><code>GET /api/v1/zit/info</code> da <code>product</code> y <code>api_version</code> sin token. Con un token da además <code>version</code>, <code>features</code> (qué sabe hacer la API de esta versión), <code>instance_id</code> (una identidad aleatoria de esta instalación, que conservan las actualizaciones y una copia de la consola restaurada) y <code>token</code>: su nombre, el rol con el que actúa y su final (<code>null</code>: ninguno).</p>
 
 <h2 id="idempotency">Reintentos seguros: Idempotency-Key</h2>
 <p>Una petición <code>POST</code> puede llevar una cabecera <code>Idempotency-Key</code> (hasta 200 caracteres ASCII visibles, por ejemplo un UUID). WatchZit guarda la respuesta durante 24 horas por token: cuando la petición se envía de nuevo con la misma clave (tras un tiempo de espera agotado, por ejemplo), recibe la misma respuesta (con <code>Idempotent-Replayed: true</code>) y nada se hace dos veces, así que un reintento nunca planifica una segunda ventana de mantenimiento. La misma clave con una petición distinta recibe <code>422</code>; mientras la primera petición sigue en curso, un reintento recibe <code>409</code>.</p>

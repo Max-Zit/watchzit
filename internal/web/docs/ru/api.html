@@ -22,6 +22,10 @@
   <tr><td><code>GET /api/v1/status</code></td><td>версия, устройства по состоянию, открытые проблемы по уровню</td></tr>
   <tr><td><code>GET /api/v1/devices</code></td><td>устройства; фильтры <code>q</code>, <code>status</code>, <code>group</code></td></tr>
   <tr><td><code>GET /api/v1/devices/{id}</code></td><td>устройство с его проверками и ID их рядов</td></tr>
+  <tr><td><code>GET /api/v1/devices?cursor=</code></td><td>те же устройства постранично, с производителем, моделью, серийным номером и прошивкой; <code>changed_since</code> — только изменившиеся (<a href="#inventory">см. ниже</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/config-changes</code></td><td>что изменилось в сохранённых конфигурациях, без секретов (<a href="#config-changes">см. ниже</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/port-forwards</code></td><td>пробросы портов межсетевого экрана или маршрутизатора (<a href="#port-forwards">см. ниже</a>)</td></tr>
+  <tr><td><code>GET /api/v1/zit/info</code></td><td>что здесь отвечает и что оно умеет (<a href="#info">см. ниже</a>)</td></tr>
   <tr><td><code>GET /api/v1/series/{id}?range=24h</code></td><td>точки ряда: время, минимум, среднее, максимум</td></tr>
   <tr><td><code>GET /api/v1/problems</code></td><td>открытые проблемы; <code>view=history</code>, <code>severity</code>, <code>device</code></td></tr>
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>подтверждение: <code>{"note": "…"}</code></td></tr>
@@ -30,6 +34,29 @@
   <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>немедленное завершение текущего разового окна; в ответе — само окно. Завершение уже закончившегося окна даёт тот же ответ; запланированное или повторяющееся окно получает <code>409</code> (измените его в консоли)</td></tr>
 </table>
 <p>Для запросов <code>POST</code> нужен токен с ролью оператора или администратора. Время указывается в формате RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Ошибки возвращаются как <code>{"error": "…"}</code> с соответствующим статусом HTTP. Изменения записываются в журнал аудита с именем токена.</p>
+
+<h2 id="inventory">Копия списка устройств</h2>
+<p>С параметром <code>cursor</code> (пустым для первой страницы) или <code>changed_since</code> <code>GET /api/v1/devices</code> отвечает постранично: <code>devices</code>, <code>next_cursor</code> (<code>null</code> на последней странице) и <code>as_of</code>. <code>limit</code> — 1–500, без него 200; остальные параметры повторяйте с каждым курсором. Каждое устройство приходит один раз, в порядке своего ID, что бы ни менялось тем временем. Без этих двух параметров ответ — обычный список, как всегда.</p>
+<ul>
+  <li><b>Поля:</b> у этих устройств и в <code>GET /api/v1/devices/{id}</code> есть также <code>vendor</code>, <code>model</code>, <code>serial</code>, <code>firmware</code>, <code>units</code> (участники стека), <code>supplies</code> (уровни расходных материалов принтеров в процентах), <code>inventory_at</code> и <code>changed_at</code>. То, чего устройство не сообщает, пусто или <code>null</code>.</li>
+  <li><b>Что считается изменением:</b> новое устройство; другое имя, адрес, тип, группа (в том числе её переименование) или родительское устройство; приостановка; другой производитель, модель, серийный номер или прошивка. Состояние устройства и его проверок, уровни расходных материалов и более новая <code>firmware.latest</code> не считаются. Передавайте <code>as_of</code> последнего полного списка как <code>changed_since</code>; устройство тогда может прийти второй раз. Об удалённых устройствах не сообщается: время от времени, а также после восстановления резервной копии консоли читайте весь список.</li>
+  <li><b>Прошивка:</b> <code>{"version", "latest", "latest_checked_at", "source"}</code>. <code>latest</code> — новейшая стабильная RouterOS 7 для устройств MikroTik с RouterOS 7, если администратор включил её поиск (<a href="/settings/version#firmware">Настройки → Обновления и сервер</a>); для всех остальных — <code>null</code>.</li>
+</ul>
+
+<h2 id="config-changes">Изменения конфигурации</h2>
+<p><code>GET /api/v1/devices/{id}/config-changes?after=</code> перечисляет изменения между сохранёнными <a href="/docs/devices#config-backup">резервными копиями конфигурации</a> устройства, начиная с самого старого: <code>id</code>, <code>at</code>, <code>lines_added</code>, <code>lines_removed</code> и <code>diff</code>. В следующий раз передайте <code>next_after</code> как <code>after</code>; <code>more</code> говорит, что есть ещё изменения (<code>limit</code> 1–50, без него 20).</p>
+<ul>
+  <li>Для изменённых строк нужен токен с ролью оператора или администратора; с токеном наблюдателя <code>diff</code> — <code>null</code>, даются только количества.</li>
+  <li><b>Секреты</b> перед сравнением заменяются на <code>[masked]</code>: пароли, ключи, community, сертификаты, скрипты. Строка, в которой может быть секрет в неизвестном WatchZit виде, заменяется целиком. <code>secrets_changed</code> говорит, что некоторые строки отличаются только скрытым. Пароль, записанный в комментарии или имени без всякого признака, распознать нельзя, поэтому не пишите туда пароли.</li>
+  <li>Для конфигураций, читаемых собственной командой, и для версий, предыдущая из которых уже не хранится, даются только количества. <code>diff</code> заканчивается после 64 КБ (<code>diff_truncated</code>); <code>note</code> объясняет это словами.</li>
+</ul>
+
+<h2 id="port-forwards">Пробросы портов</h2>
+<p><code>GET /api/v1/devices/{id}/port-forwards</code> (роль оператора или администратора) читает правила из новейшей сохранённой конфигурации: NAT назначения MikroTik, виртуальные IP FortiGate, статический NAT Cisco IOS. У каждого есть <code>external_ip</code>, <code>external_interface</code>, <code>external_port</code>, <code>internal_ip</code>, <code>internal_port</code>, <code>protocol</code>, <code>enabled</code> и <code>comment</code> (до 100 символов, <code>[masked]</code>, если в нём может быть секрет); пустой адрес или порт означает все.</p>
+<p>Список показывает, что настроено, а не что доступно: пропускает ли трафик правило межсетевого экрана, не проверяется. <code>supported: false</code> означает, что нет конфигурации, которую WatchZit умеет читать, а не что нет правил.</p>
+
+<h2 id="info">Что здесь отвечает</h2>
+<p><code>GET /api/v1/zit/info</code> без токена даёт <code>product</code> и <code>api_version</code>. С токеном — ещё <code>version</code>, <code>features</code> (что умеет API этой версии), <code>instance_id</code> (случайный идентификатор этой установки, который сохраняется при обновлениях и восстановлении резервной копии консоли) и <code>token</code>: его имя, роль, с которой он действует, и срок действия (<code>null</code>: без срока).</p>
 
 <h2 id="idempotency">Безопасные повторы: Idempotency-Key</h2>
 <p>Запрос <code>POST</code> может содержать заголовок <code>Idempotency-Key</code> (до 200 видимых символов ASCII, например UUID). WatchZit хранит ответ 24 часа для каждого токена: если запрос отправлен снова с тем же ключом — например, после тайм-аута, — он получает тот же ответ (с <code>Idempotent-Replayed: true</code>) и ничего не выполняется дважды, поэтому повтор никогда не запланирует второе окно обслуживания. Тот же ключ с другим запросом получает <code>422</code>; пока первый запрос ещё выполняется, повтор получает <code>409</code>.</p>

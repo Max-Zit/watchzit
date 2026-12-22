@@ -56,6 +56,7 @@
   <li>La pagina del dispositivo mostra allora le <b>porte</b> con lo stato del link e il traffico in tempo reale, e i grafici di ogni valore.</li>
 </ol>
 <p>Il rilevamento trova anche ciò che riporta ciascun tipo di dispositivo: i <b>materiali di consumo delle stampanti</b> (toner, inchiostro, tamburi, contenitori di scarto, come livello in percentuale; il trigger predefinito <b>Toner o inchiostro in esaurimento</b> avvisa sotto il 10 %), gli <b>UPS</b> (UPS-MIB, o la APC PowerNet MIB delle schede APC: carica della batteria, autonomia residua, carico; il controllo non è attivo mentre l'UPS funziona a batteria o la batteria è scarica, e <b>Autonomia UPS breve</b> avvisa sotto i 10 minuti) e i <b>sensori di stato di MikroTik</b> (temperature, tensioni, ventole, potenza, ognuno come controllo OID con la sua unità).</p>
+<p>WatchZit legge anche <b>che cosa è il dispositivo</b> — produttore, modello, numero di serie e firmware, e per uno stack di switch quelli di ogni membro — durante il rilevamento SNMP e poi ogni ora, e lo mostra nella pagina del dispositivo. Viene dalla ENTITY-MIB e, per MikroTik, FortiGate, stampanti e UPS, anche dalle loro MIB; ciò che un dispositivo non comunica resta vuoto.</p>
 <div class="callout tip"><p>MikroTik, Cisco, HP, Ubiquiti, le stampanti e gli UPS parlano SNMP. Su Linux installa <code>snmpd</code>; su Windows il servizio SNMP.</p></div>
 
 <h2 id="vlans">VLAN</h2>
@@ -106,6 +107,7 @@
   <li>Modifiche e errori vengono scritti nel log del dispositivo (tag <code>config-backup</code>), così un trigger sui log può inviare una notifica.</li>
   <li>Gli osservatori non vedono né le configurazioni né le impostazioni dei backup.</li>
   <li>Quando il backup contiene una password o una chiave salvata, un operatore può eseguirlo e attivarlo o disattivarlo, ma solo un amministratore cambia metodo, comando, utente o porta o dimentica la chiave host: altrimenti la password salvata potrebbe eseguire un altro comando o andare a un'altra macchina. Un operatore che inserisce la propria password (e chiave) può cambiare tutto.</li>
+  <li>I sistemi che usano la <a href="/docs/api#config-changes">REST API</a> ricevono le modifiche solo con i segreti nascosti, e gli inoltri di porte della configurazione più recente.</li>
 </ul>
 
 <h2 id="hypervisor">Hypervisor</h2>

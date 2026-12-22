@@ -22,6 +22,10 @@
   <tr><td><code>GET /api/v1/status</code></td><td>version, devices by state, open problems by severity</td></tr>
   <tr><td><code>GET /api/v1/devices</code></td><td>devices; filters <code>q</code>, <code>status</code>, <code>group</code></td></tr>
   <tr><td><code>GET /api/v1/devices/{id}</code></td><td>a device with its checks and the ids of their series</td></tr>
+  <tr><td><code>GET /api/v1/devices?cursor=</code></td><td>the same devices in pages, with maker, model, serial number and firmware; <code>changed_since</code> for those that changed (<a href="#inventory">below</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/config-changes</code></td><td>what changed in the saved configurations, without secrets (<a href="#config-changes">below</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/port-forwards</code></td><td>the port forwards of a firewall or router (<a href="#port-forwards">below</a>)</td></tr>
+  <tr><td><code>GET /api/v1/zit/info</code></td><td>what answers here and what it can do (<a href="#info">below</a>)</td></tr>
   <tr><td><code>GET /api/v1/series/{id}?range=24h</code></td><td>the points of a series: time, minimum, average, maximum</td></tr>
   <tr><td><code>GET /api/v1/problems</code></td><td>open problems; <code>view=history</code>, <code>severity</code>, <code>device</code></td></tr>
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>acknowledge: <code>{"note": "…"}</code></td></tr>
@@ -30,6 +34,29 @@
   <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>end a running one-time window now; the answer is the window. Ending a window that has already ended gives the same answer; a planned or repeating window gets <code>409</code> (change it in the console)</td></tr>
 </table>
 <p>The <code>POST</code> requests need a token with the operator or administrator role. Times are RFC 3339 (<code>2026-11-01T22:00:00+01:00</code>). Errors are <code>{"error": "…"}</code> with a matching HTTP status. Changes are written to the audit log with the token's name.</p>
+
+<h2 id="inventory">Keeping a copy of the devices</h2>
+<p>With <code>cursor</code> (empty for the first page) or <code>changed_since</code>, <code>GET /api/v1/devices</code> answers in pages: <code>devices</code>, <code>next_cursor</code> (<code>null</code> on the last page) and <code>as_of</code>. <code>limit</code> is 1–500, 200 without it; repeat the other parameters with every cursor. Each device comes once, in the order of its id, whatever changes meanwhile. Without these two parameters the answer is the plain list, as always.</p>
+<ul>
+  <li><b>Fields:</b> these devices and <code>GET /api/v1/devices/{id}</code> also have <code>vendor</code>, <code>model</code>, <code>serial</code>, <code>firmware</code>, <code>units</code> (the members of a stack), <code>supplies</code> (printer levels in percent), <code>inventory_at</code> and <code>changed_at</code>. What a device does not report is empty or <code>null</code>.</li>
+  <li><b>What counts as a change:</b> a new device; another name, address, type, group (also when it is renamed) or parent; pausing; another maker, model, serial number or firmware. The state of a device and its checks, supply levels and a newer <code>firmware.latest</code> do not count. Pass the <code>as_of</code> of the last complete listing as <code>changed_since</code>; a device can then come a second time. Deleted devices are not reported: read the whole list now and then, and after a console backup was restored.</li>
+  <li><b>Firmware:</b> <code>{"version", "latest", "latest_checked_at", "source"}</code>. <code>latest</code> is the newest stable RouterOS 7 for MikroTik devices that run RouterOS 7, when an administrator switched the look-up on (<a href="/settings/version#firmware">Settings → Updates and server</a>); for all others it is <code>null</code>.</li>
+</ul>
+
+<h2 id="config-changes">Configuration changes</h2>
+<p><code>GET /api/v1/devices/{id}/config-changes?after=</code> lists the changes between the saved <a href="/docs/devices#config-backup">configuration backups</a> of a device, oldest first: <code>id</code>, <code>at</code>, <code>lines_added</code>, <code>lines_removed</code> and <code>diff</code>. Pass <code>next_after</code> as <code>after</code> the next time; <code>more</code> says that further changes wait (<code>limit</code> 1–50, 20 without it).</p>
+<ul>
+  <li>The changed lines need a token with the operator or administrator role; with a viewer token <code>diff</code> is <code>null</code> and only the numbers are given.</li>
+  <li><b>Secrets</b> are replaced by <code>[masked]</code> before the versions are compared: passwords, keys, communities, certificates, scripts. A line that may hold a secret in a form WatchZit does not know is replaced whole. <code>secrets_changed</code> says that some lines differ only in what was masked. A password that stands in a comment or a name without any sign of being one cannot be recognised, so do not write passwords there.</li>
+  <li>For configurations read with an own command, and for versions whose predecessor is no longer kept, only the numbers are given. <code>diff</code> ends after 64 KB (<code>diff_truncated</code>); <code>note</code> explains it in words.</li>
+</ul>
+
+<h2 id="port-forwards">Port forwards</h2>
+<p><code>GET /api/v1/devices/{id}/port-forwards</code> (operator or administrator role) reads the rules from the newest saved configuration: destination NAT of MikroTik, virtual IPs of FortiGate, static NAT of Cisco IOS. Each has <code>external_ip</code>, <code>external_interface</code>, <code>external_port</code>, <code>internal_ip</code>, <code>internal_port</code>, <code>protocol</code>, <code>enabled</code> and <code>comment</code> (up to 100 characters, <code>[masked]</code> when it may hold a secret); an empty address or port means all.</p>
+<p>The list shows what is set up, not what can be reached: whether a firewall rule lets the traffic through is not checked. <code>supported: false</code> means that there is no configuration WatchZit can read, not that there are no rules.</p>
+
+<h2 id="info">What answers here</h2>
+<p><code>GET /api/v1/zit/info</code> gives <code>product</code> and <code>api_version</code> without a token. With a token it also gives the <code>version</code>, <code>features</code> (what the API of this version can do), <code>instance_id</code> (a random identity of this installation, kept by updates and by a restored console backup) and <code>token</code>: its name, the role it acts with and its end (<code>null</code>: none).</p>
 
 <h2 id="idempotency">Safe retries: Idempotency-Key</h2>
 <p>A <code>POST</code> may carry an <code>Idempotency-Key</code> header (up to 200 visible ASCII characters, for example a UUID). WatchZit keeps the answer for 24 hours per token: when the request is sent again with the same key — after a timeout, for example — it gets the same answer (with <code>Idempotent-Replayed: true</code>) and nothing is done twice, so a retry never plans a second maintenance window. The same key with a different request gets <code>422</code>; while the first request is still running, a retry gets <code>409</code>.</p>

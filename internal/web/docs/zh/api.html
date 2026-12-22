@@ -22,6 +22,10 @@
   <tr><td><code>GET /api/v1/status</code></td><td>版本、按状态统计的设备、按严重程度统计的未解决问题</td></tr>
   <tr><td><code>GET /api/v1/devices</code></td><td>设备；筛选参数 <code>q</code>、<code>status</code>、<code>group</code></td></tr>
   <tr><td><code>GET /api/v1/devices/{id}</code></td><td>一台设备及其检查，以及这些检查的序列 ID</td></tr>
+  <tr><td><code>GET /api/v1/devices?cursor=</code></td><td>分页返回同样的设备，并带有厂商、型号、序列号和固件；用 <code>changed_since</code> 只取有变化的设备（<a href="#inventory">见下文</a>）</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/config-changes</code></td><td>已保存的配置中有哪些变化，不含机密（<a href="#config-changes">见下文</a>）</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/port-forwards</code></td><td>防火墙或路由器的端口转发（<a href="#port-forwards">见下文</a>）</td></tr>
+  <tr><td><code>GET /api/v1/zit/info</code></td><td>这里应答的是什么，以及它能做什么（<a href="#info">见下文</a>）</td></tr>
   <tr><td><code>GET /api/v1/series/{id}?range=24h</code></td><td>序列的数据点：时间、最小值、平均值、最大值</td></tr>
   <tr><td><code>GET /api/v1/problems</code></td><td>未解决的问题；<code>view=history</code>、<code>severity</code>、<code>device</code></td></tr>
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>确认：<code>{"note": "…"}</code></td></tr>
@@ -30,6 +34,29 @@
   <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>立即结束正在进行的一次性维护窗口；响应为该窗口。结束一个已经结束的窗口会得到相同的响应；计划中或重复的窗口会收到 <code>409</code>（请在控制台中更改）</td></tr>
 </table>
 <p><code>POST</code> 请求需要具有操作员或管理员角色的令牌。时间采用 RFC 3339 格式（<code>2026-11-01T22:00:00+01:00</code>）。错误以 <code>{"error": "…"}</code> 返回，并带有相应的 HTTP 状态码。更改会连同令牌名称一起写入审计日志。</p>
+
+<h2 id="inventory">保留一份设备副本</h2>
+<p>带有 <code>cursor</code>（第一页为空）或 <code>changed_since</code> 时，<code>GET /api/v1/devices</code> 分页应答：<code>devices</code>、<code>next_cursor</code>（最后一页为 <code>null</code>）和 <code>as_of</code>。<code>limit</code> 为 1–500，省略时为 200；其他参数在每次使用游标时都要重复。无论期间有什么变化，每台设备都按其 ID 的顺序只出现一次。不带这两个参数时，应答仍是一直以来的普通列表。</p>
+<ul>
+  <li><b>字段：</b>这些设备以及 <code>GET /api/v1/devices/{id}</code> 还带有 <code>vendor</code>、<code>model</code>、<code>serial</code>、<code>firmware</code>、<code>units</code>（堆叠成员）、<code>supplies</code>（打印机耗材余量，百分比）、<code>inventory_at</code> 和 <code>changed_at</code>。设备未报告的内容为空或 <code>null</code>。</li>
+  <li><b>哪些算作变化：</b>新设备；名称、地址、类型、组（包括组被重命名）或上级设备改变；暂停；厂商、型号、序列号或固件改变。设备及其检查的状态、耗材余量以及更新的 <code>firmware.latest</code> 不算。请把上一次完整列表的 <code>as_of</code> 作为 <code>changed_since</code> 传入；这时某台设备可能会再次出现。已删除的设备不会报告：请不时读取整个列表，并在恢复控制台备份之后读取一次。</li>
+  <li><b>固件：</b><code>{"version", "latest", "latest_checked_at", "source"}</code>。对于运行 RouterOS 7 的 MikroTik 设备，<code>latest</code> 是最新的稳定版 RouterOS 7，前提是管理员启用了查询（<a href="/settings/version#firmware">设置 → 更新与服务器</a>）；对于所有其他设备则为 <code>null</code>。</li>
+</ul>
+
+<h2 id="config-changes">配置变化</h2>
+<p><code>GET /api/v1/devices/{id}/config-changes?after=</code> 按从旧到新的顺序列出设备已保存的<a href="/docs/devices#config-backup">配置备份</a>之间的变化：<code>id</code>、<code>at</code>、<code>lines_added</code>、<code>lines_removed</code> 和 <code>diff</code>。下一次请把 <code>next_after</code> 作为 <code>after</code> 传入；<code>more</code> 表示还有更多变化（<code>limit</code> 为 1–50，省略时为 20）。</p>
+<ul>
+  <li>读取变化的行需要具有操作员或管理员角色的令牌；使用查看者令牌时 <code>diff</code> 为 <code>null</code>，只给出行数。</li>
+  <li><b>机密</b>在比较之前会被替换为 <code>[masked]</code>：密码、密钥、团体名、证书、脚本。如果某一行可能以 WatchZit 不认识的形式包含机密，则整行都会被替换。<code>secrets_changed</code> 表示有些行只在被隐藏的部分有所不同。写在注释或名称中而没有任何迹象的密码无法识别，因此请不要在那里写密码。</li>
+  <li>对于用自定义命令读取的配置，以及前一个版本已不再保留的版本，只给出行数。<code>diff</code> 在 64 KB 之后结束（<code>diff_truncated</code>）；<code>note</code> 用文字加以说明。</li>
+</ul>
+
+<h2 id="port-forwards">端口转发</h2>
+<p><code>GET /api/v1/devices/{id}/port-forwards</code>（操作员或管理员角色）从最新保存的配置中读取规则：MikroTik 的目标 NAT、FortiGate 的虚拟 IP、Cisco IOS 的静态 NAT。每条规则都有 <code>external_ip</code>、<code>external_interface</code>、<code>external_port</code>、<code>internal_ip</code>、<code>internal_port</code>、<code>protocol</code>、<code>enabled</code> 和 <code>comment</code>（最多 100 个字符，可能包含机密时为 <code>[masked]</code>）；地址或端口为空表示全部。</p>
+<p>该列表显示的是已设置的内容，而不是可以访问的内容：不会检查防火墙规则是否放行这些流量。<code>supported: false</code> 表示没有 WatchZit 能够读取的配置，而不是没有规则。</p>
+
+<h2 id="info">这里应答的是什么</h2>
+<p><code>GET /api/v1/zit/info</code> 在没有令牌时给出 <code>product</code> 和 <code>api_version</code>。带有令牌时还给出 <code>version</code>、<code>features</code>（此版本的 API 能做什么）、<code>instance_id</code>（此安装的随机标识，更新和恢复控制台备份后保持不变）以及 <code>token</code>：其名称、实际使用的角色和到期时间（<code>null</code>：无期限）。</p>
 
 <h2 id="idempotency">安全重试：Idempotency-Key</h2>
 <p><code>POST</code> 请求可以带有 <code>Idempotency-Key</code> 请求头（最多 200 个可见 ASCII 字符，例如 UUID）。WatchZit 按令牌将响应保留 24 小时：当使用相同的键再次发送请求时（例如在超时之后），会得到相同的响应（带有 <code>Idempotent-Replayed: true</code>），且不会重复执行任何操作，因此重试绝不会计划第二个维护窗口。相同的键用于不同的请求会收到 <code>422</code>；在第一个请求仍在运行时，重试会收到 <code>409</code>。</p>

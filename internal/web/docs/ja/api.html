@@ -22,6 +22,10 @@
   <tr><td><code>GET /api/v1/status</code></td><td>バージョン、状態別のデバイス、重大度別の未解決の問題</td></tr>
   <tr><td><code>GET /api/v1/devices</code></td><td>デバイス。フィルター <code>q</code>、<code>status</code>、<code>group</code></td></tr>
   <tr><td><code>GET /api/v1/devices/{id}</code></td><td>デバイスとそのチェック、およびそれらの系列の ID</td></tr>
+  <tr><td><code>GET /api/v1/devices?cursor=</code></td><td>同じデバイスをページ単位で、メーカー、モデル、シリアル番号、ファームウェア付きで返します。変更されたものだけなら <code>changed_since</code>（<a href="#inventory">下記</a>）</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/config-changes</code></td><td>保存された設定の変更内容（秘密情報なし、<a href="#config-changes">下記</a>）</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/port-forwards</code></td><td>ファイアウォールやルーターのポート転送（<a href="#port-forwards">下記</a>）</td></tr>
+  <tr><td><code>GET /api/v1/zit/info</code></td><td>ここで応答しているものと、その機能（<a href="#info">下記</a>）</td></tr>
   <tr><td><code>GET /api/v1/series/{id}?range=24h</code></td><td>系列のポイント：時刻、最小値、平均値、最大値</td></tr>
   <tr><td><code>GET /api/v1/problems</code></td><td>未解決の問題。<code>view=history</code>、<code>severity</code>、<code>device</code></td></tr>
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>対応済みにする：<code>{"note": "…"}</code></td></tr>
@@ -30,6 +34,29 @@
   <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>実行中の 1 回限りのメンテナンス期間を今すぐ終了します。応答はそのメンテナンス期間です。すでに終了したメンテナンス期間を終了しても同じ応答が返されます。予定済みまたは繰り返しのメンテナンス期間には <code>409</code> が返されます（コンソールで変更してください）</td></tr>
 </table>
 <p><code>POST</code> リクエストには、オペレーターまたは管理者のロールを持つトークンが必要です。時刻は RFC 3339 形式です（<code>2026-11-01T22:00:00+01:00</code>）。エラーは対応する HTTP ステータスとともに <code>{"error": "…"}</code> として返されます。変更は、トークンの名前とともに監査ログに記録されます。</p>
+
+<h2 id="inventory">デバイス一覧の写しを保つ</h2>
+<p><code>cursor</code>（最初のページでは空）または <code>changed_since</code> を付けると、<code>GET /api/v1/devices</code> はページ単位で応答します: <code>devices</code>、<code>next_cursor</code>（最後のページでは <code>null</code>）、<code>as_of</code>。<code>limit</code> は 1～500 で、省略時は 200 です。ほかのパラメーターはカーソルごとに繰り返してください。途中で何が変わっても、各デバイスは ID の順に 1 回だけ返されます。この 2 つのパラメーターがなければ、応答はこれまでどおりの単純な一覧です。</p>
+<ul>
+  <li><b>フィールド:</b> これらのデバイスと <code>GET /api/v1/devices/{id}</code> には、<code>vendor</code>、<code>model</code>、<code>serial</code>、<code>firmware</code>、<code>units</code>（スタックのメンバー）、<code>supplies</code>（プリンターの残量、パーセント）、<code>inventory_at</code>、<code>changed_at</code> もあります。デバイスが報告しないものは空または <code>null</code> です。</li>
+  <li><b>変更とみなすもの:</b> 新しいデバイス、名前・アドレス・種類・グループ（グループ名の変更も含む）・親デバイスの変更、一時停止、メーカー・モデル・シリアル番号・ファームウェアの変更。デバイスやチェックの状態、消耗品の残量、より新しい <code>firmware.latest</code> は含みません。最後に全件を読んだときの <code>as_of</code> を <code>changed_since</code> に渡してください。その場合、同じデバイスがもう一度返されることがあります。削除されたデバイスは通知されません。ときどき、またコンソールのバックアップを復元した後は、一覧全体を読み直してください。</li>
+  <li><b>ファームウェア:</b> <code>{"version", "latest", "latest_checked_at", "source"}</code>。<code>latest</code> は、管理者が確認を有効にした場合（<a href="/settings/version#firmware">設定 → アップデートとサーバー</a>）、RouterOS 7 で動作する MikroTik デバイスについての最新の安定版 RouterOS 7 です。それ以外はすべて <code>null</code> です。</li>
+</ul>
+
+<h2 id="config-changes">設定の変更</h2>
+<p><code>GET /api/v1/devices/{id}/config-changes?after=</code> は、デバイスの保存済み<a href="/docs/devices#config-backup">設定バックアップ</a>の間の変更を古い順に返します: <code>id</code>、<code>at</code>、<code>lines_added</code>、<code>lines_removed</code>、<code>diff</code>。次回は <code>next_after</code> を <code>after</code> として渡してください。<code>more</code> は、まだ変更が残っていることを示します（<code>limit</code> は 1～50、省略時は 20）。</p>
+<ul>
+  <li>変更された行には、オペレーターまたは管理者のロールを持つトークンが必要です。閲覧者のトークンでは <code>diff</code> は <code>null</code> で、行数だけが返されます。</li>
+  <li><b>秘密情報</b>は比較の前に <code>[masked]</code> に置き換えられます: パスワード、鍵、コミュニティ、証明書、スクリプト。WatchZit の知らない形で秘密情報を含む可能性のある行は、行全体が置き換えられます。<code>secrets_changed</code> は、隠された部分だけが異なる行があることを示します。何の手がかりもなくコメントや名前に書かれたパスワードは見分けられません。そこにはパスワードを書かないでください。</li>
+  <li>独自のコマンドで読み取った設定と、前のバージョンがもう保存されていないバージョンでは、行数だけが返されます。<code>diff</code> は 64 KB で終わります（<code>diff_truncated</code>）。<code>note</code> が言葉で説明します。</li>
+</ul>
+
+<h2 id="port-forwards">ポート転送</h2>
+<p><code>GET /api/v1/devices/{id}/port-forwards</code>（オペレーターまたは管理者のロール）は、最新の保存済み設定から規則を読み取ります: MikroTik の宛先 NAT、FortiGate の仮想 IP、Cisco IOS の静的 NAT。各規則には <code>external_ip</code>、<code>external_interface</code>、<code>external_port</code>、<code>internal_ip</code>、<code>internal_port</code>、<code>protocol</code>、<code>enabled</code>、<code>comment</code>（最大 100 文字。秘密情報を含む可能性があれば <code>[masked]</code>）があります。アドレスやポートが空なら、すべてを意味します。</p>
+<p>この一覧が示すのは設定されている内容で、到達できるかどうかではありません。ファイアウォールの規則が通信を通すかどうかは確認しません。<code>supported: false</code> は、WatchZit が読み取れる設定がないことを意味し、規則がないという意味ではありません。</p>
+
+<h2 id="info">ここで応答しているもの</h2>
+<p><code>GET /api/v1/zit/info</code> は、トークンなしでは <code>product</code> と <code>api_version</code> を返します。トークンがあれば、さらに <code>version</code>、<code>features</code>（このバージョンの API でできること）、<code>instance_id</code>（このインストールのランダムな識別子。更新やコンソールのバックアップの復元でも変わりません）、<code>token</code>（名前、実際に使われるロール、有効期限。<code>null</code> は無期限）を返します。</p>
 
 <h2 id="idempotency">安全な再試行：Idempotency-Key</h2>
 <p><code>POST</code> には <code>Idempotency-Key</code> ヘッダー（最大 200 文字の表示可能な ASCII 文字。例：UUID）を付けられます。WatchZit はトークンごとに応答を 24 時間保持します。たとえばタイムアウト後に同じキーでリクエストが再送されると、同じ応答（<code>Idempotent-Replayed: true</code> 付き）が返され、処理が二重に行われることはありません。そのため、再試行によって 2 つ目のメンテナンス期間が計画されることはありません。同じキーで異なるリクエストを送ると <code>422</code> が返されます。最初のリクエストがまだ実行中の間は、再試行に <code>409</code> が返されます。</p>

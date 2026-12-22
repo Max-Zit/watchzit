@@ -56,6 +56,7 @@
   <li>La page de l'appareil affiche alors les <b>ports</b> avec l'état du lien et le trafic en direct, ainsi que des graphiques de chaque valeur.</li>
 </ol>
 <p>La découverte trouve aussi ce que remonte un appareil selon son genre : les <b>consommables des imprimantes</b> (toner, encre, tambours, bacs de récupération, sous forme de niveau en pourcentage ; le déclencheur prêt à l'emploi <b>Toner ou encre bas</b> avertit sous 10 %), les <b>onduleurs</b> (UPS-MIB, ou la MIB APC PowerNet des cartes APC : charge de la batterie, autonomie restante, charge ; le contrôle est en panne tant que l'onduleur fonctionne sur batterie ou que sa batterie est faible, et <b>Autonomie de l'onduleur courte</b> avertit sous 10 minutes) et les <b>capteurs d'état de MikroTik</b> (températures, tensions, ventilateurs, puissance, chacun sous forme de contrôle OID avec son unité).</p>
+<p>WatchZit lit aussi <b>ce qu'est l'appareil</b> — fabricant, modèle, numéro de série et micrologiciel, et pour une pile de commutateurs ceux de chaque membre — lors de la découverte SNMP puis toutes les heures, et l'affiche sur la page de l'appareil. Cela vient de l'ENTITY-MIB et, pour MikroTik, FortiGate, les imprimantes et les onduleurs, aussi de leurs propres MIB ; ce qu'un appareil n'indique pas reste vide.</p>
 <div class="callout tip"><p>MikroTik, Cisco, HP, Ubiquiti, les imprimantes et les onduleurs parlent SNMP. Sous Linux, installez <code>snmpd</code> ; sous Windows, le service SNMP.</p></div>
 
 <h2 id="vlans">VLAN</h2>
@@ -106,6 +107,7 @@
   <li>Les modifications et les échecs sont inscrits dans le journal de l'appareil (étiquette <code>config-backup</code>), de sorte qu'un déclencheur de journal peut envoyer une notification à leur sujet.</li>
   <li>Les lecteurs ne voient ni les configurations ni les paramètres de sauvegarde.</li>
   <li>Quand la sauvegarde contient un mot de passe ou une clé enregistrés, un opérateur peut la lancer et l'activer ou la désactiver, mais seul un administrateur change la méthode, la commande, l'utilisateur ou le port ou oublie la clé d'hôte — sinon le mot de passe enregistré pourrait exécuter une autre commande ou partir vers une autre machine. Un opérateur qui saisit son propre mot de passe (et sa clé) peut tout modifier.</li>
+  <li>Les systèmes qui utilisent l'<a href="/docs/api#config-changes">API REST</a> ne reçoivent les changements qu'avec les secrets masqués, ainsi que les redirections de ports de la dernière configuration.</li>
 </ul>
 
 <h2 id="hypervisor">Hyperviseurs</h2>

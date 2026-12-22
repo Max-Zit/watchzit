@@ -56,6 +56,7 @@
   <li>A página do dispositivo mostra então as <b>portas</b> com o estado da ligação e o tráfego em tempo real, e gráficos de todos os valores.</li>
 </ol>
 <p>A descoberta também encontra o que um dispositivo do seu tipo comunica: os <b>consumíveis das impressoras</b> (toner, tinta, tambores, depósitos de resíduos, como nível em percentagem; o gatilho pronto <b>Toner ou tinta a acabar</b> avisa abaixo de 10 %), as <b>UPS</b> (UPS-MIB, ou a APC PowerNet MIB das placas APC: carga da bateria, autonomia restante, carga; a verificação fica em baixo enquanto a UPS funciona a bateria ou a bateria está fraca, e <b>Autonomia da UPS curta</b> avisa abaixo de 10 minutos) e os <b>sensores de estado do MikroTik</b> (temperaturas, tensões, ventoinhas, potência, cada um como verificação OID com a sua unidade).</p>
+<p>O WatchZit lê também <b>o que é o dispositivo</b> — fabricante, modelo, número de série e firmware, e numa pilha de switches os de cada membro — na deteção SNMP e depois de hora a hora, e mostra-o na página do dispositivo. Vem da ENTITY-MIB e, no MikroTik, no FortiGate, nas impressoras e nas UPS, também das suas próprias MIB; o que um dispositivo não comunica fica vazio.</p>
 <div class="callout tip"><p>MikroTik, Cisco, HP, Ubiquiti, impressoras e UPS falam SNMP. No Linux instale o <code>snmpd</code>; no Windows o serviço SNMP.</p></div>
 
 <h2 id="vlans">VLAN</h2>
@@ -106,6 +107,7 @@
   <li>As alterações e falhas são escritas no log do dispositivo (etiqueta <code>config-backup</code>), para que um gatilho de log possa enviar uma notificação sobre elas.</li>
   <li>Os observadores não veem as configurações nem as definições das cópias.</li>
   <li>Quando a cópia tem uma palavra-passe ou chave guardada, um operador pode executá-la e ligá-la ou desligá-la, mas só um administrador muda o método, o comando, o utilizador ou a porta ou esquece a chave do anfitrião — caso contrário, a palavra-passe guardada poderia executar outro comando ou ir para outra máquina. Um operador que introduza a sua própria palavra-passe (e chave) pode mudar tudo.</li>
+  <li>Os sistemas que usam a <a href="/docs/api#config-changes">API REST</a> recebem as alterações apenas com os segredos ocultados, e os reencaminhamentos de portas da configuração mais recente.</li>
 </ul>
 
 <h2 id="hypervisor">Hipervisores</h2>

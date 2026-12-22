@@ -22,6 +22,10 @@
   <tr><td><code>GET /api/v1/status</code></td><td>verzija, uređaji po stanju, otvoreni problemi po ozbiljnosti</td></tr>
   <tr><td><code>GET /api/v1/devices</code></td><td>uređaji; filteri <code>q</code>, <code>status</code>, <code>group</code></td></tr>
   <tr><td><code>GET /api/v1/devices/{id}</code></td><td>uređaj sa proverama i id-jevima njihovih serija</td></tr>
+  <tr><td><code>GET /api/v1/devices?cursor=</code></td><td>isti uređaji po stranicama, sa proizvođačem, modelom, serijskim brojem i firmverom; <code>changed_since</code> za one koji su se promenili (<a href="#inventory">niže</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/config-changes</code></td><td>šta se promenilo u sačuvanim konfiguracijama, bez tajni (<a href="#config-changes">niže</a>)</td></tr>
+  <tr><td><code>GET /api/v1/devices/{id}/port-forwards</code></td><td>prosleđeni portovi zaštitnog zida ili rutera (<a href="#port-forwards">niže</a>)</td></tr>
+  <tr><td><code>GET /api/v1/zit/info</code></td><td>šta ovde odgovara i šta ume (<a href="#info">niže</a>)</td></tr>
   <tr><td><code>GET /api/v1/series/{id}?range=24h</code></td><td>tačke serije: vreme, minimum, prosek, maksimum</td></tr>
   <tr><td><code>GET /api/v1/problems</code></td><td>otvoreni problemi; <code>view=history</code>, <code>severity</code>, <code>device</code></td></tr>
   <tr><td><code>POST /api/v1/problems/{id}/ack</code></td><td>potvrda: <code>{"note": "…"}</code></td></tr>
@@ -30,6 +34,29 @@
   <tr><td><code>POST /api/v1/maintenance/{id}/end</code></td><td>odmah završava jednokratni period koji je u toku; odgovor je taj period. Završavanje perioda koji se već završio daje isti odgovor; zakazani ili ponavljajući period dobija <code>409</code> (promenite ga u konzoli)</td></tr>
 </table>
 <p>Zahtevi <code>POST</code> traže token sa ulogom operatera ili administratora. Vremena su u RFC 3339 formatu (<code>2026-11-01T22:00:00+01:00</code>). Greške su <code>{"error": "…"}</code> sa odgovarajućim HTTP statusom. Izmene se upisuju u dnevnik aktivnosti sa imenom tokena.</p>
+
+<h2 id="inventory">Čuvanje kopije uređaja</h2>
+<p>Sa <code>cursor</code> (prazan za prvu stranicu) ili <code>changed_since</code>, <code>GET /api/v1/devices</code> odgovara po stranicama: <code>devices</code>, <code>next_cursor</code> (<code>null</code> na poslednjoj stranici) i <code>as_of</code>. <code>limit</code> je 1–500, bez njega 200; ostale parametre ponovite uz svaki cursor. Svaki uređaj dolazi jednom, po redu svog id-ja, šta god da se u međuvremenu promeni. Bez ova dva parametra odgovor je običan spisak, kao i do sada.</p>
+<ul>
+  <li><b>Polja:</b> ovi uređaji i <code>GET /api/v1/devices/{id}</code> imaju i <code>vendor</code>, <code>model</code>, <code>serial</code>, <code>firmware</code>, <code>units</code> (članovi steka), <code>supplies</code> (nivoi štampača u procentima), <code>inventory_at</code> i <code>changed_at</code>. Ono što uređaj ne javlja je prazno ili <code>null</code>.</li>
+  <li><b>Šta se računa kao promena:</b> nov uređaj; drugo ime, adresa, vrsta, grupa (i kad se preimenuje) ili nadređeni uređaj; pauziranje; drugi proizvođač, model, serijski broj ili firmver. Stanje uređaja i njegovih provera, nivoi potrošnog materijala i noviji <code>firmware.latest</code> se ne računaju. Kao <code>changed_since</code> pošaljite <code>as_of</code> poslednjeg potpunog spiska; uređaj tada može doći i drugi put. Obrisani uređaji se ne javljaju: povremeno, i posle vraćanja rezervne kopije konzole, pročitajte ceo spisak.</li>
+  <li><b>Firmver:</b> <code>{"version", "latest", "latest_checked_at", "source"}</code>. <code>latest</code> je najnoviji stabilni RouterOS 7 za MikroTik uređaje koji rade na RouterOS-u 7, kad je administrator uključio proveru (<a href="/settings/version#firmware">Podešavanja → Ažuriranja i server</a>); za sve ostale je <code>null</code>.</li>
+</ul>
+
+<h2 id="config-changes">Promene konfiguracije</h2>
+<p><code>GET /api/v1/devices/{id}/config-changes?after=</code> daje promene između sačuvanih <a href="/docs/devices#config-backup">rezervnih kopija konfiguracije</a> uređaja, od najstarije: <code>id</code>, <code>at</code>, <code>lines_added</code>, <code>lines_removed</code> i <code>diff</code>. Sledeći put pošaljite <code>next_after</code> kao <code>after</code>; <code>more</code> kaže da čekaju još neke promene (<code>limit</code> 1–50, bez njega 20).</p>
+<ul>
+  <li>Za izmenjene redove treba token sa ulogom operatera ili administratora; sa tokenom posmatrača <code>diff</code> je <code>null</code> i daju se samo brojevi.</li>
+  <li><b>Tajne</b> se pre poređenja zamenjuju sa <code>[masked]</code>: lozinke, ključevi, community nizovi, sertifikati, skripte. Red u kome može biti tajna u obliku koji WatchZit ne poznaje zamenjuje se ceo. <code>secrets_changed</code> kaže da se neki redovi razlikuju samo u onome što je sakriveno. Lozinka koja stoji u komentaru ili imenu bez ikakvog znaka da je lozinka ne može se prepoznati, zato je tamo ne pišite.</li>
+  <li>Za konfiguracije pročitane sopstvenom komandom, i za verzije čiji prethodnik više nije sačuvan, daju se samo brojevi. <code>diff</code> se završava posle 64 KB (<code>diff_truncated</code>); <code>note</code> to objašnjava rečima.</li>
+</ul>
+
+<h2 id="port-forwards">Prosleđeni portovi</h2>
+<p><code>GET /api/v1/devices/{id}/port-forwards</code> (uloga operatera ili administratora) čita pravila iz najnovije sačuvane konfiguracije: odredišni NAT na MikroTik-u, virtuelne IP adrese na FortiGate-u, statički NAT na Cisco IOS-u. Svako ima <code>external_ip</code>, <code>external_interface</code>, <code>external_port</code>, <code>internal_ip</code>, <code>internal_port</code>, <code>protocol</code>, <code>enabled</code> i <code>comment</code> (do 100 znakova, <code>[masked]</code> kad u njemu može biti tajna); prazna adresa ili port znači sve.</p>
+<p>Spisak pokazuje šta je podešeno, a ne do čega se može doći: da li pravilo zaštitnog zida propušta saobraćaj ne proverava se. <code>supported: false</code> znači da nema konfiguracije koju WatchZit ume da pročita, a ne da nema pravila.</p>
+
+<h2 id="info">Šta ovde odgovara</h2>
+<p><code>GET /api/v1/zit/info</code> bez tokena daje <code>product</code> i <code>api_version</code>. Sa tokenom daje i <code>version</code>, <code>features</code> (šta ume API ove verzije), <code>instance_id</code> (nasumičan identitet ove instalacije, ostaje posle ažuriranja i vraćanja rezervne kopije konzole) i <code>token</code>: ime, ulogu sa kojom radi i kada ističe (<code>null</code>: nikad).</p>
 
 <h2 id="idempotency">Bezbedno ponavljanje: Idempotency-Key</h2>
 <p><code>POST</code> može da nosi zaglavlje <code>Idempotency-Key</code> (do 200 vidljivih ASCII znakova, na primer UUID). WatchZit čuva odgovor 24 sata po tokenu: kada se zahtev ponovo pošalje sa istim ključem — na primer posle isteka vremena — dobija isti odgovor (sa <code>Idempotent-Replayed: true</code>) i ništa se ne radi dvaput, pa ponavljanje nikad ne zakaže drugi period održavanja. Isti ključ sa drugačijim zahtevom dobija <code>422</code>; dok prvi zahtev još traje, ponavljanje dobija <code>409</code>.</p>

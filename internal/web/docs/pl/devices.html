@@ -56,6 +56,7 @@
   <li>Strona urządzenia pokazuje wtedy <b>porty</b> ze stanem łącza i ruchem na żywo oraz wykresy każdej wartości.</li>
 </ol>
 <p>Wykrywanie znajduje też to, co raportuje urządzenie danego rodzaju: <b>materiały eksploatacyjne drukarek</b> (toner, tusz, bębny, pojemniki na zużyty toner, jako poziom w procentach; gotowy wyzwalacz <b>Kończy się toner lub tusz</b> ostrzega poniżej 10 %), <b>zasilacze UPS</b> (UPS-MIB lub APC PowerNet MIB kart APC: naładowanie baterii, pozostały czas pracy, obciążenie; sprawdzenie nie działa, gdy UPS pracuje na baterii lub bateria jest słaba, a <b>Krótki czas pracy UPS</b> ostrzega poniżej 10 minut) oraz <b>czujniki stanu MikroTik</b> (temperatury, napięcia, wentylatory, moc, każdy jako sprawdzenie OID z własną jednostką).</p>
+<p>WatchZit odczytuje też, <b>czym jest urządzenie</b> — producenta, model, numer seryjny i oprogramowanie układowe, a w stosie przełączników dla każdego elementu — przy wykrywaniu SNMP i potem co godzinę, i pokazuje to na stronie urządzenia. Dane pochodzą z ENTITY-MIB, a dla MikroTik, FortiGate, drukarek i zasilaczy UPS także z ich własnych MIB; to, czego urządzenie nie podaje, pozostaje puste.</p>
 <div class="callout tip"><p>MikroTik, Cisco, HP, Ubiquiti, drukarki i zasilacze UPS obsługują SNMP. Na Linuksie zainstaluj <code>snmpd</code>; na Windows usługę SNMP.</p></div>
 
 <h2 id="vlans">VLAN-y</h2>
@@ -106,6 +107,7 @@
   <li>Zmiany i błędy trafiają do logu urządzenia (tag <code>config-backup</code>), więc wyzwalacz logów może wysłać o nich powiadomienie.</li>
   <li>Obserwatorzy nie widzą ani konfiguracji, ani ustawień kopii.</li>
   <li>Gdy kopia ma zapisane hasło lub klucz, operator może ją uruchomić oraz włączyć lub wyłączyć, ale metodę, polecenie, użytkownika i port zmienia oraz klucz hosta zapomina tylko administrator — inaczej zapisane hasło mogłoby uruchomić inne polecenie lub trafić na inną maszynę. Operator, który poda własne hasło (i klucz), może zmienić wszystko.</li>
+  <li>Systemy korzystające z <a href="/docs/api#config-changes">REST API</a> dostają zmiany tylko z ukrytymi sekretami oraz przekierowania portów z najnowszej konfiguracji.</li>
 </ul>
 
 <h2 id="hypervisor">Hiperwizory</h2>

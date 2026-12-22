@@ -56,6 +56,7 @@
   <li>Die Geräteseite zeigt dann <b>Ports</b> mit Link-Status und Live-Datenverkehr sowie Diagramme jedes Werts.</li>
 </ol>
 <p>Die Erkennung findet auch, was ein Gerät seiner Art meldet: die <b>Verbrauchsmaterialien von Druckern</b> (Toner, Tinte, Trommeln, Resttonerbehälter, als Füllstand in Prozent; der fertige Trigger <b>Toner oder Tinte fast leer</b> warnt unter 10 %), <b>USVs</b> (UPS-MIB oder die APC-PowerNet-MIB von APC-Karten: Akkuladung, verbleibende Laufzeit, Last; die Prüfung ist ausgefallen, solange die USV auf Akku läuft oder ihr Akku schwach ist, und <b>USV-Restlaufzeit kurz</b> warnt unter 10 Minuten) und die <b>Zustandssensoren von MikroTik</b> (Temperaturen, Spannungen, Lüfter, Leistung, jeweils als OID-Prüfung mit ihrer Einheit).</p>
+<p>WatchZit liest auch, <b>was das Gerät ist</b> — Hersteller, Modell, Seriennummer und Firmware, bei einem Switch-Stack von jedem Mitglied —, bei der SNMP-Erkennung und danach stündlich, und zeigt es auf der Geräteseite. Es kommt aus der ENTITY-MIB, bei MikroTik, FortiGate, Druckern und USVs auch aus deren eigenen MIBs; was ein Gerät nicht meldet, bleibt leer.</p>
 <div class="callout tip"><p>MikroTik, Cisco, HP, Ubiquiti, Drucker und USV-Geräte sprechen SNMP. Installieren Sie unter Linux <code>snmpd</code>, unter Windows den SNMP-Dienst.</p></div>
 
 <h2 id="vlans">VLANs</h2>
@@ -106,6 +107,7 @@
   <li>Änderungen und Fehler werden in das Protokoll des Geräts geschrieben (Tag <code>config-backup</code>), sodass ein Protokoll-Trigger dafür eine Benachrichtigung senden kann.</li>
   <li>Betrachter sehen weder die Konfigurationen noch die Sicherungseinstellungen.</li>
   <li>Enthält die Sicherung ein gespeichertes Passwort oder einen Schlüssel, kann ein Operator sie ausführen und ein- oder ausschalten, aber nur ein Administrator ändert Methode, Befehl, Benutzer oder Port oder vergisst den Host-Schlüssel — sonst könnte das gespeicherte Passwort einen anderen Befehl ausführen oder an einen anderen Rechner gehen. Ein Operator, der sein eigenes Passwort (und seinen Schlüssel) eingibt, darf alles ändern.</li>
+  <li>Systeme, die die <a href="/docs/api#config-changes">REST-API</a> nutzen, bekommen die Änderungen nur mit verborgenen Geheimnissen, dazu die Portweiterleitungen der neuesten Konfiguration.</li>
 </ul>
 
 <h2 id="hypervisor">Hypervisoren</h2>

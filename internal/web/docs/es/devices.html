@@ -56,6 +56,7 @@
   <li>La página del dispositivo muestra entonces los <b>puertos</b> con el estado del enlace y el tráfico en vivo, y gráficos de cada valor.</li>
 </ol>
 <p>El descubrimiento también encuentra lo que informa cada tipo de dispositivo: los <b>consumibles de las impresoras</b> (tóner, tinta, tambores, depósitos de residuos, como nivel en porcentaje; el disparador predefinido <b>Tóner o tinta bajos</b> avisa por debajo del 10 %), los <b>SAI</b> (UPS-MIB, o la APC PowerNet MIB de las tarjetas APC: carga de la batería, autonomía restante, carga; la comprobación está caída mientras el SAI funciona con batería o su batería está baja, y <b>Autonomía del SAI corta</b> avisa por debajo de 10 minutos) y los <b>sensores de estado de MikroTik</b> (temperaturas, tensiones, ventiladores, potencia, cada uno como comprobación de OID con su unidad).</p>
+<p>WatchZit también lee <b>qué es el dispositivo</b> — fabricante, modelo, número de serie y firmware, y en una pila de switches los de cada miembro — en el descubrimiento SNMP y después cada hora, y lo muestra en la página del dispositivo. Procede de la ENTITY-MIB y, en MikroTik, FortiGate, impresoras y SAI, también de sus propias MIB; lo que un dispositivo no comunica queda vacío.</p>
 <div class="callout tip"><p>MikroTik, Cisco, HP, Ubiquiti, las impresoras y los SAI hablan SNMP. En Linux instale <code>snmpd</code>; en Windows, el servicio SNMP.</p></div>
 
 <h2 id="vlans">VLAN</h2>
@@ -106,6 +107,7 @@
   <li>Los cambios y los fallos se escriben en el registro del dispositivo (etiqueta <code>config-backup</code>), de modo que un disparador de registros puede enviar una notificación.</li>
   <li>Los observadores no ven ni las configuraciones ni los ajustes de las copias.</li>
   <li>Cuando la copia tiene una contraseña o clave guardada, un operador puede ejecutarla y activarla o desactivarla, pero solo un administrador cambia el método, el comando, el usuario o el puerto u olvida la clave de host; de lo contrario, la contraseña guardada podría ejecutar otro comando o ir a otra máquina. Un operador que introduce su propia contraseña (y clave) puede cambiarlo todo.</li>
+  <li>Los sistemas que usan la <a href="/docs/api#config-changes">API REST</a> reciben los cambios solo con los secretos ocultos, y las redirecciones de puertos de la configuración más reciente.</li>
 </ul>
 
 <h2 id="hypervisor">Hipervisores</h2>

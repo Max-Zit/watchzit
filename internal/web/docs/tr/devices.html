@@ -56,6 +56,7 @@
   <li>Cihaz sayfası ardından bağlantı durumu ve canlı trafikle <b>portları</b> ve her değerin grafiklerini gösterir.</li>
 </ol>
 <p>Keşif, cihazın türüne göre bildirdiklerini de bulur: <b>yazıcı sarf malzemeleri</b> (toner, mürekkep, tamburlar, atık kutuları, yüzde olarak doluluk; hazır tetikleyici <b>Toner veya mürekkep azaldı</b> %10'un altında uyarır), <b>UPS'ler</b> (UPS-MIB veya APC kartlarının APC PowerNet MIB'i: pil şarjı, kalan çalışma süresi, yük; UPS pilden çalışırken veya pili zayıfken kontrol çalışmıyor durumundadır ve <b>UPS çalışma süresi kısa</b> 10 dakikanın altında uyarır) ve <b>MikroTik sağlık sensörleri</b> (sıcaklıklar, gerilimler, fanlar, güç; her biri biriminde bir OID kontrolü olarak).</p>
+<p>WatchZit <b>cihazın ne olduğunu</b> da okur — üretici, model, seri numarası ve ürün yazılımı, anahtar yığınlarında her üye için — SNMP keşfinde ve sonra her saat, ve bunu cihaz sayfasında gösterir. Bilgiler ENTITY-MIB'den, MikroTik, FortiGate, yazıcılar ve UPS'lerde ayrıca kendi MIB'lerinden gelir; cihazın bildirmediği alan boş kalır.</p>
 <div class="callout tip"><p>MikroTik, Cisco, HP, Ubiquiti, yazıcılar ve UPS cihazları SNMP konuşur. Linux'ta <code>snmpd</code> kurun; Windows'ta SNMP hizmetini.</p></div>
 
 <h2 id="vlans">VLAN'lar</h2>
@@ -106,6 +107,7 @@
   <li>Değişiklikler ve hatalar cihazın günlüğüne yazılır (etiket <code>config-backup</code>), böylece bir günlük tetikleyicisi bunlar için bildirim gönderebilir.</li>
   <li>İzleyiciler ne yapılandırmaları ne de yedekleme ayarlarını görür.</li>
   <li>Yedeklemede kayıtlı bir parola ya da anahtar varsa operatör onu çalıştırabilir ve açıp kapatabilir, ancak yöntemi, komutu, kullanıcıyı veya bağlantı noktasını yalnızca bir yönetici değiştirir ya da ana bilgisayar anahtarını unutturur — aksi halde kayıtlı parola başka bir komut çalıştırabilir veya başka bir makineye gidebilir. Kendi parolasını (ve anahtarını) giren bir operatör her şeyi değiştirebilir.</li>
+  <li><a href="/docs/api#config-changes">REST API</a> kullanan sistemler değişiklikleri yalnızca gizli bilgiler gizlenmiş olarak alır; ayrıca en yeni yapılandırmanın port yönlendirmelerini alır.</li>
 </ul>
 
 <h2 id="hypervisor">Hipervizörler</h2>

@@ -56,6 +56,7 @@
   <li>Stránka zařízení pak ukazuje <b>porty</b> se stavem linky a živým provozem a grafy všech hodnot.</li>
 </ol>
 <p>Zjišťování najde i to, co hlásí zařízení daného druhu: <b>spotřební materiál tiskáren</b> (toner, inkoust, válce, odpadní nádobky, jako úroveň v procentech; připravený spouštěč <b>Docházející toner nebo inkoust</b> varuje pod 10 %), <b>UPS</b> (UPS-MIB nebo APC PowerNet MIB karet APC: nabití baterie, zbývající doba provozu, zatížení; kontrola nefunguje, když UPS běží na baterii nebo je baterie slabá, a <b>Krátká výdrž UPS</b> varuje pod 10 minut) a <b>senzory stavu MikroTik</b> (teploty, napětí, ventilátory, příkon, každý jako kontrola OID s vlastní jednotkou).</p>
+<p>WatchZit čte také, <b>co je to za zařízení</b> — výrobce, model, sériové číslo a firmware, u stacku přepínačů pro každého člena — při zjišťování SNMP a pak každou hodinu, a ukazuje to na stránce zařízení. Údaje jsou z ENTITY-MIB, u MikroTiku, FortiGate, tiskáren a UPS také z jejich vlastních MIB; co zařízení nehlásí, zůstává prázdné.</p>
 <div class="callout tip"><p>MikroTik, Cisco, HP, Ubiquiti, tiskárny a UPS umí SNMP. Na Linuxu nainstalujte <code>snmpd</code>; na Windows službu SNMP.</p></div>
 
 <h2 id="vlans">VLAN</h2>
@@ -106,6 +107,7 @@
   <li>Změny a chyby se zapisují do logu zařízení (štítek <code>config-backup</code>), takže na ně může upozornit spouštěč logů.</li>
   <li>Pozorovatelé nevidí konfigurace ani nastavení záloh.</li>
   <li>Když záloha obsahuje uložené heslo nebo klíč, operátor ji může spustit a zapnout či vypnout, ale metodu, příkaz, uživatele nebo port mění a klíč hostitele zapomíná jen správce — jinak by uložené heslo mohlo spustit jiný příkaz nebo jít na jiný stroj. Operátor, který zadá vlastní heslo (a klíč), může změnit vše.</li>
+  <li>Systémy, které používají <a href="/docs/api#config-changes">REST API</a>, dostávají změny jen se skrytými tajnými údaji, a přesměrování portů z nejnovější konfigurace.</li>
 </ul>
 
 <h2 id="hypervisor">Hypervizory</h2>
