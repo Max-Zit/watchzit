@@ -1047,8 +1047,8 @@ func (s *Store) SetCheckIndex(ctx context.Context, id int64, name string, index 
 	}
 	t, err := s.db.Exec(ctx, `UPDATE checks SET params=CASE type WHEN $3 THEN jsonb_set(params, '{index}', to_jsonb($5::int))
 			ELSE jsonb_set(params - 'if_gone', '{if_index}', to_jsonb($5::int)) END
-		WHERE id=$1 AND (type=$2 AND params->>'if_name'=$4 AND (params->'if_index' IS DISTINCT FROM to_jsonb($5::int) OR params ? 'if_gone')
-			OR type=$3 AND params->>'descr'=$4 AND params->'index' IS DISTINCT FROM to_jsonb($5::int))`, id, CheckSNMPIf, CheckSNMPStor, name, index)
+		WHERE id=$1 AND (type IN ($2, $6) AND params->>'if_name'=$4 AND (params->'if_index' IS DISTINCT FROM to_jsonb($5::int) OR params ? 'if_gone')
+			OR type=$3 AND params->>'descr'=$4 AND params->'index' IS DISTINCT FROM to_jsonb($5::int))`, id, CheckSNMPIf, CheckSNMPStor, name, index, CheckAgentNet)
 	return t.RowsAffected() > 0, err
 }
 

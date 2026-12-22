@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -460,6 +461,51 @@ func (c *agentConn) reportAllowed(now time.Time) bool {
 	return true
 }
 
+// matchNets finds the check of each reported interface: by its name, for
+// the system numbers interfaces anew after a restart or a new card; else by
+// its index (it was renamed), unless the report has the check's own
+// interface elsewhere.
+func matchNets(cs []*store.Check, nets []proto.Net) []*store.Check {
+	// of several checks with a name (left from an older renumbering) the one
+	// that ran last goes on
+	cs = slices.DeleteFunc(slices.Clone(cs), func(c *store.Check) bool { return c.Type != store.CheckAgentNet })
+	slices.SortStableFunc(cs, func(a, b *store.Check) int {
+		switch {
+		case a.LastRun != nil && b.LastRun != nil:
+			return b.LastRun.Compare(*a.LastRun)
+		case a.LastRun != nil:
+			return -1
+		case b.LastRun != nil:
+			return 1
+		}
+		return 0
+	})
+	out := make([]*store.Check, len(nets))
+	used, names := map[int64]bool{}, map[string]bool{}
+	for _, n := range nets {
+		names[store.CleanIfName(n.Name)] = true
+	}
+	match := func(fits func(p *store.CheckParams, name string, index int) bool) {
+		for i, n := range nets {
+			for _, c := range cs {
+				if out[i] == nil && !used[c.ID] && fits(&c.Params, store.CleanIfName(n.Name), n.Index) {
+					out[i], used[c.ID] = c, true
+				}
+			}
+		}
+	}
+	match(func(p *store.CheckParams, name string, index int) bool {
+		return p.IfIndex == index && store.CleanIfName(p.IfName) == name
+	})
+	match(func(p *store.CheckParams, name string, _ int) bool {
+		return name != "" && store.CleanIfName(p.IfName) == name
+	})
+	match(func(p *store.CheckParams, _ string, index int) bool {
+		return p.IfIndex == index && !names[store.CleanIfName(p.IfName)]
+	})
+	return out
+}
+
 // maxAgentChecks: the disks and interfaces made from reports, per device
 // and kind (a machine with more is rare; a hostile agent could send
 // endless new names).
@@ -478,10 +524,12 @@ func (s *Server) agentReport(ctx context.Context, c *agentConn, r *proto.Report)
 		case store.CheckAgentDisk, store.CheckAgentService, store.CheckAgentProcess:
 			return typ + "|" + p.Descr
 		case store.CheckAgentNet:
-			return typ + "|" + strconv.Itoa(p.IfIndex)
+			return typ + "|" + strconv.Itoa(p.IfIndex) + "|" + p.IfName
 		}
 		return typ
 	}
+	nets := r.Nets[:min(len(r.Nets), 64)]
+	netChecks := matchNets(cs, nets)
 	for _, x := range cs {
 		if store.IsAgent(x.Type) {
 			byKey[key(x.Type, x.Params)] = x
@@ -563,17 +611,19 @@ func (s *Server) agentReport(ctx context.Context, c *agentConn, r *proto.Report)
 	}
 	var ifs []store.Interface
 	var vlans []store.VLANPort
-	for i, n := range r.Nets {
-		if i >= 64 {
-			break
-		}
+	for i, n := range nets {
 		ifs = append(ifs, store.Interface{Index: n.Index, Name: n.Name, Descr: n.Alias, MAC: n.MAC, Speed: n.Speed, AdminUp: true, OperUp: n.Up})
 		for j, id := range n.VLANs {
 			if j < 64 {
 				vlans = append(vlans, store.VLANPort{VLAN: id, IfIndex: n.Index, Tagged: true})
 			}
 		}
-		x := byKey[key(store.CheckAgentNet, store.CheckParams{IfIndex: n.Index})]
+		x := netChecks[i]
+		if x != nil && x.Params.IfIndex != n.Index && store.CleanIfName(n.Name) == store.CleanIfName(x.Params.IfName) {
+			if _, err := s.store.SetCheckIndex(ctx, x.ID, x.Params.IfName, n.Index); err != nil {
+				s.log.Warn("cannot save the new index of an interface", "check", x.ID, "err", err)
+			}
+		}
 		if x == nil && (n.Up || (n.InBps != nil && *n.InBps > 0)) && n.MAC != "" {
 			x = ensure(store.CheckAgentNet, store.CheckParams{IfIndex: n.Index, IfName: n.Name}, n.Name)
 		}
