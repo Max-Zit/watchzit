@@ -32,13 +32,33 @@ func (s *Server) helperOK() bool {
 	return helper.Available()
 }
 
-// submit hands a request to the root helper.
+// restarts tells whether a request stops or restarts the console (new
+// network settings can cut it off from the devices).
+func restarts(action string) bool {
+	switch action {
+	case helper.ActionUpdate, helper.ActionTimeZone, helper.ActionNetwork, helper.ActionRestart, helper.ActionOSUpgrade, helper.ActionReboot:
+		return true
+	}
+	return false
+}
+
+// restartPending: a request waits for the helper; it may be one that
+// restarts the console, so no network action starts now.
+func (s *Server) restartPending() bool { return s.DataDir != "" && helper.Pending(s.DataDir) }
+
+// submit hands a request to the root helper. Nothing restarts the console
+// while a network action runs on a device.
 func (s *Server) submit(r *http.Request, req helper.Request) error {
 	if !s.helperOK() || s.DataDir == "" {
 		return uiErr("This installation has no WatchZit helper (it comes with the Linux packages). Change it on the server itself.")
 	}
 	if helper.Pending(s.DataDir) {
 		return uiErr("The server is still busy with the previous request. Try again in a minute.")
+	}
+	if restarts(req.Action) {
+		if n, err := s.store.NetOpsRunning(r.Context()); err != nil || n > 0 {
+			return uiErr("A network action is running on a device. Try again when it has ended (it takes at most an hour).")
+		}
 	}
 	req.RequestedBy = userFrom(r).Username
 	return helper.Submit(s.DataDir, req)
@@ -303,10 +323,16 @@ func (s *Server) RunUpdates(ctx context.Context) {
 	var t <-chan time.Time
 	hourly := time.NewTicker(time.Hour)
 	defer hourly.Stop()
+	var again <-chan time.Time // an installation waits for a network action
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-again:
+			again = nil
+			if s.autoInstall(ctx) {
+				again = time.After(time.Minute)
+			}
 		case <-first.C:
 			s.CheckUpdate(ctx)
 			tick := time.NewTicker(updateCheckEvery)
@@ -317,17 +343,31 @@ func (s *Server) RunUpdates(ctx context.Context) {
 		case <-hourly.C:
 			var u UpdateSettings
 			_ = s.store.GetSetting(ctx, settingUpdates, &u)
-			s.upd.mu.Lock()
-			latest := s.upd.latest
-			s.upd.mu.Unlock()
-			if !u.Auto || latest == nil || s.now().Hour() != u.Hour || !update.Newer(latest.Version, s.Version) || !s.helperOK() || helper.Pending(s.DataDir) {
-				continue
-			}
-			if err := helper.Submit(s.DataDir, helper.Request{Action: helper.ActionUpdate, Version: latest.Version, Channel: u.Channel, RequestedBy: "automatic"}); err == nil {
-				_ = s.store.Audit(ctx, "-", "local", "server.update", "settings", "automatic installation of WatchZit "+latest.Version+" started")
+			if s.now().Hour() == u.Hour && s.autoInstall(ctx) {
+				again = time.After(time.Minute)
 			}
 		}
 	}
+}
+
+// autoInstall installs a newer version when automatic updates are on. It
+// returns true when that has to wait for a network action on a device.
+func (s *Server) autoInstall(ctx context.Context) (wait bool) {
+	var u UpdateSettings
+	_ = s.store.GetSetting(ctx, settingUpdates, &u)
+	s.upd.mu.Lock()
+	latest := s.upd.latest
+	s.upd.mu.Unlock()
+	if !u.Auto || latest == nil || !update.Newer(latest.Version, s.Version) || !s.helperOK() || helper.Pending(s.DataDir) {
+		return false
+	}
+	if n, err := s.store.NetOpsRunning(ctx); err != nil || n > 0 {
+		return true
+	}
+	if err := helper.Submit(s.DataDir, helper.Request{Action: helper.ActionUpdate, Version: latest.Version, Channel: u.Channel, RequestedBy: "automatic"}); err == nil {
+		_ = s.store.Audit(ctx, "-", "local", "server.update", "settings", "automatic installation of WatchZit "+latest.Version+" started")
+	}
+	return false
 }
 
 type versionData struct {
