@@ -413,3 +413,36 @@ func TestRenumberedRefresh(t *testing.T) {
 		t.Fatalf("links %v, want %v", got, want)
 	}
 }
+
+// TestInterfaceNameMoved: a person gives a port the name another one had.
+// Its MAC address says that it is the same port, so it is only renamed.
+func TestInterfaceNameMoved(t *testing.T) {
+	for _, refreshFirst := range []bool{false, true} {
+		ctx := context.Background()
+		st, agent, p, dev := snmpEnv(t)
+		snmpmon.SetTestInterface(agent, 2, "wan")
+		snmpmon.SetTestMAC(agent, 1, 1)
+		snmpmon.SetTestMAC(agent, 2, 2)
+		p.Refresh(ctx, dev)
+		id, err := st.CreateCheck(ctx, dev, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: 1, IfName: "ether1"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := func() store.CheckResult {
+			t.Helper()
+			if err := p.load(ctx); err != nil {
+				t.Fatal(err)
+			}
+			return p.runCheck(ctx, p.entries[id].c).res
+		}
+		run()
+		snmpmon.SetTestInterface(agent, 1, "wan")
+		snmpmon.SetTestInterface(agent, 2, "lan")
+		if refreshFirst {
+			p.Refresh(ctx, dev)
+		}
+		if r := run(); r.Status != store.StatusUp || r.Text != "up, 1 Gbit/s, now called wan" {
+			t.Fatalf("refresh first %v: %+v", refreshFirst, r)
+		}
+	}
+}

@@ -39,12 +39,32 @@ func knownElsewhere(ifs []Interface, name string, index int) bool {
 	return other
 }
 
+// renamedInPlace tells whether the interface at an index only got a name that
+// another one had before (a person moved the name): it still has the MAC
+// address it had there, and the one that had the name has another.
+func renamedInPlace(old []Interface, name string, index int, mac string) bool {
+	same := false
+	for i := range old {
+		x := &old[i]
+		if mac == "" || NormalizeMAC(x.MAC) != NormalizeMAC(mac) {
+			continue
+		}
+		if x.Index == index {
+			same = true
+		} else if CleanIfName(x.Label()) == name {
+			return false
+		}
+	}
+	return same
+}
+
 // InterfaceTaken tells whether the interface of a check is gone and another
 // one took its index: at, the name the device has at the index now, was
-// known at a different one before. It is remembered with the check until
+// known at a different one before, and mac, its MAC address ("" when not
+// known), does not say that it is the same port. It is remembered with the check until
 // its interface is found again (SetCheckIndex). A name not known before
 // is the same interface renamed.
-func (s *Store) InterfaceTaken(ctx context.Context, id int64, name, at string) (bool, error) {
+func (s *Store) InterfaceTaken(ctx context.Context, id int64, name, at, mac string) (bool, error) {
 	c, err := s.CheckByID(ctx, id)
 	if err != nil {
 		return false, err
@@ -56,7 +76,7 @@ func (s *Store) InterfaceTaken(ctx context.Context, id int64, name, at string) (
 		return true, nil
 	}
 	ifs, err := s.Interfaces(ctx, c.DeviceID)
-	if err != nil || !knownElsewhere(ifs, at, c.Params.IfIndex) {
+	if err != nil || !knownElsewhere(ifs, at, c.Params.IfIndex) || renamedInPlace(ifs, at, c.Params.IfIndex, mac) {
 		return false, err
 	}
 	_, err = s.db.Exec(ctx, markGoneSQL, []int64{id}, name)
@@ -70,7 +90,7 @@ const markGoneSQL = `UPDATE checks SET params=jsonb_set(params, '{if_gone}', 'tr
 func markTaken(ctx context.Context, tx pgx.Tx, deviceID int64, old, now []Interface) error {
 	taken := map[int]*Interface{}
 	for i := range now {
-		if n := CleanIfName(now[i].Label()); n != "" && knownElsewhere(old, n, now[i].Index) {
+		if n := CleanIfName(now[i].Label()); n != "" && knownElsewhere(old, n, now[i].Index) && !renamedInPlace(old, n, now[i].Index, now[i].MAC) {
 			taken[now[i].Index] = &now[i]
 		}
 	}
@@ -107,6 +127,11 @@ func markTaken(ctx context.Context, tx pgx.Tx, deviceID int64, old, now []Interf
 // stays.
 func moveLinks(ctx context.Context, tx pgx.Tx, deviceID int64, old, now []Interface) error {
 	before, after := indexByName(old), indexByName(now)
+	for i := range now { // a name a person gave to another port moves no cable
+		if n := CleanIfName(now[i].Label()); renamedInPlace(old, n, now[i].Index, now[i].MAC) {
+			delete(after, n)
+		}
+	}
 	var from, to []int
 	for name, i := range before {
 		if j := after[name]; i > 0 && j > 0 && i != j {

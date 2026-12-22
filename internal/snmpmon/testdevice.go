@@ -87,3 +87,8 @@ func MoveTestDisk(a *snmp.TestAgent, from, to uint32) {
 	}
 	a.Set(snmp.Variable{OID: hrStorageDescr.Append(from), Kind: snmp.KindOctetString, Bytes: []byte("other")})
 }
+
+// SetTestMAC sets the MAC address of a test interface.
+func SetTestMAC(a *snmp.TestAgent, idx uint32, last byte) {
+	a.Set(snmp.Variable{OID: ifPhysAddress.Append(idx), Kind: snmp.KindOctetString, Bytes: []byte{2, 0, 0, 0, 0, last}})
+}

@@ -268,6 +268,7 @@ type outcome struct {
 	index int
 	name  string
 	ifAt  string // or its index has this other name now: is it a renamed one?
+	ifMAC string // and its MAC address
 }
 
 func (p *Poller) done(id int64) {

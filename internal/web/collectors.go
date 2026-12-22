@@ -227,7 +227,7 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 			r.Result.Path = store.CleanPath(r.Result.Path)
 		}
 		if r.IfAt != "" {
-			gone, err := s.store.InterfaceTaken(ctx, r.Result.CheckID, r.Name, r.IfAt)
+			gone, err := s.store.InterfaceTaken(ctx, r.Result.CheckID, r.Name, r.IfAt, r.IfMAC)
 			if err != nil {
 				s.log.Warn("cannot compare the interfaces", "check", r.Result.CheckID, "err", err)
 			}

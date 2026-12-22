@@ -63,9 +63,10 @@ func (p *Poller) followInterface(ctx context.Context, cl *snmp.Client, c *store.
 		return c, r, err // nothing at the index
 	}
 	if due && !c.Params.IfGone {
+		mac := snmpmon.InterfaceMAC(ctx, cl, c.Params.IfIndex)
 		if p.store == nil {
-			o.ifAt, o.name = r.IfAt, c.Params.IfName // the console has the interface table
-		} else if gone, gerr := p.store.InterfaceTaken(ctx, c.ID, c.Params.IfName, r.IfAt); gerr != nil {
+			o.ifAt, o.ifMAC, o.name = r.IfAt, mac, c.Params.IfName // the console has the interface table
+		} else if gone, gerr := p.store.InterfaceTaken(ctx, c.ID, c.Params.IfName, r.IfAt, mac); gerr != nil {
 			p.log.Warn("poller: cannot compare the interfaces", "check", c.ID, "err", gerr)
 		} else if gone {
 			p.log.Info("poller: interface is gone, another one has its index", "check", c.ID, "device", c.Device, "name", c.Params.IfName, "index", c.Params.IfIndex, "other", r.IfAt)

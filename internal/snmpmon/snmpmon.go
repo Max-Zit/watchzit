@@ -535,6 +535,15 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 	return r, nil
 }
 
+// InterfaceMAC reads the MAC address of an interface ("" when it has none).
+func InterfaceMAC(ctx context.Context, c *snmp.Client, index int) string {
+	vs, err := c.Get(ctx, ifPhysAddress.Append(uint32(index))) // #nosec G115 -- validated positive
+	if err != nil || len(vs) == 0 || len(vs[0].Bytes) != 6 {
+		return ""
+	}
+	return net.HardwareAddr(vs[0].Bytes).String()
+}
+
 // FindInterface returns the index of the interface with a saved name: the
 // one people know the port by (Interface.Label), else its description. 0
 // when there is none, or more than one: those cannot be told apart.
