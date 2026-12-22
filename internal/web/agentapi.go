@@ -362,6 +362,55 @@ func (s *Server) agentUnpaused(ctx context.Context, deviceIDs ...int64) {
 	}
 }
 
+// agentSweepGrace is how long after the start of the server agents may take
+// to connect again: they try at least every minute and a half.
+const agentSweepGrace = 5 * time.Minute
+
+// RunAgentSweep marks agents that are not connected as offline (see
+// SweepAgents).
+func (s *Server) RunAgentSweep(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.SweepAgents(ctx)
+		}
+	}
+}
+
+// SweepAgents is one pass of RunAgentSweep. An agent that goes away is
+// marked when its channel closes; one that went away while the server was
+// off never had a channel in this run, so its check would stay up. Nothing
+// is marked in the first minutes, while the agents come back.
+func (s *Server) SweepAgents(ctx context.Context) {
+	now := s.now()
+	if s.agentSweepFrom.IsZero() {
+		s.agentSweepFrom = now
+	}
+	if now.Sub(s.agentSweepFrom) < agentSweepGrace {
+		return
+	}
+	cs, err := s.store.AgentChecks(ctx)
+	if err != nil {
+		s.log.Warn("agent sweep", "err", err)
+		return
+	}
+	for _, c := range cs {
+		last := c.StatusSince
+		if c.LastRun != nil {
+			last = *c.LastRun
+		}
+		if c.Status == store.StatusDown || now.Sub(last) <= 3*AgentInterval*time.Second || s.hub.get(c.DeviceID) != nil {
+			continue
+		}
+		_ = s.store.AgentAway(ctx, c.DeviceID)
+		s.markAgentDown(ctx, c.DeviceID, false)
+	}
+}
+
 // markAgentDown marks the agent check of a device (if it has one) down;
 // unknown: only one without a result.
 func (s *Server) markAgentDown(ctx context.Context, deviceID int64, unknown bool) {

@@ -51,6 +51,7 @@ type Server struct {
 	AgentFingerprint string
 	RunningAgent     string
 	hub              *hub
+	agentSweepFrom   time.Time // the first agent sweep of this run (see SweepAgents)
 	// RunningMgmt is the listen address the server actually uses.
 	RunningMgmt string
 	// ListenOverride: the address comes from a command-line option.

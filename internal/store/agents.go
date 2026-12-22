@@ -250,6 +250,18 @@ func (s *Store) AgentSeen(ctx context.Context, deviceID int64, version, osName, 
 	return err
 }
 
+// AgentAway notes that an agent is not connected (when it was seen last
+// stays).
+func (s *Store) AgentAway(ctx context.Context, deviceID int64) error {
+	_, err := s.db.Exec(ctx, `UPDATE devices SET agent_online=false WHERE id=$1 AND agent_online`, deviceID)
+	return err
+}
+
+// AgentChecks are the "agent is connected" checks that are monitored.
+func (s *Store) AgentChecks(ctx context.Context) ([]*Check, error) {
+	return s.checks(ctx, `WHERE c.type=$1 AND NOT c.paused AND NOT d.paused`, CheckAgent)
+}
+
 // SetAgentInventory stores what the agent reported about the machine
 // and fills the device facts from it.
 func (s *Store) SetAgentInventory(ctx context.Context, deviceID int64, inv *proto.Inventory) error {

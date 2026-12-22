@@ -352,6 +352,7 @@ func run() error {
 	go flows.Run(ctx)
 	go srv.RunDiscovery(ctx)
 	go srv.RunCollectorSweep(ctx)
+	go srv.RunAgentSweep(ctx)
 	go srv.RunConfigBackups(ctx)
 	go srv.RunAutoMaps(ctx)
 	go func() {
