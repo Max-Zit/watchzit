@@ -101,7 +101,8 @@ func (s *Store) Inventories(ctx context.Context, ids []int64) (map[int64]*Invent
 			// a computer with the agent: its firmware tables say more
 			f.Vendor, f.Model, f.Serial = agent.Vendor, agent.Model, agent.Serial
 		} else if f.InventoryRead {
-			x.Read = &f.Updated
+			at := f.inventoryAt()
+			x.Read = &at
 		}
 		f.cleanInventory()
 		x.Vendor, x.Model, x.Serial, x.Firmware, x.Units = f.Vendor, f.Model, f.Serial, f.Firmware, f.Units

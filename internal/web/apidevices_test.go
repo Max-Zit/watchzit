@@ -305,6 +305,35 @@ func TestAPIInventory(t *testing.T) {
 		t.Fatalf("collector: %v %+v", err, inv[far])
 	}
 
+	// inventory_at is when it was read, not the last refresh
+	read := e.now
+	at := func() (inv, updated time.Time) {
+		t.Helper()
+		x, err := e.st.Inventories(ctx, []int64{far})
+		if err != nil || x[far].Read == nil || x[far].Firmware != "7.16.1" {
+			t.Fatalf("%v %+v", err, x[far])
+		}
+		f, _ := e.st.DeviceFacts(ctx, far)
+		return x[far].Read.UTC(), f.Updated.UTC()
+	}
+	g := back.Read.Facts
+	g.Updated = read
+	g.InventoryAt = read.Add(-time.Hour) // a collector's clock does not count
+	if err := e.st.SetFacts(ctx, far, g); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		if i > 0 {
+			slow := store.Facts{SysObjectID: g.SysObjectID, SysName: g.SysName, Vendor: g.Vendor, Updated: read.Add(time.Duration(i) * time.Hour)}
+			if err := e.st.SetFacts(ctx, far, slow); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if inv, updated := at(); !inv.Equal(read) || !updated.Equal(read.Add(time.Duration(i)*time.Hour)) {
+			t.Fatalf("refresh %d: inventory of %s, refreshed %s", i, inv, updated)
+		}
+	}
+
 	// a stack and a printer
 	sw := e.device("stack", store.DeviceInput{})
 	_ = e.st.SetFacts(ctx, sw, store.Facts{Vendor: "Cisco", Model: "A", Serial: "1", InventoryRead: true, Units: []store.Unit{{Model: "A", Serial: "1"}, {Model: "B", Serial: "2"}}})
