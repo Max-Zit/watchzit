@@ -62,32 +62,37 @@ func (s *Store) BulkUpdate(ctx context.Context, ids []int64, field string, value
 	default:
 		return 0, errors.New("unknown change")
 	}
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback(ctx)
-	if field == BulkPause {
-		if err := s.pauseChecks(ctx, tx, ids, value == 1); err != nil {
-			return 0, err
+	n := 0
+	err := again(func() error {
+		tx, err := s.db.Begin(ctx)
+		if err != nil {
+			return err
 		}
-	}
-	tag, err := tx.Exec(ctx, q, ids, arg)
+		defer tx.Rollback(ctx)
+		if field == BulkPause {
+			if err := s.pauseChecks(ctx, tx, ids, value == 1); err != nil {
+				return err
+			}
+		}
+		tag, err := tx.Exec(ctx, q, ids, arg)
+		if err != nil {
+			return err
+		}
+		n = int(tag.RowsAffected())
+		return tx.Commit(ctx)
+	})
 	if isFK(err) {
 		return 0, errors.New("the group, SNMP profile or parent device does not exist")
 	}
 	if err != nil {
 		return 0, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return 0, err
-	}
 	if field == BulkPause {
 		for _, id := range ids {
 			if err := s.RefreshDeviceStatus(ctx, id); err != nil {
-				return int(tag.RowsAffected()), err
+				return n, err
 			}
 		}
 	}
-	return int(tag.RowsAffected()), nil
+	return n, nil
 }

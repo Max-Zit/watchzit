@@ -314,6 +314,13 @@ func (s *Store) UpdateDevice(ctx context.Context, id int64, in DeviceInput) erro
 	if err := s.checkParent(ctx, id, in.Parent); err != nil {
 		return err
 	}
+	if err := again(func() error { return s.updateDevice(ctx, id, in) }); err != nil {
+		return err
+	}
+	return s.RefreshDeviceStatus(ctx, id)
+}
+
+func (s *Store) updateDevice(ctx context.Context, id int64, in DeviceInput) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -338,9 +345,6 @@ func (s *Store) UpdateDevice(ctx context.Context, id int64, in DeviceInput) erro
 	if err == nil {
 		err = tx.Commit(ctx)
 	}
-	if err == nil {
-		err = s.RefreshDeviceStatus(ctx, id)
-	}
 	return err
 }
 
@@ -349,6 +353,9 @@ func (s *Store) UpdateDevice(ctx context.Context, id int64, in DeviceInput) erro
 // alone): what was true before the pause says nothing about now, and an old
 // result would look like a loss of data. The caller changes the devices.
 func (s *Store) pauseChecks(ctx context.Context, tx pgx.Tx, devices []int64, paused bool) error {
+	if err := lockChecks(ctx, tx, `d.id = ANY($1) AND d.paused <> $2`, devices, paused); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `UPDATE checks c SET status='unknown', status_since=$2, last_run=NULL, last_text=''
 		FROM devices d WHERE d.id=c.device_id AND d.id = ANY($1) AND d.paused <> $3`, devices, s.now(), paused)
 	return err
@@ -382,11 +389,27 @@ func (s *Store) DeleteDevice(ctx context.Context, id int64) ([]int32, error) {
 	if err != nil {
 		return nil, err
 	}
-	tag, err := s.db.Exec(ctx, `DELETE FROM devices WHERE id=$1`, id)
-	if err == nil && tag.RowsAffected() == 0 {
-		return nil, ErrNotFound
+	return ids, again(func() error { return s.deleteDevice(ctx, id) })
+}
+
+func (s *Store) deleteDevice(ctx context.Context, id int64) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	return ids, err
+	defer tx.Rollback(ctx)
+	// its checks go with it: locked first, before the device, as elsewhere
+	if err := lockChecks(ctx, tx, `d.id = $1`, id); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM devices WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) seriesOf(ctx context.Context, q string, id int64) ([]int32, error) {

@@ -93,3 +93,116 @@ func TestSaveResultsCleaned(t *testing.T) {
 		t.Fatalf("%q", c.LastText)
 	}
 }
+
+// TestCheckLockOrder: every change of several checks takes them in the
+// order of their ids, whatever order they come or lie on the disk in.
+func TestCheckLockOrder(t *testing.T) {
+	ctx := context.Background()
+	st, _, _, _ := snmpEnv(t)
+	for _, x := range []struct {
+		name string
+		run  func(dev int64, ids []int64) error
+	}{
+		{"results", func(_ int64, ids []int64) error {
+			_, err := st.SaveResults(ctx, []store.CheckResult{{CheckID: ids[1], At: time.Now(), Status: store.StatusUp}, {CheckID: ids[0], At: time.Now(), Status: store.StatusUp}})
+			return err
+		}},
+		{"bulk pause", func(dev int64, _ []int64) error {
+			_, err := st.BulkUpdate(ctx, []int64{dev}, store.BulkPause, 1, "")
+			return err
+		}},
+		{"pause", func(dev int64, _ []int64) error {
+			return st.UpdateDevice(ctx, dev, store.DeviceInput{Name: "pause", Address: "127.0.0.1", Paused: true})
+		}},
+		{"delete", func(dev int64, _ []int64) error {
+			_, err := st.DeleteDevice(ctx, dev)
+			return err
+		}},
+	} {
+		dev, ids := tcpChecks(t, st, x.name, 2)
+		// the last one gets the lowest id: found last, to be locked first
+		for _, q := range []string{`DELETE FROM series WHERE check_id=$1`, `UPDATE checks SET id=-id WHERE id=$1`} {
+			if _, err := st.Pool().Exec(ctx, q, ids[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ids = []int64{-ids[1], ids[0]}
+		tx, err := st.Pool().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM checks WHERE id=$1 FOR UPDATE`, ids[0]); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- x.run(dev, ids) }()
+		waitBlocked(t, st)
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM checks WHERE id=$1 FOR UPDATE NOWAIT`, ids[1]); err != nil {
+			t.Errorf("%s: holds the second check while it waits for the first: %v", x.name, err)
+		}
+		_ = tx.Rollback(ctx)
+		if err := <-done; err != nil {
+			t.Errorf("%s: %v", x.name, err)
+		}
+	}
+}
+
+// waitBlocked waits until a statement waits for a lock.
+func waitBlocked(t *testing.T, st *store.Store) {
+	t.Helper()
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		var n int
+		if err := st.Pool().QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			return
+		}
+	}
+	t.Fatal("nothing waits for the lock")
+}
+
+// TestDeadlockRetried: a batch the database ends to resolve a deadlock is
+// stored at the second try.
+func TestDeadlockRetried(t *testing.T) {
+	ctx := context.Background()
+	st, _, _, _ := snmpEnv(t)
+	dev, ids := tcpChecks(t, st, "srv", 2)
+	for name, run := range map[string]func() error{
+		"results": func() error {
+			_, err := st.SaveResults(ctx, []store.CheckResult{{CheckID: ids[0], At: time.Now(), Status: store.StatusUp}, {CheckID: ids[1], At: time.Now(), Status: store.StatusUp}})
+			return err
+		},
+		"pause": func() error {
+			_, err := st.BulkUpdate(ctx, []int64{dev}, store.BulkPause, 1, "")
+			return err
+		},
+	} {
+		tx, err := st.Pool().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// the other side never gives up: the batch is the one ended
+		for _, q := range []string{`SET LOCAL deadlock_timeout='60s'`, `SELECT 1 FROM checks WHERE id=$1 FOR UPDATE`} {
+			var args []any
+			if strings.Contains(q, "$1") {
+				args = []any{ids[1]}
+			}
+			if _, err := tx.Exec(ctx, q, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		done := make(chan error, 1)
+		go func() { done <- run() }()
+		waitBlocked(t, st)
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM checks WHERE id=$1 FOR UPDATE`, ids[0]); err != nil {
+			t.Fatal(name, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

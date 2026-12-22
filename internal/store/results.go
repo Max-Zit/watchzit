@@ -1,10 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -19,12 +21,13 @@ func (s *Store) SaveResults(ctx context.Context, rs []CheckResult) ([]StatusChan
 		return nil, nil
 	}
 	rs = cleanResults(rs)
+	slices.SortStableFunc(rs, func(a, b CheckResult) int { return cmp.Compare(a.CheckID, b.CheckID) }) // see lockChecks
 	saved := &savedResults{devs: map[int64]bool{}}
-	err := s.saveBatch(ctx, rs, saved)
+	err := again(func() error { return s.saveBatch(ctx, rs, saved) })
 	if isDataErr(err) {
 		err = nil
 		for i := range rs {
-			one := s.saveBatch(ctx, rs[i:i+1], saved)
+			one := again(func() error { return s.saveBatch(ctx, rs[i:i+1], saved) })
 			if isDataErr(one) {
 				s.log.Error("the result of a check cannot be stored", "check", rs[i].CheckID, "err", one)
 				continue
@@ -137,6 +140,26 @@ func cleanResults(rs []CheckResult) []CheckResult {
 // cleanText makes s valid UTF-8 without NUL.
 func cleanText(s string) string {
 	return strings.ReplaceAll(strings.ToValidUTF8(s, "?"), "\x00", "")
+}
+
+// lockChecks locks the checks a condition on checks c and their devices d
+// selects. Whoever changes several checks in one transaction takes them in
+// the order of their ids: in different orders two transactions wait for
+// each other and one of them is thrown away.
+func lockChecks(ctx context.Context, tx pgx.Tx, where string, args ...any) error {
+	_, err := tx.Exec(ctx, `SELECT c.id FROM checks c JOIN devices d ON d.id=c.device_id WHERE `+where+` ORDER BY c.id FOR UPDATE OF c`, args...)
+	return err
+}
+
+// again runs a transaction a second time when the database ended it because
+// of another one (a deadlock, a serialization failure).
+func again(tx func() error) error {
+	err := tx()
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && (pe.Code == "40P01" || pe.Code == "40001") {
+		return tx()
+	}
+	return err
 }
 
 // isDataErr reports the database refusing the data itself (a value it
