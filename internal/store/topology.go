@@ -121,11 +121,14 @@ func (s *Store) SetTopology(ctx context.Context, deviceID int64, at time.Time, n
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO topo_read(device_id, at, neighbours, fdb, arp) VALUES($1,$2,$3,$4,$5)
+	if _, err := tx.Exec(ctx, `INSERT INTO topo_read(device_id, at, neighbours, fdb, arp, neighbours_at, fdb_at, arp_at)
+		VALUES($1,$2::timestamptz,$3,$4,$5, CASE WHEN $6 THEN $2::timestamptz END, CASE WHEN $7 THEN $2::timestamptz END, CASE WHEN $8 THEN $2::timestamptz END)
 		ON CONFLICT (device_id) DO UPDATE SET at=EXCLUDED.at,
 		neighbours=CASE WHEN $6 THEN EXCLUDED.neighbours ELSE topo_read.neighbours END,
 		fdb=CASE WHEN $7 THEN EXCLUDED.fdb ELSE topo_read.fdb END,
-		arp=CASE WHEN $8 THEN EXCLUDED.arp ELSE topo_read.arp END`,
+		arp=CASE WHEN $8 THEN EXCLUDED.arp ELSE topo_read.arp END,
+		neighbours_at=COALESCE(EXCLUDED.neighbours_at, topo_read.neighbours_at), fdb_at=COALESCE(EXCLUDED.fdb_at, topo_read.fdb_at),
+		arp_at=COALESCE(EXCLUDED.arp_at, topo_read.arp_at)`,
 		deviceID, at, len(nb), len(fdb), len(arp), nb != nil, fdb != nil, arp != nil); err != nil {
 		return err
 	}
@@ -203,6 +206,35 @@ func (s *Store) TopoReadAt(ctx context.Context) (map[int64]time.Time, error) {
 			return nil, err
 		}
 		out[id] = at
+	}
+	return out, rows.Err()
+}
+
+// TopoTimes is when each table of a device was really read (zero: never, or
+// not known).
+type TopoTimes struct{ Neighbours, FDB, ARP time.Time }
+
+// TopoTableTimes returns the times of all devices.
+func (s *Store) TopoTableTimes(ctx context.Context) (map[int64]TopoTimes, error) {
+	rows, err := s.db.Query(ctx, `SELECT device_id, neighbours_at, fdb_at, arp_at FROM topo_read`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]TopoTimes{}
+	for rows.Next() {
+		var id int64
+		var t [3]*time.Time
+		if err := rows.Scan(&id, &t[0], &t[1], &t[2]); err != nil {
+			return nil, err
+		}
+		var x TopoTimes
+		for i, p := range []*time.Time{&x.Neighbours, &x.FDB, &x.ARP} {
+			if t[i] != nil {
+				*p = *t[i]
+			}
+		}
+		out[id] = x
 	}
 	return out, rows.Err()
 }

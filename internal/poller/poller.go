@@ -735,13 +735,7 @@ func (p *Poller) routerVLANs(ctx context.Context, c *store.Check, t checks.Targe
 	if err != nil {
 		return
 	}
-	idx := map[string]int{}
-	for _, i := range ifs {
-		idx[i.Name] = i.Index
-		if _, ok := idx[i.Descr]; !ok && i.Descr != "" {
-			idx[i.Descr] = i.Index
-		}
-	}
+	idx := ifIndexes(ifs)
 	p.routerTopology(ctx, c, t, idx)
 	out := make([]store.VLANPort, 0, len(vs))
 	for _, v := range vs {

@@ -801,6 +801,7 @@ func RouterOSTopology(ctx context.Context, p store.CheckParams, t Target) (*Rout
 	}
 	var hosts []map[string]any
 	if get("interface/bridge/host", &hosts) == nil {
+		out.Hosts = []RouterHost{}
 		for _, h := range hosts {
 			if s(h, "local") == "true" || s(h, "external") == "true" {
 				continue
@@ -815,6 +816,7 @@ func RouterOSTopology(ctx context.Context, p store.CheckParams, t Target) (*Rout
 	}
 	var arp []map[string]any
 	if get("ip/arp", &arp) == nil {
+		out.ARP = []RouterARP{}
 		for _, a := range arp {
 			if s(a, "mac-address") == "" || s(a, "invalid") == "true" {
 				continue
