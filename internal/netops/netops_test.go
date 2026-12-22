@@ -3,6 +3,7 @@ package netops_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -22,12 +23,16 @@ type rec struct {
 	safety []string
 	log    []string
 	from   []netip.Addr
+	gw     []netip.Addr
 	guard  error
 }
 
 func (r *rec) job(vendor, op, port string, s *netopstest.Server) *netops.Job {
 	return &netops.Job{ID: 12, Op: op, Vendor: vendor, Address: s.Host, Port: s.Port, User: "writer", Password: []byte("writer-pw"), HostKey: s.HostKey, If: port,
-		Guard: func(_ context.Context, from []netip.Addr) error { r.from = from; return r.guard },
+		Guard: func(_ context.Context, seen netops.Seen) error {
+			r.from, r.gw = seen.From, seen.Gateways
+			return r.guard
+		},
 		Safety: func(_ context.Context, t string) error {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -65,6 +70,7 @@ const (
 	rosHas     = `:put [:len [/interface ethernet find where name="ether5"]]`
 	rosState   = `:put [/interface ethernet get [find where name="ether5"] disabled]`
 	rosFrom    = `:foreach i in=[/user active find where via="ssh"] do={:put ([/user active get $i address] . "|" . [/user active get $i name])}`
+	rosGW      = `:foreach i in=[/ip route find where dst-address=0.0.0.0/0 active=yes] do={:put [/ip route get $i gateway]}`
 	rosAdd     = `:do {/system scheduler add name="watchzit-op-12" interval=10m policy=read,write comment="WatchZit safety net" on-event="/interface ethernet enable [find where name=\"ether5\"]; /system scheduler remove [find where name=\"watchzit-op-12\"]"; :put "wz-ok"} on-error={:put "wz-failed"}`
 	rosEntry   = `:put [:len [/system scheduler find where name="watchzit-op-12"]]`
 	rosOff     = `:do {/interface ethernet disable [find where name="ether5"]; :put "wz-ok"} on-error={:put "wz-failed"}`
@@ -77,10 +83,10 @@ func TestMikroTikPortDisable(t *testing.T) {
 	d, r := netopstest.NewRouterOS(t), &rec{}
 	o := r.job("mikrotik", netops.PortDisable, "ether5", &d.Server).Run(context.Background())
 	want(t, o, netops.Done, "is off")
-	same(t, d.Commands(), []string{rosVersion, rosAll, rosHas, rosState, rosFrom, rosAdd, rosEntry, rosOff,
+	same(t, d.Commands(), []string{rosVersion, rosAll, rosHas, rosState, rosFrom, rosGW, rosAdd, rosEntry, rosOff,
 		rosState, rosEntry, rosRemove, rosEntry, rosState}) // the second line over a new connection
-	if d.Connections() != 2 || !d.Ports["ether5"] || len(d.Entries) != 0 || r.left() != "" || len(r.safety) != 2 || !strings.Contains(r.safety[0], "watchzit-op-12") {
-		t.Fatalf("conns %d, ports %v, entries %v, safety %q", d.Connections(), d.Ports, d.Entries, r.safety)
+	if d.Connections() != 2 || !d.Off("ether5") || d.Left() != 0 || r.left() != "" || len(r.safety) != 2 || !strings.Contains(r.safety[0], "watchzit-op-12") {
+		t.Fatalf("conns %d, off %v, entries %v, safety %q", d.Connections(), d.Off("ether5"), d.Left(), r.safety)
 	}
 	if len(r.from) != 1 || r.from[0].String() != "10.0.0.250" {
 		t.Fatalf("guard asked about %v", r.from)
@@ -89,7 +95,7 @@ func TestMikroTikPortDisable(t *testing.T) {
 
 func TestMikroTikPortEnable(t *testing.T) {
 	d, r := netopstest.NewRouterOS(t), &rec{}
-	d.Ports["ether5"] = true
+	d.With(func() { d.Ports["ether5"] = true })
 	want(t, r.job("mikrotik", netops.PortEnable, "ether5", &d.Server).Run(context.Background()), netops.Done, "is on")
 	same(t, d.Commands(), []string{rosVersion, rosAll, rosHas, rosState, rosOn, rosState})
 	want(t, r.job("mikrotik", netops.PortEnable, "ether5", &d.Server).Run(context.Background()), netops.Done, "already on")
@@ -99,7 +105,7 @@ func TestMikroTikPortEnable(t *testing.T) {
 // device puts it back by itself.
 func TestMikroTikRevert(t *testing.T) {
 	d, r := netopstest.NewRouterOS(t), &rec{}
-	d.CutPort, d.Fires = "ether5", 500*time.Millisecond
+	d.With(func() { d.CutPort, d.Fires = "ether5", 500*time.Millisecond })
 	want(t, r.job("mikrotik", netops.PortDisable, "ether5", &d.Server).Run(context.Background()), netops.Reverted, "on again")
 	d.With(func() {
 		if d.Ports["ether5"] || len(d.Entries) != 0 || r.left() != "" {
@@ -113,7 +119,7 @@ func TestMikroTikFaults(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d, r := netopstest.NewRouterOS(t), &rec{}
 			j := r.job("mikrotik", netops.PortDisable, "ether5", &d.Server)
-			set(d, r, j)
+			d.With(func() { set(d, r, j) })
 			want(t, j.Run(context.Background()), status, text)
 			if (r.left() != "") != left {
 				t.Fatalf("left on the device: %q", r.left())
@@ -142,6 +148,7 @@ func TestMikroTikFaults(t *testing.T) {
 		j.Safety = func(context.Context, string) error { return errors.New("db") }
 	})
 	run("no guard", "failed", nothing, false, func(_ *netopstest.RouterOS, _ *rec, j *netops.Job) { j.Guard = nil })
+	run("endless output", "failed", nothing+": the device sends too much", false, func(d *netopstest.RouterOS, _ *rec, _ *netops.Job) { d.Endless = rosState })
 	run("does not switch off", "failed", "it is on", false, func(d *netopstest.RouterOS, _ *rec, _ *netops.Job) { d.Stuck = true })
 	run("entry removed at the third try", "done", "is off", false, func(d *netopstest.RouterOS, _ *rec, _ *netops.Job) { d.KeepEntry = 2 })
 	run("entry never removed", "failed", "may still be on the device", true, func(d *netopstest.RouterOS, _ *rec, j *netops.Job) {
@@ -157,14 +164,14 @@ func TestMikroTikFaults(t *testing.T) {
 func TestMikroTikReboot(t *testing.T) {
 	for _, ask := range []bool{false, true} {
 		d, r := netopstest.NewRouterOS(t), &rec{}
-		d.AskReboot = ask
+		d.With(func() { d.AskReboot = ask })
 		want(t, r.job("mikrotik", netops.Reboot, "", &d.Server).Run(context.Background()), netops.Done, "restarted")
 		same(t, d.Commands()[:4], []string{rosVersion, rosAll, rosUptime, "/system reboot"})
 	}
 	d, r := netopstest.NewRouterOS(t), &rec{}
-	d.NoReboot = true
+	d.With(func() { d.NoReboot = true })
 	want(t, r.job("mikrotik", netops.APReboot, "", &d.Server).Run(context.Background()), netops.Failed, "did not restart")
-	d.NoReboot, d.StaysDown = false, true
+	d.With(func() { d.NoReboot, d.StaysDown = false, true })
 	want(t, r.job("mikrotik", netops.Reboot, "", &d.Server).Run(context.Background()), netops.Failed, "could not be reached again")
 }
 
@@ -196,42 +203,45 @@ func TestMikroTikFirmware(t *testing.T) {
 	} {
 		d, r := netopstest.NewRouterOS(t), &rec{}
 		j := r.job("mikrotik", netops.Firmware, "", &d.Server)
-		c.set(d, j)
+		d.With(func() { c.set(d, j) })
 		o := j.Run(context.Background())
 		if o.Status != netops.Failed || !strings.Contains(o.Text, "Nothing was changed") || !strings.Contains(o.Text, c.text) || slices.Contains(d.Commands(), "/system reboot") {
 			t.Errorf("%s: %+v", name, o)
 		}
 	}
 	d, r = netopstest.NewRouterOS(t), &rec{}
-	d.WrongAfter = "7.16.1"
+	d.With(func() { d.WrongAfter = "7.16.1" })
 	want(t, r.job("mikrotik", netops.Firmware, "", &d.Server).Run(context.Background()), netops.Failed, "runs RouterOS 7.16.1, not 7.16.2")
 }
 
 var iosHead = []string{"terminal length 0", "show version", "show reload", "show running-config", "show startup-config"}
 
-const iosPort = "GigabitEthernet0/5"
+const (
+	iosPort = "GigabitEthernet0/5"
+	iosGW   = "show ip route | include Default gateway|Gateway of last resort"
+)
 
 func TestCiscoPortDisable(t *testing.T) {
 	for _, modified := range []bool{false, true} {
 		d, r := netopstest.NewIOS(t), &rec{}
-		d.Modified, d.Noise = modified, true
+		d.With(func() { d.Modified, d.Noise = modified, true })
 		want(t, r.job("cisco", netops.PortDisable, iosPort, &d.Server).Run(context.Background()), netops.Done, "configuration is saved")
-		w := append(slices.Clone(iosHead), "show running-config interface "+iosPort, "show users", "reload in 10")
+		w := append(slices.Clone(iosHead), "show running-config interface "+iosPort, "show users", iosGW, "show reload", "reload in 10")
 		if modified {
 			w = append(w, "(save?) no")
 		}
-		w = append(w, "(confirm)", "show reload", "configure terminal", "interface "+iosPort, "shutdown", "end",
+		w = append(w, "(confirm)", "show reload", "configure terminal", "interface "+iosPort, "do show reload", "shutdown", "end",
 			"terminal length 0", "show version", "show reload", "reload cancel", "show reload", "show running-config interface "+iosPort, "write memory") // over a new connection
 		same(t, d.Commands(), w)
-		if d.Connections() != 2 || !d.Ports[iosPort] || !d.Startup[iosPort] || r.left() != "" || !strings.Contains(r.safety[0], "reload in 10") {
-			t.Fatalf("conns %d ports %v safety %q", d.Connections(), d.Ports, r.safety)
+		if d.Connections() != 2 || !d.Off(iosPort) || !d.SavedOff(iosPort) || r.left() != "" || !strings.Contains(r.safety[0], "reload in 10") {
+			t.Fatalf("conns %d ports %v safety %q", d.Connections(), d.Off(iosPort), r.safety)
 		}
 	}
 }
 
 func TestCiscoPortEnable(t *testing.T) {
 	d, r := netopstest.NewIOS(t), &rec{}
-	d.Ports[iosPort], d.Startup[iosPort] = true, true
+	d.With(func() { d.Ports[iosPort], d.Startup[iosPort] = true, true })
 	want(t, r.job("cisco", netops.PortEnable, iosPort, &d.Server).Run(context.Background()), netops.Done, "is on and the configuration is saved")
 	same(t, d.Commands(), append(slices.Clone(iosHead), "show running-config interface "+iosPort, "configure terminal", "interface "+iosPort, "no shutdown", "end",
 		"terminal length 0", "show running-config interface "+iosPort, "write memory"))
@@ -239,7 +249,7 @@ func TestCiscoPortEnable(t *testing.T) {
 
 func TestCiscoRevert(t *testing.T) {
 	d, r := netopstest.NewIOS(t), &rec{}
-	d.CutPort, d.Fires = iosPort, 500*time.Millisecond
+	d.With(func() { d.CutPort, d.Fires = iosPort, 500*time.Millisecond })
 	want(t, r.job("cisco", netops.PortDisable, iosPort, &d.Server).Run(context.Background()), netops.Reverted, "saved configuration")
 	if r.left() != "" {
 		t.Fatalf("left %q", r.left())
@@ -251,7 +261,7 @@ func TestCiscoFaults(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d, r := netopstest.NewIOS(t), &rec{}
 			j := r.job("cisco", op, iosPort, &d.Server)
-			set(d, r, j)
+			d.With(func() { set(d, r, j) })
 			want(t, j.Run(context.Background()), status, text)
 			if (r.left() != "") != left {
 				t.Fatalf("left on the device: %q", r.left())
@@ -277,6 +287,8 @@ func TestCiscoFaults(t *testing.T) {
 	run("no firmware", netops.Firmware, "failed", nothing, false, func(*netopstest.IOS, *rec, *netops.Job) {})
 	run("does not switch off", off, "failed", "it is on", false, func(d *netopstest.IOS, _ *rec, _ *netops.Job) { d.Stuck = true })
 	run("not saved after", off, "failed", "could not be saved", false, func(d *netopstest.IOS, _ *rec, _ *netops.Job) { d.NoSave = true })
+	run("cancelled by somebody else", off, "failed", "it is on", false, func(d *netopstest.IOS, _ *rec, _ *netops.Job) { d.Hijack = true })
+	run("scheduled by somebody else", off, "failed", nothing+": a restart is already scheduled", false, func(d *netopstest.IOS, _ *rec, _ *netops.Job) { d.Taken = true })
 	run("cancelled at the third try", off, "done", "is off", false, func(d *netopstest.IOS, _ *rec, _ *netops.Job) { d.NoCancel = 2 })
 	run("never cancelled", off, "failed", "may still be scheduled", true, func(d *netopstest.IOS, _ *rec, j *netops.Job) {
 		d.NoCancel = 1 << 20
@@ -286,7 +298,7 @@ func TestCiscoFaults(t *testing.T) {
 
 func TestCiscoReboot(t *testing.T) {
 	d, r := netopstest.NewIOS(t), &rec{}
-	d.Modified = true
+	d.With(func() { d.Modified = true })
 	want(t, r.job("cisco", netops.Reboot, "", &d.Server).Run(context.Background()), netops.Done, "restarted")
 	same(t, d.Commands()[:8], append(slices.Clone(iosHead), "reload", "(save?) no", "(confirm)"))
 	d.With(func() { d.ReloadAsk = "Continue? [yes/no]: " })
@@ -297,7 +309,7 @@ func TestCiscoReboot(t *testing.T) {
 // the note about the safety entry.
 func TestCancel(t *testing.T) {
 	d, r := netopstest.NewRouterOS(t), &rec{}
-	d.CutPort = "ether5"
+	d.With(func() { d.CutPort = "ether5" })
 	ctx, stop := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer stop()
 	start := time.Now()
@@ -319,5 +331,69 @@ func TestValidPort(t *testing.T) {
 		if netops.ValidPort("cisco", name) != ok {
 			t.Errorf("cisco %q", name)
 		}
+	}
+}
+
+// The default gateway the device tells, also when it came over DHCP.
+func TestGateways(t *testing.T) {
+	for gw, want := range map[string]string{"": "[]", "10.0.0.254": "[10.0.0.254]", "10.0.0.254%bridge1;10.0.0.253": "[10.0.0.254 10.0.0.253]", "pppoe-out1": "[]", "no such item": "[]"} {
+		d, r := netopstest.NewRouterOS(t, func(d *netopstest.RouterOS) { d.Gateway = gw }), &rec{}
+		r.guard = errors.New("enough")
+		r.job("mikrotik", netops.PortDisable, "ether5", &d.Server).Run(context.Background())
+		if s := fmt.Sprint(r.gw); s != want {
+			t.Errorf("%q: %s", gw, s)
+		}
+	}
+	d, r := netopstest.NewIOS(t, func(d *netopstest.IOS) { d.Gateway = "10.0.0.254" }), &rec{}
+	r.guard = errors.New("enough")
+	r.job("cisco", netops.PortDisable, iosPort, &d.Server).Run(context.Background())
+	if fmt.Sprint(r.gw) != "[10.0.0.254]" {
+		t.Errorf("Cisco: %v", r.gw)
+	}
+}
+
+// Still is asked right before the first change of the other actions.
+func TestStill(t *testing.T) {
+	no := func(context.Context) error { return errors.New("revoked") }
+	for _, op := range []string{netops.PortEnable, netops.Reboot, netops.Firmware} {
+		d, r := netopstest.NewRouterOS(t, func(d *netopstest.RouterOS) { d.Ports["ether5"] = true }), &rec{}
+		j := r.job("mikrotik", op, "ether5", &d.Server)
+		j.Still = no
+		want(t, j.Run(context.Background()), netops.Failed, "Nothing was changed: revoked")
+		if c := strings.Join(d.Commands(), "\n"); strings.Contains(c, "ethernet enable") || strings.Contains(c, "reboot") || strings.Contains(c, "download") {
+			t.Errorf("%s: %s", op, c)
+		}
+		if op == netops.Firmware {
+			continue
+		}
+		x, r := netopstest.NewIOS(t, func(d *netopstest.IOS) { d.Ports[iosPort], d.Startup[iosPort] = true, true }), &rec{}
+		j = r.job("cisco", op, iosPort, &x.Server)
+		j.Still = no
+		want(t, j.Run(context.Background()), netops.Failed, "Nothing was changed: revoked")
+		if slices.Contains(x.Commands(), "reload") || slices.Contains(x.Commands(), "configure terminal") {
+			t.Errorf("Cisco %s: %v", op, x.Commands())
+		}
+	}
+}
+
+// A password in an answer is taken out before the answer is cut or its
+// spaces are collapsed, also when another secret is a part of it.
+func TestAnswersHideSecrets(t *testing.T) {
+	const pw = "correct  horse battery"
+	d, r := netopstest.NewRouterOS(t, func(d *netopstest.RouterOS) {
+		d.Ports["ether5"] = true
+		d.Says = strings.Repeat("x", 190) + pw + " and correct horse battery and backup-pw-long"
+	}), &rec{}
+	d.AddLogin("spaced", pw)
+	j := r.job("mikrotik", netops.PortEnable, "ether5", &d.Server)
+	j.User, j.Password, j.Hide = "spaced", []byte(pw), []string{"backup-pw", "backup-pw-long"}
+	var log strings.Builder
+	j.Log = func(f string, a ...any) { fmt.Fprintf(&log, f+"\n", a...) }
+	j.Run(context.Background())
+	if s := log.String(); !strings.Contains(s, "***") || strings.Contains(s, "correct") || strings.Contains(s, "horse") {
+		t.Errorf("log: %s", s)
+	}
+	if s := netops.Mask("a correct horse battery, backup-pw-long, backup-pw", "backup-pw", "backup-pw-long", pw, ""); s != "a ***, ***, ***" {
+		t.Errorf("mask: %s", s)
 	}
 }

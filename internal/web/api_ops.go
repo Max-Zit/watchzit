@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -227,16 +226,16 @@ func (s *Server) apiOpCreate(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	if s.life.Err() != nil {
-		opError(w, refuse(http.StatusServiceUnavailable, "stopping", "the server is stopping"))
+	if s.life.Err() != nil || s.restartPending() {
+		opError(w, refuse(http.StatusServiceUnavailable, "stopping", "the server is stopping or about to restart"))
 		return
 	}
 	t, _ := ctx.Value(ctxAPIKey{}).(*store.APIToken)
 	op, again, err := s.store.CreateNetOp(ctx, store.NetOp{DeviceID: id, Device: plan.d.Name, Op: in.Op, Params: in.Params, OwnLogin: in.Credential != nil,
-		User: userFrom(r).Username, TokenID: t.ID, Token: t.Name, IP: clientIP(r), Key: r.Header.Get("Idempotency-Key")}, opsPerHour)
+		User: userFrom(r).Username, TokenID: t.ID, Token: t.Name, IP: clientIP(r), Key: r.Header.Get("Idempotency-Key"), HostKey: plan.b.HostKey}, opsPerHour)
 	switch {
 	case errors.Is(err, store.ErrOpBusy):
-		refused(refuse(http.StatusConflict, "busy", "another action is running on this device"))
+		refused(refuse(http.StatusConflict, "busy", "another action is running on this device (or on another entry of the same machine)"))
 		return
 	case errors.Is(err, store.ErrOpLimit):
 		w.Header().Set("Retry-After", "600")
@@ -352,17 +351,19 @@ const (
 // clean removes secrets and control characters and cuts the text at max
 // bytes.
 func (l *opLog) clean(t string, max int) string {
-	for _, x := range l.secrets {
-		if x != "" {
-			t = strings.ReplaceAll(t, x, "***")
-		}
-	}
-	return strings.ToValidUTF8(clipText(strings.Map(func(r rune) rune {
+	t = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
-	}, redact(t)), max), "")
+	}, netops.Mask(t, l.secrets...))
+	return strings.ToValidUTF8(clipText(redact(netops.Mask(t, l.secrets...)), max), "")
+}
+
+func (l *opLog) hide(secrets ...string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.secrets = append(l.secrets, secrets...)
 }
 
 func (l *opLog) add(ctx context.Context, format string, args ...any) {
@@ -398,24 +399,52 @@ func (s *Server) runOp(op *store.NetOp, user string, pw []byte) {
 		}()
 		return s.doOp(ctx, op, l, user, pw)
 	}()
-	end, stop := context.WithTimeout(context.WithoutCancel(ctx), opAfterStop)
-	defer stop()
 	switch {
 	case s.life.Err() != nil && o.Status == netops.Failed:
+		end, stop := context.WithTimeout(context.WithoutCancel(ctx), opAfterStop)
+		defer stop()
 		s.interruptOp(end, op.ID)
 		return
 	case ctx.Err() != nil && o.Status == netops.Failed:
 		o.Text = "The time limit was reached. " + o.Text
 	}
-	s.finishOp(end, op.ID, o.Status, l.clean(o.Text, 1000))
+	s.finishOp(s.life, op.ID, o.Status, l.clean(o.Text, 1000))
+}
+
+// OpStoreRetry is the first pause before the end of an action is stored
+// again (tests shorten it); each one is twice as long, up to a minute.
+var OpStoreRetry = time.Second
+
+// keepTrying repeats a write until it works: the database may be away for a
+// while. It gives up when ctx (the life of the server) ends, after one last
+// try; RecoverOps does the rest at the next start.
+func keepTrying(ctx context.Context, write func(context.Context) error) error {
+	try := func() error {
+		c, stop := context.WithTimeout(context.WithoutCancel(ctx), opAfterStop)
+		defer stop()
+		return write(c)
+	}
+	for wait := OpStoreRetry; ; wait = min(2*wait, time.Minute) {
+		err := try()
+		if err == nil || errors.Is(err, store.ErrNotFound) || ctx.Err() != nil {
+			return err
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+			return try()
+		}
+	}
 }
 
 func (s *Server) finishOp(ctx context.Context, id int64, status, text string) {
-	op, err := s.store.FinishNetOp(ctx, id, status, text)
-	for i := 0; i < 3 && err != nil && !errors.Is(err, store.ErrNotFound) && ctx.Err() == nil; i++ {
-		time.Sleep(time.Second) // the database restarts
+	var op *store.NetOp
+	err := keepTrying(ctx, func(ctx context.Context) (err error) {
 		op, err = s.store.FinishNetOp(ctx, id, status, text)
-	}
+		return err
+	})
 	if err != nil {
 		s.log.Error("storing the end of a network action", "op", id, "err", err)
 		return
@@ -425,7 +454,9 @@ func (s *Server) finishOp(ctx context.Context, id int64, status, text string) {
 		left = " It may still be on the device: " + op.Safety + "."
 	}
 	s.log.Info("network action ended", "op", id, "device", op.DeviceID, "action", op.Op, "status", status)
-	if err := s.store.Audit(ctx, op.User+" (API token "+op.Token+")", op.IP, "net.op.result", opTarget(op.DeviceID), sprintf("action #%d on %s: %s: %s. %s%s", op.ID, op.Device, opWhat(op.Op, op.Params), status, text, left)); err != nil {
+	if err := keepTrying(ctx, func(ctx context.Context) error {
+		return s.store.Audit(ctx, op.User+" (API token "+op.Token+")", op.IP, "net.op.result", opTarget(op.DeviceID), sprintf("action #%d on %s: %s: %s. %s%s", op.ID, op.Device, opWhat(op.Op, op.Params), status, text, left))
+	}); err != nil {
 		s.log.Error("audit log write failed", "action", "net.op.result", "err", err)
 	}
 }
@@ -470,6 +501,13 @@ func (s *Server) doOp(ctx context.Context, op *store.NetOp, l *opLog, user strin
 		return stop("the action could not be started")
 	}
 	check := func() (*opPlan, string) {
+		// the token may have been revoked, or its user disabled, meanwhile
+		if ok, err := s.store.OpsTokenValid(ctx, op.TokenID); err != nil {
+			s.log.Error("network action", "op", op.ID, "err", err)
+			return nil, "internal error"
+		} else if !ok {
+			return nil, "the API token or its user may not start network actions any more"
+		}
 		p, err := s.checkOp(ctx, op.DeviceID, op.Op, op.Params, op.OwnLogin)
 		var ref *opRefusal
 		if errors.As(err, &ref) {
@@ -485,18 +523,16 @@ func (s *Server) doOp(ctx context.Context, op *store.NetOp, l *opLog, user strin
 	if p == nil {
 		return stop(why)
 	}
-	l.mu.Lock()
-	l.secrets = append(l.secrets, p.b.Secret, p.acc.Secret)
-	l.mu.Unlock()
+	l.hide(p.b.Secret, p.acc.Secret)
 
 	// a fresh backup before every change
-	changed, err := s.backupForOp(ctx, p.b)
+	changed, text, err := s.backupForOp(ctx, p.b)
 	if err != nil {
 		return stop("the configuration backup failed: " + err.Error())
 	}
 	v, err := s.store.LatestConfig(ctx, p.d.ID)
-	if err != nil || v == nil || !cfgbackup.Complete(p.b.Method, v.Content) {
-		return stop("the configuration backup is not complete")
+	if err != nil || v == nil || v.Hash != cfgbackup.Hash(text) {
+		return stop("the configuration backup was not stored")
 	}
 	if changed {
 		l.add(ctx, "configuration backed up (version #%d)", v.ID)
@@ -514,6 +550,7 @@ func (s *Server) doOp(ctx context.Context, op *store.NetOp, l *opLog, user strin
 		// the ports, neighbours and MAC addresses as they are now
 		s.poller.Refresh(ctx, p.d.ID)
 		s.poller.Topology(ctx, p.d.ID)
+		s.poller.RouterTopology(ctx, p.d.ID)
 	}
 	// everything once more: the backup and the reads took a while
 	again := func() (*opPlan, string) {
@@ -530,41 +567,47 @@ func (s *Server) doOp(ctx context.Context, op *store.NetOp, l *opLog, user strin
 	if !op.OwnLogin {
 		user, pw = q.acc.User, []byte(q.acc.Secret)
 		defer clear(pw)
-		l.mu.Lock()
-		l.secrets = append(l.secrets, q.acc.Secret)
-		l.mu.Unlock()
+		l.hide(q.acc.Secret)
 	}
 	j := &netops.Job{ID: op.ID, Op: op.Op, Vendor: q.b.Method, Address: q.d.Address, Port: q.b.Port, User: user, Password: pw, HostKey: q.b.HostKey,
 		If: op.Params.Port, Version: op.Params.Version, Time: NetOpsTiming,
 		Log:    func(f string, a ...any) { l.add(ctx, f, a...) },
 		Safety: func(ctx context.Context, t string) error { return s.store.SetNetOpSafety(ctx, op.ID, t) },
-		Guard: func(ctx context.Context, from []netip.Addr) error {
+		Hide:   []string{q.b.Secret, q.acc.Secret},
+		Still: func(context.Context) error {
+			if q, why := again(); q == nil {
+				return refuse(http.StatusConflict, "", why)
+			}
+			return nil
+		},
+		Guard: func(ctx context.Context, seen netops.Seen) error {
 			q, why := again()
 			if q == nil {
 				return refuse(http.StatusConflict, "", why)
 			}
-			return s.portMayGoOff(ctx, q.d, q.b, op.Params.Port, from)
+			return s.portMayGoOff(ctx, q.d, q.b, op.Params.Port, &seen)
 		}}
 	return j.Run(ctx)
 }
 
-// backupForOp is backupDevice that ends when ctx ends.
-func (s *Server) backupForOp(ctx context.Context, b *store.DeviceBackup) (bool, error) {
+// backupForOp backs up the whole configuration and ends when ctx ends.
+func (s *Server) backupForOp(ctx context.Context, b *store.DeviceBackup) (changed bool, text string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	type answer struct {
 		changed bool
+		text    string
 		err     error
 	}
 	ch := make(chan answer, 1)
 	go func() {
-		c, err := s.backupDevice(ctx, b)
-		ch <- answer{c, err}
+		c, t, err := s.backupWhole(ctx, b, true)
+		ch <- answer{c, t, err}
 	}()
 	select {
 	case a := <-ch:
-		return a.changed, a.err
+		return a.changed, a.text, a.err
 	case <-ctx.Done():
-		return false, ctx.Err()
+		return false, "", ctx.Err()
 	}
 }

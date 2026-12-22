@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -40,12 +41,26 @@ var FetchConfig = cfgbackup.Fetch
 // backupDevice reads the configuration of one device and stores it when it
 // changed; changes and failures also go to the device's log.
 func (s *Server) backupDevice(ctx context.Context, b *store.DeviceBackup) (changed bool, err error) {
+	changed, _, err = s.backupWhole(ctx, b, false)
+	return changed, err
+}
+
+// errIncomplete: a network action needs the whole configuration.
+var errIncomplete = fmt.Errorf("the device did not send the whole configuration")
+
+// backupWhole is backupDevice that also returns what was read. With whole
+// set, a configuration that was not read to its end is an error and is not
+// stored.
+func (s *Server) backupWhole(ctx context.Context, b *store.DeviceBackup, whole bool) (changed bool, text string, err error) {
 	res, err := FetchConfig(ctx, cfgbackup.Target{Address: b.Address, Port: b.Port, User: b.User, Password: b.Secret, Key: b.Key,
 		HostKey: b.HostKey, Method: b.Method, Command: b.Command})
 	now := s.now()
 	hostKey := ""
 	if res != nil {
 		hostKey = res.HostKey
+	}
+	if err == nil && whole && (res.Incomplete || !cfgbackup.Complete(b.Method, res.Text)) {
+		err = errIncomplete
 	}
 	_ = s.store.BackupRan(ctx, b.DeviceID, now, hostKey, err)
 	logMsg := func(sev int, text string) {
@@ -54,27 +69,27 @@ func (s *Server) backupDevice(ctx context.Context, b *store.DeviceBackup) (chang
 	}
 	if err != nil {
 		logMsg(3, "configuration backup failed: "+err.Error())
-		return false, err
+		return false, "", err
 	}
 	last, err := s.store.LatestConfig(ctx, b.DeviceID)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	h := cfgbackup.Hash(res.Text)
 	if last != nil && last.Hash == h {
-		return false, nil
+		return false, res.Text, nil
 	}
 	v := store.ConfigVersion{DeviceID: b.DeviceID, At: now, Hash: h, Content: res.Text, Method: b.Method}
 	if last != nil {
 		_, v.Added, v.Removed = cfgbackup.Diff(last.Content, res.Text)
 	}
 	if _, err := s.store.AddConfigVersion(ctx, v, s.configBackupSettings(ctx).Keep); err != nil {
-		return false, err
+		return false, "", err
 	}
 	if last != nil {
 		logMsg(5, "configuration changed: +"+strconv.Itoa(v.Added)+" −"+strconv.Itoa(v.Removed)+" lines")
 	}
-	return true, nil
+	return true, res.Text, nil
 }
 
 // RunConfigBackups backs up all devices once a night at the set hour.

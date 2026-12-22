@@ -51,6 +51,7 @@ func quickOps(t *testing.T) {
 		Connect: 3 * time.Second, Conn: 10 * time.Second, Command: 4 * time.Second, Retry: 60 * time.Millisecond, Settle: 20 * time.Millisecond, Quiet: 60 * time.Millisecond}
 	t.Cleanup(func() { web.NetOpsTiming = old })
 	t.Cleanup(web.SetLocalPath(""))
+	t.Cleanup(web.SetHosts(nil, nil))
 }
 
 func newOpsEnv(t *testing.T, vendor string, s *netopstest.Server, ports []string) *opsEnv {
@@ -58,7 +59,8 @@ func newOpsEnv(t *testing.T, vendor string, s *netopstest.Server, ports []string
 	quickOps(t)
 	ctx := context.Background()
 	e := &opsEnv{env: newEnv(t)}
-	t.Cleanup(e.srv.WaitNotifications)
+	// before the package variables are put back; e.srv may be another by then
+	t.Cleanup(func() { e.srv.WaitNotifications() })
 	e.admin, e.secret = e.setupAdmin("192.168.1.10")
 	var err error
 	if e.dev, err = e.st.CreateDevice(ctx, store.DeviceInput{Name: "edge", Address: s.Host, Kind: "router"}); err != nil {
@@ -173,13 +175,13 @@ func TestOpsMikroTik(t *testing.T) {
 	e := newOpsEnv(t, "mikrotik", &d.Server, fivePorts)
 	ctx := context.Background()
 	a := e.run(t, disable("ether5"))
-	if a.Status != "done" || a.Reverted || a.Left != "" || !d.Ports["ether5"] {
+	if a.Status != "done" || a.Reverted || a.Left != "" || !d.Off("ether5") {
 		t.Fatalf("disable: %+v", a)
 	}
 	if v, _ := e.st.LatestConfig(ctx, e.dev); v == nil || len(a.Log) == 0 || !strings.Contains(a.Log[0].Text, "backed up") {
 		t.Fatalf("no backup first: %+v", a.Log)
 	}
-	if a := e.run(t, `{"op":"port.enable","params":{"port":"ether5"}}`); a.Status != "done" || d.Ports["ether5"] {
+	if a := e.run(t, `{"op":"port.enable","params":{"port":"ether5"}}`); a.Status != "done" || d.Off("ether5") {
 		t.Fatalf("enable: %+v", a)
 	}
 	if a := e.run(t, `{"op":"config.backup_now"}`); a.Status != "done" || !strings.Contains(a.Result, "has not changed") {
@@ -219,8 +221,8 @@ func TestOpsMikroTik(t *testing.T) {
 func TestOpsRevertAndSource(t *testing.T) {
 	d := netopstest.NewRouterOS(t)
 	e := newOpsEnv(t, "mikrotik", &d.Server, fivePorts)
-	d.CutPort, d.Fires = "ether5", 500*time.Millisecond
-	if a := e.run(t, disable("ether5")); a.Status != "reverted" || !a.Reverted || d.Ports["ether5"] || a.Left != "" {
+	d.With(func() { d.CutPort, d.Fires = "ether5", 500*time.Millisecond })
+	if a := e.run(t, disable("ether5")); a.Status != "reverted" || !a.Reverted || d.Off("ether5") || a.Left != "" {
 		t.Fatalf("%+v", a)
 	}
 	// where the device sees WatchZit come from decides, whatever this
@@ -235,7 +237,7 @@ func TestOpsRevertAndSource(t *testing.T) {
 	if a := e.run(t, disable("ether5")); a.Status != "failed" || !strings.Contains(a.Result, "through this port") {
 		t.Fatalf("own path: %+v", a)
 	}
-	if d.Ports["ether5"] {
+	if d.Off("ether5") {
 		t.Fatal("the port was switched off")
 	}
 }
@@ -247,7 +249,7 @@ func TestOpsCisco(t *testing.T) {
 		ports = append(ports, fmt.Sprintf("GigabitEthernet0/%d", i))
 	}
 	e := newOpsEnv(t, "cisco", &d.Server, ports)
-	if a := e.run(t, disable("GigabitEthernet0/5")); a.Status != "done" || !d.Startup["GigabitEthernet0/5"] {
+	if a := e.run(t, disable("GigabitEthernet0/5")); a.Status != "done" || !d.SavedOff("GigabitEthernet0/5") {
 		t.Fatalf("disable: %+v", a)
 	}
 	if a := e.run(t, `{"op":"port.enable","params":{"port":"GigabitEthernet0/5"}}`); a.Status != "done" {
@@ -356,7 +358,7 @@ func TestOpsPortGuard(t *testing.T) {
 	ctx := context.Background()
 	conf := func(extra string) {
 		t.Helper()
-		if _, err := e.st.AddConfigVersion(ctx, store.ConfigVersion{DeviceID: e.dev, At: e.now, Hash: extra, Content: d.Config + extra}, 0); err != nil {
+		if _, err := e.st.AddConfigVersion(ctx, store.ConfigVersion{DeviceID: e.dev, At: e.now, Hash: extra, Content: d.Exported() + extra}, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -448,6 +450,9 @@ func TestOpsPortGuard(t *testing.T) {
 		t.Fatalf("the other end is behind another port: %v", err)
 	}
 	link(0, printer) // seen behind ether3
+	if _, err := e.st.DeleteDevice(ctx, far); err != nil {
+		t.Fatal(err)
+	}
 
 	// old or missing data
 	e.now = e.now.Add(50 * time.Minute)
@@ -492,7 +497,7 @@ func TestOpsCredential(t *testing.T) {
 	r, a := e.post(cred("port.disable", pw))
 	answers += r.body
 	srv.WaitNotifications()
-	if o := e.op(t, a.ID); o.Status != "done" || !d.Ports["ether5"] {
+	if o := e.op(t, a.ID); o.Status != "done" || !d.Off("ether5") {
 		t.Fatalf("%+v", o)
 	}
 	// a wrong one, and bodies that do not parse but hold it
@@ -557,7 +562,7 @@ func TestOpsOnce(t *testing.T) {
 	// the backup every action starts with waits, so an action surely still
 	// runs when the next request comes
 	fetch := web.FetchConfig
-	defer func() { web.FetchConfig = fetch }()
+	t.Cleanup(func() { web.FetchConfig = fetch }) // after the wait of newOpsEnv
 	var gate atomic.Pointer[chan struct{}]
 	hold := func() func() {
 		c := make(chan struct{})
@@ -646,7 +651,7 @@ func TestOpsOnce(t *testing.T) {
 func TestOpsRestart(t *testing.T) {
 	d := netopstest.NewRouterOS(t)
 	e := newOpsEnv(t, "mikrotik", &d.Server, fivePorts)
-	d.CutPort = "ether5" // it keeps trying to reach the device
+	d.With(func() { d.CutPort = "ether5" }) // it keeps trying to reach the device
 	web.NetOpsTiming.Safety = time.Minute
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()

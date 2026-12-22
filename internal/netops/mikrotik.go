@@ -64,9 +64,12 @@ func (m *mt) ask(cmd string) (string, error) {
 		return "", err
 	}
 	defer s.Close()
-	scr := newScreen()
+	scr := newScreen(maxAnswer, m.close)
 	s.Stdout, s.Stderr = scr, scr
 	err = s.Run(cmd)
+	if scr.tooMuch() {
+		return "", errTooMuch
+	}
 	var noStatus *ssh.ExitMissingError
 	var status *ssh.ExitError
 	if err != nil && !errors.As(err, &noStatus) && !errors.As(err, &status) {
@@ -82,7 +85,7 @@ func (m *mt) do(cmd string) error {
 		return err
 	}
 	if out != "wz-ok" && !strings.HasSuffix(out, "\nwz-ok") {
-		return errors.New("the device answered: " + short(out))
+		return errors.New("the device answered: " + m.j.short(out))
 	}
 	return nil
 }
@@ -99,7 +102,7 @@ func (m *mt) plain(cmd string) error {
 		return errors.New("the login may not update RouterOS: its group needs the policy right")
 	}
 	if notAccepted.MatchString(out) {
-		return errors.New("the device answered: " + short(out))
+		return errors.New("the device answered: " + m.j.short(out))
 	}
 	return nil
 }
@@ -111,7 +114,7 @@ func (m *mt) number(cmd string) (int64, error) {
 	}
 	n, err := strconv.ParseInt(out, 10, 64)
 	if err != nil || n < 0 {
-		return 0, errors.New("the device answered: " + short(out))
+		return 0, errors.New("the device answered: " + m.j.short(out))
 	}
 	return n, nil
 }
@@ -135,7 +138,7 @@ func (m *mt) disabled(qif string) (bool, error) {
 	case "false", "no":
 		return false, nil
 	}
-	return false, errors.New("the device answered: " + short(out))
+	return false, errors.New("the device answered: " + m.j.short(out))
 }
 
 var mtVersion = regexp.MustCompile(`^([0-9]+\.[0-9]+[0-9a-z.]*)( \([a-z -]+\))?$`)
@@ -147,7 +150,7 @@ func (m *mt) version() (string, error) {
 	}
 	x := mtVersion.FindStringSubmatch(out)
 	if x == nil {
-		return "", errors.New("the device does not answer like RouterOS: " + short(out))
+		return "", errors.New("the device does not answer like RouterOS: " + m.j.short(out))
 	}
 	return x[1], nil
 }
@@ -174,7 +177,7 @@ func (m *mt) bootTime() (time.Time, error) {
 	}
 	d, ok := parseMTUptime(out)
 	if !ok {
-		return time.Time{}, errors.New("the uptime cannot be read: " + short(out))
+		return time.Time{}, errors.New("the uptime cannot be read: " + m.j.short(out))
 	}
 	return time.Now().Add(-d), nil
 }
@@ -199,6 +202,23 @@ func (m *mt) from() ([]netip.Addr, error) {
 	}
 	if len(as) == 0 {
 		return nil, errors.New("the device does not tell where this login comes from")
+	}
+	return as, nil
+}
+
+// gateways are the active default gateways. A device that does not tell
+// them just gives none.
+func (m *mt) gateways() ([]netip.Addr, error) {
+	out, err := m.ask(`:foreach i in=[/ip route find where dst-address=0.0.0.0/0 active=yes] do={:put [/ip route get $i gateway]}`)
+	if err != nil {
+		return nil, err
+	}
+	var as []netip.Addr
+	for _, l := range strings.FieldsFunc(out, func(r rune) bool { return r == '\n' || r == ',' || r == ';' }) {
+		a, _, _ := strings.Cut(strings.TrimSpace(l), "%")
+		if ip, err := netip.ParseAddr(a); err == nil {
+			as = append(as, ip.Unmap())
+		}
 	}
 	return as, nil
 }
@@ -254,6 +274,9 @@ func (j *Job) mtPort(ctx context.Context, m *mt) Outcome {
 		return Outcome{Done, "The port " + j.If + " was already " + onOff(want) + "; nothing was changed."}
 	}
 	if !want {
+		if err := j.still(ctx); err != nil {
+			return unchanged("%v", err)
+		}
 		if err := m.do(`/interface ethernet enable [find where name=` + q + `]`); err != nil {
 			j.Log("switching on: %v", err)
 		} else {
@@ -267,7 +290,11 @@ func (j *Job) mtPort(ctx context.Context, m *mt) Outcome {
 	if err != nil {
 		return unchanged("%v", err)
 	}
-	if err := j.Guard(ctx, from); err != nil {
+	gws, err := m.gateways()
+	if err != nil {
+		return unchanged("%v", err)
+	}
+	if err := j.Guard(ctx, Seen{from, gws}); err != nil {
 		return unchanged("%v", err)
 	}
 	// the safety net first: the device puts the port back by itself
@@ -428,7 +455,7 @@ func (m *mt) restart(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	scr := newScreen()
+	scr := newScreen(maxAnswer, m.close)
 	s.Stdout, s.Stderr = scr, scr
 	if err := s.Start(`/system reboot`); err != nil {
 		return err
@@ -436,14 +463,14 @@ func (m *mt) restart(ctx context.Context) error {
 	go func() { _ = s.Wait(); scr.end() }()
 	answered := false
 	scr.wait(ctx, m.j.Time.Command/4, m.j.Time.Quiet, func(bool) bool {
-		if !answered && yesNo.MatchString(scr.since(0)) {
+		if !answered && yesNo.MatchString(scr.since(max(0, scr.len()-256))) {
 			answered = true
 			_, _ = io.WriteString(in, "y\n")
 		}
 		return false
 	})
 	if out := scr.since(0); notAccepted.MatchString(out) {
-		return errors.New("the device answered: " + short(out))
+		return errors.New("the device answered: " + m.j.short(out))
 	}
 	return nil // whether it restarted shows its uptime
 }
@@ -451,6 +478,11 @@ func (m *mt) restart(ctx context.Context) error {
 // mtReboot restarts the device and waits for it; version is what must run
 // afterwards ("" = any).
 func (j *Job) mtReboot(ctx context.Context, m *mt, limit time.Duration, version string) Outcome {
+	if version == "" { // else the download was the first change
+		if err := j.still(ctx); err != nil {
+			return unchanged("%v", err)
+		}
+	}
 	sent := time.Now()
 	if err := m.restart(ctx); err != nil {
 		if version != "" {
@@ -539,12 +571,12 @@ func (j *Job) mtFirmware(ctx context.Context, m *mt, installed string) Outcome {
 		l := strings.ToLower(status)
 		return !strings.Contains(l, "finding") && !strings.Contains(l, "checking") && status != "", nil
 	}) {
-		return unchanged("the check for a new version did not end (%s)", short(status))
+		return unchanged("the check for a new version did not end (%s)", j.short(status))
 	}
-	j.Log("installed %s, offered %s: %s", installed, short(latest), short(status))
+	j.Log("installed %s, offered %s: %s", installed, j.short(latest), j.short(status))
 	switch {
 	case !strings.Contains(strings.ToLower(status), "new version is available"), !ValidVersion(latest):
-		return unchanged("the device offers no new version (%s)", short(status))
+		return unchanged("the device offers no new version (%s)", j.short(status))
 	case j.Version != "" && j.Version != latest:
 		return unchanged("the device offers RouterOS %s, not %s", latest, j.Version)
 	case !newer(latest, installed):
@@ -553,6 +585,9 @@ func (j *Job) mtFirmware(ctx context.Context, m *mt, installed string) Outcome {
 		return unchanged("an update from RouterOS %s to %s changes the major version; do that by hand", installed, latest)
 	}
 	if j.boot, err = m.bootTime(); err != nil {
+		return unchanged("%v", err)
+	}
+	if err := j.still(ctx); err != nil {
 		return unchanged("%v", err)
 	}
 	if err := j.Safety(ctx, "the downloaded RouterOS "+latest+", which is installed when the device restarts next"); err != nil {
@@ -567,11 +602,11 @@ func (j *Job) mtFirmware(ctx context.Context, m *mt, installed string) Outcome {
 		}
 		l := strings.ToLower(status)
 		if strings.Contains(l, "error") || strings.Contains(l, "fail") || strings.Contains(l, "not enough") {
-			return false, errors.New(short(status))
+			return false, errors.New(j.short(status))
 		}
 		return strings.Contains(l, "downloaded, please reboot"), nil
 	}) {
-		return failed("RouterOS %s was not downloaded completely (%s). The device was not restarted. If a package was downloaded, it is installed at the next restart: look under Files.", latest, short(status))
+		return failed("RouterOS %s was not downloaded completely (%s). The device was not restarted. If a package was downloaded, it is installed at the next restart: look under Files.", latest, j.short(status))
 	}
 	j.Log("RouterOS %s downloaded", latest)
 	return j.mtReboot(ctx, m, j.Time.Update, latest)

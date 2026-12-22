@@ -10,8 +10,9 @@ import (
 	"time"
 )
 
-// RouterOS is a fake MikroTik router. Change the fields before the first
-// connection, or through With.
+// RouterOS is a fake MikroTik router. Its server reads the fields from the
+// start on: set them in NewRouterOS, afterwards use (and read) them only
+// inside With.
 type RouterOS struct {
 	Server
 	Ports      map[string]bool // Ethernet port → disabled
@@ -21,6 +22,9 @@ type RouterOS struct {
 	Status     string // after the check for updates ("" = worked out)
 	Free       int64
 	Boot       time.Time
+	Gateway    string // of the active default route (also from DHCP)
+	Endless    string // this command prints without an end
+	Says       string // the answer of :do commands instead of wz-ok
 	From       string // where the device sees the logins come from
 	Config     string // what /export prints
 	AskReboot  bool   // asks "Reboot, yes? [y/N]:"
@@ -38,14 +42,27 @@ type RouterOS struct {
 	downUntil  time.Time
 }
 
-// NewRouterOS starts one with the ports ether1 to ether5.
-func NewRouterOS(t testing.TB) *RouterOS {
+// NewRouterOS starts one with the ports ether1 to ether5; set changes it
+// before that.
+func NewRouterOS(t testing.TB, set ...func(*RouterOS)) *RouterOS {
 	r := &RouterOS{Ports: map[string]bool{"ether1": false, "ether2": false, "ether3": false, "ether4": false, "ether5": false}, Entries: map[string]string{},
 		Version: "7.16.1", Latest: "7.16.2", Free: 100 << 20, Boot: time.Now().Add(-100 * time.Hour), From: "10.0.0.250", Fires: time.Hour,
 		Config: "# software id = X\n/interface bridge add name=bridge1\n/ip address add address=10.0.0.1/24 interface=bridge1\n/ip route add gateway=10.0.0.254\n"}
+	for _, f := range set {
+		f(r)
+	}
 	r.start(t, r)
 	return r
 }
+
+// Off tells whether a port is switched off.
+func (r *RouterOS) Off(port string) bool { r.mu.Lock(); defer r.mu.Unlock(); return r.Ports[port] }
+
+// Left counts the scheduler entries.
+func (r *RouterOS) Left() int { r.mu.Lock(); defer r.mu.Unlock(); return len(r.Entries) }
+
+// Exported is its configuration.
+func (r *RouterOS) Exported() string { r.mu.Lock(); defer r.mu.Unlock(); return r.Config }
 
 // With changes the device under its lock.
 func (r *RouterOS) With(f func()) { r.mu.Lock(); defer r.mu.Unlock(); f() }
@@ -83,6 +100,16 @@ func (r *RouterOS) exec(user, cmd string, ch io.ReadWriter) {
 		return
 	}
 	r.mu.Lock()
+	endless := r.Endless == cmd
+	r.mu.Unlock()
+	if endless {
+		for {
+			if _, err := io.WriteString(ch, strings.Repeat("ether5 ", 2000)); err != nil {
+				return
+			}
+		}
+	}
+	r.mu.Lock()
 	defer r.mu.Unlock()
 	if sub, ok := strings.CutPrefix(cmd, "/system package update "); ok {
 		if r.NoPolicy {
@@ -93,7 +120,9 @@ func (r *RouterOS) exec(user, cmd string, ch io.ReadWriter) {
 		return
 	}
 	if m := rosDo.FindStringSubmatch(cmd); m != nil {
-		if r.change(m[1]) {
+		if r.Says != "" {
+			put("%s", r.Says)
+		} else if r.change(m[1]) {
 			put("wz-ok")
 		} else {
 			put("wz-failed")
@@ -132,6 +161,10 @@ func (r *RouterOS) exec(user, cmd string, ch io.ReadWriter) {
 	case `:foreach i in=[/user active find where via="ssh"] do={:put ([/user active get $i address] . "|" . [/user active get $i name])}`:
 		put("192.0.2.77|somebody")
 		put("%s|%s", r.From, user)
+		return
+	}
+	if cmd == `:foreach i in=[/ip route find where dst-address=0.0.0.0/0 active=yes] do={:put [/ip route get $i gateway]}` {
+		put("%s", r.Gateway)
 		return
 	}
 	if m := rosPortGet.FindStringSubmatch(cmd); m != nil {

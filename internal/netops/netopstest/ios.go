@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// IOS is a fake Cisco switch.
+// IOS is a fake Cisco switch (its fields: see RouterOS).
 type IOS struct {
 	Server
 	Ports     map[string]bool // port → shutdown (running configuration)
@@ -28,23 +28,35 @@ type IOS struct {
 	NoSave    bool
 	NoCancel  int // this many "reload cancel" do nothing
 	Noise     bool
+	Gateway   string
+	Hijack    bool // somebody cancels the restart while the port is chosen
+	Taken     bool // somebody schedules a restart after the first look
 	IOSName   string
 
 	pending   *time.Timer
 	downUntil time.Time
 }
 
-// NewIOS starts one with the ports GigabitEthernet0/1 to 0/5.
-func NewIOS(t testing.TB) *IOS {
+// NewIOS starts one with the ports GigabitEthernet0/1 to 0/5; set changes it
+// before that.
+func NewIOS(t testing.TB, set ...func(*IOS)) *IOS {
 	s := &IOS{Ports: map[string]bool{}, Boot: time.Now().Add(-1000 * time.Hour), From: "10.0.0.250", Privilege: 15, Fires: time.Hour,
 		Extra: "ip default-gateway 10.0.0.254\n", IOSName: "Cisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE11, RELEASE SOFTWARE (fc3)"}
 	for i := 1; i <= 5; i++ {
 		s.Ports[fmt.Sprintf("GigabitEthernet0/%d", i)] = false
 	}
 	s.Startup = maps.Clone(s.Ports)
+	for _, f := range set {
+		f(s)
+	}
 	s.start(t, s)
 	return s
 }
+
+// Off tells whether a port is shut down, SavedOff whether it is in the
+// startup configuration.
+func (s *IOS) Off(port string) bool      { s.mu.Lock(); defer s.mu.Unlock(); return s.Ports[port] }
+func (s *IOS) SavedOff(port string) bool { s.mu.Lock(); defer s.mu.Unlock(); return s.Startup[port] }
 
 // With changes the device under its lock.
 func (s *IOS) With(f func()) { s.mu.Lock(); defer s.mu.Unlock(); f() }
@@ -110,9 +122,11 @@ func uptime(d time.Duration) string {
 func (s *IOS) shell(user string, ch io.ReadWriter) {
 	in := bufio.NewReader(ch)
 	mark := "#"
+	s.mu.Lock()
 	if s.Privilege < 15 {
 		mark = ">"
 	}
+	s.mu.Unlock()
 	mode, port := "", ""
 	put := func(t string) { _, _ = io.WriteString(ch, strings.ReplaceAll(t, "\n", "\r\n")) }
 	put("\nAuthorized users only: ask 10.0.0.9#\n\nSW1" + mark)
@@ -130,7 +144,11 @@ func (s *IOS) shell(user string, ch io.ReadWriter) {
 		case mode == "" && l == "terminal length 0":
 		case mode == "" && l == "show version":
 			out = s.IOSName + "\nROM: Bootstrap\n\nSW1 uptime is " + uptime(time.Since(s.Boot)) + "\nSystem returned to ROM by power-on\n"
-		case mode == "" && l == "show reload":
+		case mode == "" && strings.HasPrefix(l, "show ip route | include "):
+			if s.Gateway != "" {
+				out = "Gateway of last resort is " + s.Gateway + " to network 0.0.0.0\n"
+			}
+		case mode == "" && l == "show reload" || mode == "(config-if)" && l == "do show reload":
 			if s.pending != nil {
 				out = "Reload scheduled for 10:20:30 UTC Tue Dec 22 2026 (in 9 minutes and 58 seconds) by " + user + " on vty0 (10.0.0.250)\nReload reason: Reload Command\n"
 			} else {
@@ -141,6 +159,9 @@ func (s *IOS) shell(user string, ch io.ReadWriter) {
 		case mode == "" && l == "show startup-config":
 			out = s.startup()
 		case mode == "" && l == "show users":
+			if s.Taken {
+				s.pending = time.AfterFunc(time.Hour, func() {})
+			}
 			out = "    Line       User       Host(s)              Idle       Location\n   1 vty 0     other      idle                 00:10:00 192.0.2.77\n*  2 vty 1     " + user + "     idle                 00:00:00 " + s.From + "\n\n  Interface    User               Mode         Idle     Peer Address\n"
 		case mode == "" && strings.HasPrefix(l, "show running-config interface "):
 			n := strings.TrimPrefix(l, "show running-config interface ")
@@ -179,6 +200,10 @@ func (s *IOS) shell(user string, ch io.ReadWriter) {
 		case mode == "(config)" && strings.HasPrefix(l, "interface "):
 			port = strings.TrimPrefix(l, "interface ")
 			mode = "(config-if)"
+			if s.Hijack && s.pending != nil {
+				s.pending.Stop()
+				s.pending = nil
+			}
 		case mode == "(config-if)" && (l == "shutdown" || l == "no shutdown"):
 			if _, known := s.Ports[port]; known && !s.Stuck {
 				s.Ports[port] = l == "shutdown"

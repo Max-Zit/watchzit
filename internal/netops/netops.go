@@ -92,6 +92,12 @@ type Outcome struct {
 	Text   string
 }
 
+// Seen is what the device itself tells about its connections.
+type Seen struct {
+	From     []netip.Addr // where it sees this login come from
+	Gateways []netip.Addr // its default gateways now, also those from DHCP (none: not known)
+}
+
 // Job is one action on one device.
 type Job struct {
 	ID       int64  // names the safety entry on the device
@@ -104,9 +110,14 @@ type Job struct {
 	HostKey  string // must be known already
 	If       string // the port of port.disable and port.enable
 	Version  string // firmware.update: the only version wanted ("" = the one offered)
-	// Guard is asked right before a port is switched off, with the address
-	// (or addresses) the device sees this login come from.
-	Guard func(ctx context.Context, from []netip.Addr) error
+	// Guard is asked right before a port is switched off.
+	Guard func(ctx context.Context, seen Seen) error
+	// Still is asked right before every other first change: may the action
+	// still be done (the token was not revoked meanwhile …)? nil: yes.
+	Still func(ctx context.Context) error
+	// Hide are more texts that must not appear in a message (Password never
+	// does).
+	Hide []string
 	// Safety stores what may be left on the device before it is put there,
 	// and "" when it is certainly gone. After an error nothing is changed.
 	Safety func(ctx context.Context, text string) error
@@ -231,9 +242,35 @@ func (j *Job) cleared(ctx context.Context) {
 	}
 }
 
-// short makes one line of device output for a message.
-func short(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
+// Mask replaces the secrets in a text, the longest first, also written with
+// single spaces or with spaces for tabs and line ends.
+func Mask(text string, secrets ...string) string {
+	var all []string
+	for _, x := range secrets {
+		all = append(all, x, strings.Join(strings.Fields(x), " "))
+	}
+	slices.SortFunc(all, func(a, b string) int { return len(b) - len(a) })
+	for _, x := range slices.Compact(all) {
+		if x != "" {
+			text = strings.ReplaceAll(text, x, "***")
+		}
+	}
+	return text
+}
+
+// still asks Still.
+func (j *Job) still(ctx context.Context) error {
+	if j.Still == nil {
+		return nil
+	}
+	return j.Still(ctx)
+}
+
+// short makes one line of device output for a message. Secrets go before
+// anything is cut: a part of one could not be found any more.
+func (j *Job) short(s string) string {
+	hide := append([]string{string(j.Password)}, j.Hide...)
+	s = Mask(strings.Join(strings.Fields(Mask(s, hide...)), " "), hide...)
 	if r := []rune(s); len(r) > 200 {
 		s = string(r[:200]) + " …"
 	}

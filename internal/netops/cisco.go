@@ -44,7 +44,7 @@ func (j *Job) iosOpen(ctx context.Context) (*ios, error) {
 	if err != nil {
 		return nil, err
 	}
-	x := &ios{j: j, scr: newScreen(), close: done}
+	x := &ios{j: j, scr: newScreen(maxShell, done), close: done}
 	if err := x.start(ctx, c); err != nil {
 		done()
 		return nil, err
@@ -70,7 +70,7 @@ func (x *ios) start(ctx context.Context, c *ssh.Client) error {
 	go func() { _ = s.Wait(); x.scr.end() }()
 	mode := ""
 	if !x.scr.wait(ctx, x.j.Time.Command, x.j.Time.Quiet, func(quiet bool) bool {
-		m := iosPrompt.FindStringSubmatch(lastLine(x.scr.since(0)))
+		m := iosPrompt.FindStringSubmatch(lastLine(x.scr.since(max(0, x.scr.len()-1024))))
 		if m == nil || !quiet {
 			return false
 		}
@@ -130,7 +130,7 @@ func (x *ios) send(ctx context.Context, line string, k promptKind, reload bool) 
 	var bad error
 	ok := x.scr.wait(ctx, x.j.Time.Command, x.j.Time.Quiet, func(quiet bool) bool {
 		if start < 0 {
-			i := strings.Index(x.scr.since(from), line)
+			i := strings.Index(x.scr.part(from, 64<<10), line) // broadcasts may come first
 			if i < 0 {
 				return false
 			}
@@ -151,7 +151,7 @@ func (x *ios) send(ctx context.Context, line string, k promptKind, reload bool) 
 					return bad != nil
 				}
 			}
-			bad = errors.New("the device asks something unexpected: " + short(l))
+			bad = errors.New("the device asks something unexpected: " + x.j.short(l))
 			return true
 		}
 		return false
@@ -159,6 +159,8 @@ func (x *ios) send(ctx context.Context, line string, k promptKind, reload bool) 
 	switch {
 	case bad != nil:
 		return "", bad
+	case x.scr.tooMuch():
+		return "", errTooMuch
 	case !ok && ctx.Err() != nil:
 		return "", ctx.Err()
 	case !ok && start >= 0 && x.scr.isClosed():
@@ -175,22 +177,22 @@ func (x *ios) run(ctx context.Context, line string, k promptKind) (string, error
 	if err != nil {
 		return "", err
 	}
-	if e := iosError(out); e != "" {
+	if e := x.refusal(out); e != "" {
 		return "", errors.New("the device answered: " + e)
 	}
 	return out, nil
 }
 
-// iosError finds a refusal ("% Invalid input …"); it comes first, and a
+// refusal finds a refusal ("% Invalid input …"); it comes first, and a
 // long output (a banner in a configuration) may have such lines too.
-func iosError(out string) string {
+func (x *ios) refusal(out string) string {
 	n := 0
 	for l := range strings.Lines(out) {
 		if n++; n > 6 {
 			break
 		}
 		if strings.HasPrefix(strings.TrimSpace(l), "%") {
-			return short(l)
+			return x.j.short(l)
 		}
 	}
 	return ""
@@ -228,7 +230,7 @@ func (x *ios) system(ctx context.Context) (time.Time, error) {
 	}
 	d, ok := parseIOSUptime(m[1])
 	if !ok {
-		return time.Time{}, errors.New("the uptime cannot be read: " + short(m[1]))
+		return time.Time{}, errors.New("the uptime cannot be read: " + x.j.short(m[1]))
 	}
 	return time.Now().Add(-d), nil
 }
@@ -249,7 +251,7 @@ func (x *ios) pending(ctx context.Context) (bool, error) {
 	case noReload.MatchString(out):
 		return false, nil
 	}
-	return false, errors.New("the device does not tell whether a restart is scheduled: " + short(out))
+	return false, errors.New("the device does not tell whether a restart is scheduled: " + x.j.short(out))
 }
 
 // saved compares the running with the startup configuration.
@@ -309,7 +311,7 @@ func (x *ios) down(ctx context.Context) (bool, error) {
 		l = strings.TrimRight(l, " \n")
 		if n, ok := strings.CutPrefix(l, "interface "); ok {
 			if !cfgbackup.SameCiscoPort(n, x.j.If) {
-				return false, errors.New("the device shows another port: " + short(n))
+				return false, errors.New("the device shows another port: " + x.j.short(n))
 			}
 			found++
 		}
@@ -346,17 +348,47 @@ func (x *ios) from(ctx context.Context) ([]netip.Addr, error) {
 	return as, nil
 }
 
-// apply changes the port in one go.
-func (x *ios) apply(ctx context.Context, cmd string) error {
-	for _, l := range []struct {
-		line string
-		k    promptKind
-	}{{"configure terminal", atConfig}, {"interface " + x.j.If, atInterface}, {cmd, atInterface}, {"end", atExec}} {
-		if _, err := x.run(ctx, l.line, l.k); err != nil {
-			return err
+var iosGateway = regexp.MustCompile(`(?m)^(?:Default gateway is|Gateway of last resort is) ([0-9.]+)`)
+
+// gateways is the default gateway, also one from DHCP. A device that does
+// not tell it just gives none.
+func (x *ios) gateways(ctx context.Context) ([]netip.Addr, error) {
+	out, err := x.send(ctx, "show ip route | include Default gateway|Gateway of last resort", atExec, false)
+	if err != nil {
+		return nil, err
+	}
+	var as []netip.Addr
+	for _, m := range iosGateway.FindAllStringSubmatch(out, -1) {
+		if ip, err := netip.ParseAddr(m[1]); err == nil {
+			as = append(as, ip)
 		}
 	}
-	return nil
+	return as, nil
+}
+
+// apply changes the port in one go. armed: right before it is shut down the
+// restart must still be scheduled (somebody else may have cancelled it).
+func (x *ios) apply(ctx context.Context, cmd string, armed bool) error {
+	if _, err := x.run(ctx, "configure terminal", atConfig); err != nil {
+		return err
+	}
+	if _, err := x.run(ctx, "interface "+x.j.If, atInterface); err != nil {
+		return err
+	}
+	if armed {
+		out, err := x.run(ctx, "do show reload", atInterface)
+		if err != nil {
+			return err
+		}
+		if !hasReload.MatchString(out) {
+			return errors.New("the restart is not scheduled any more: " + x.j.short(out))
+		}
+	}
+	if _, err := x.run(ctx, cmd, atInterface); err != nil {
+		return err
+	}
+	_, err := x.run(ctx, "end", atExec)
+	return err
 }
 
 // save writes the running configuration to the startup configuration.
@@ -366,7 +398,7 @@ func (x *ios) save(ctx context.Context) error {
 		return err
 	}
 	if !strings.Contains(out, "[OK]") {
-		return errors.New("the device answered: " + short(out))
+		return errors.New("the device answered: " + x.j.short(out))
 	}
 	return nil
 }
@@ -408,7 +440,10 @@ func (j *Job) iosPort(ctx context.Context, x *ios) Outcome {
 		return Outcome{Done, "The port " + j.If + " was already " + onOff(want) + "; nothing was changed."}
 	}
 	if !want {
-		if err := x.apply(ctx, "no shutdown"); err != nil {
+		if err := j.still(ctx); err != nil {
+			return unchanged("%v", err)
+		}
+		if err := x.apply(ctx, "no shutdown", false); err != nil {
 			j.Log("switching on: %v", err)
 		} else {
 			j.Log("port %s switched on", j.If)
@@ -421,8 +456,18 @@ func (j *Job) iosPort(ctx context.Context, x *ios) Outcome {
 	if err != nil {
 		return unchanged("%v", err)
 	}
-	if err := j.Guard(ctx, from); err != nil {
+	gws, err := x.gateways(ctx)
+	if err != nil {
 		return unchanged("%v", err)
+	}
+	if err := j.Guard(ctx, Seen{from, gws}); err != nil {
+		return unchanged("%v", err)
+	}
+	// a restart scheduled by somebody else meanwhile would be cancelled later
+	if p, err := x.pending(ctx); err != nil {
+		return unchanged("%v", err)
+	} else if p {
+		return unchanged("a restart is already scheduled on the device (show reload)")
 	}
 	// the safety net first: a restart brings the saved configuration back
 	end := time.Now().Add(j.Time.Safety)
@@ -443,7 +488,7 @@ func (j *Job) iosPort(ctx context.Context, x *ios) Outcome {
 	if ctx.Err() != nil {
 		return failed("stopped")
 	}
-	if err := x.apply(ctx, "shutdown"); err != nil {
+	if err := x.apply(ctx, "shutdown", true); err != nil {
 		j.Log("switching off: %v", err)
 	} else {
 		j.Log("port %s switched off; checking over a new connection", j.If)
@@ -557,9 +602,12 @@ func (j *Job) iosCheckOn(ctx context.Context) Outcome {
 }
 
 func (j *Job) iosReboot(ctx context.Context, x *ios) Outcome {
+	if err := j.still(ctx); err != nil {
+		return unchanged("%v", err)
+	}
 	sent := time.Now()
 	if out, err := x.send(ctx, "reload", atExec, true); err == nil {
-		return unchanged("the device did not accept the restart (%s)", short(out))
+		return unchanged("the device did not accept the restart (%s)", j.short(out))
 	} else if !errors.Is(err, errClosed) {
 		if ctx.Err() != nil {
 			return failed("stopped")
