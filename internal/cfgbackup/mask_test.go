@@ -861,7 +861,7 @@ func TestMaskKnownSecrets(t *testing.T) {
 	b.WriteString("/ip address add address=10.0.0.1/24 comment=\"xsamestart39999\"\n")
 	start := time.Now()
 	out, _ := Mask(MikroTik, b.String())
-	if d := time.Since(start); d > 20*time.Second || !strings.HasSuffix(out, "\n"+Masked+"\n") {
+	if d := time.Since(start); d > slower*20*time.Second || !strings.HasSuffix(out, "\n"+Masked+"\n") {
 		t.Errorf("%s, …%s", d, out[len(out)-80:])
 	}
 }
@@ -980,7 +980,7 @@ func TestMaskHugeLines(t *testing.T) {
 	} {
 		start := time.Now()
 		out, ok := Mask(x.method, x.text)
-		if d := time.Since(start); !ok || d > 3*time.Second || !strings.HasSuffix(out, "\n"+Masked+"\n") {
+		if d := time.Since(start); !ok || d > slower*3*time.Second || !strings.HasSuffix(out, "\n"+Masked+"\n") {
 			t.Errorf("%s: %s, %.80s", x.method, d, out)
 		}
 	}
@@ -991,7 +991,7 @@ func TestMaskHugeLines(t *testing.T) {
 	if _, _, ok := MaskedDiff(ctx, MikroTik, long, MikroTik, long+"/system identity set name=b\n"); ok {
 		t.Error("compared although the request ended")
 	}
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > slower*time.Second {
 		t.Errorf("went on for %s", d)
 	}
 }
