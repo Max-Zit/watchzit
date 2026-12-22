@@ -3,6 +3,7 @@ package cfgbackup
 import (
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -15,12 +16,18 @@ type PortUse struct {
 	LAG    bool           // a member of a link aggregation
 	Uplink bool           // the way out: DHCP or PPPoE client, or on the WAN list
 	Addrs  []netip.Prefix // addresses on the port or on a VLAN over it
+	Over   []string       // the VLAN (macvlan, VRRP) interfaces on the port, also VLAN in VLAN
+	// WAN: the port is in a bridge or VLAN with the way out on these
+	// interfaces (DHCP or PPPoE client, or on the WAN list)
+	WAN []string
 }
 
-// Route is a static route with a gateway address.
+// Route is a static route: over a gateway address, an interface or both;
+// with neither (a blackhole) the way is not known.
 type Route struct {
 	Dst netip.Prefix
 	Via netip.Addr
+	If  string
 }
 
 // Complete tells whether a configuration was read to its end and is no
@@ -43,6 +50,7 @@ func Complete(method, text string) bool {
 // mtItem is an "add" or "set" line of a RouterOS export.
 type mtItem struct {
 	section string
+	add     bool
 	f       map[string]string
 }
 
@@ -63,7 +71,7 @@ func mtItems(text string) []mtItem {
 			section, line = line[:i], line[i+1:]
 		}
 		if f := fields(line); len(f) > 0 && f["disabled"] != "yes" {
-			out = append(out, mtItem{section, f})
+			out = append(out, mtItem{section, strings.HasPrefix(line, "add "), f})
 		}
 	}
 	return out
@@ -83,15 +91,17 @@ func UseOf(method, text, port string) PortUse {
 func mikrotikUse(text, port string) PortUse {
 	var u PortUse
 	items := mtItems(text)
-	// the port and the interfaces that run over it (VLAN in VLAN too)
-	names := []string{port}
-	for i := 0; i < len(names); i++ {
-		for _, it := range items {
-			if n := it.f["name"]; n != "" && it.f["interface"] == names[i] && strings.HasPrefix(it.section, "/interface") && !slices.Contains(names, n) {
-				names = append(names, n)
-				if s := it.section; s != "/interface vlan" && s != "/interface macvlan" && s != "/interface vrrp" {
-					u.Uplink = true // a PPPoE, PPTP … client over the port
-				}
+	names, client := mtOver(items, port)
+	u.Uplink, u.Over = client, names[1:]
+	// the bridges the port (or a VLAN on it) is in
+	for _, it := range items {
+		if it.section != "/interface bridge port" || !slices.Contains(names, it.f["interface"]) || it.f["bridge"] == "" {
+			continue
+		}
+		on, client := mtOver(items, it.f["bridge"])
+		for _, n := range on {
+			if (client || mtWayOut(items, n)) && !slices.Contains(u.WAN, n) {
+				u.WAN = append(u.WAN, n)
 			}
 		}
 	}
@@ -102,40 +112,120 @@ func mikrotikUse(text, port string) PortUse {
 		if !slices.Contains(names, it.f["interface"]) {
 			continue
 		}
-		switch it.section {
-		case "/ip dhcp-client", "/ipv6 dhcp-client":
-			u.Uplink = true
-		case "/interface list member":
-			u.Uplink = u.Uplink || strings.EqualFold(it.f["list"], "WAN")
-		case "/ip address", "/ipv6 address":
+		if it.section == "/ip address" || it.section == "/ipv6 address" {
 			if p, err := netip.ParsePrefix(it.f["address"]); err == nil {
 				u.Addrs = append(u.Addrs, p)
 			}
 		}
 	}
+	u.Uplink = u.Uplink || slices.ContainsFunc(names, func(n string) bool { return mtWayOut(items, n) })
 	return u
+}
+
+// mtVLAN are the sections of interfaces that run over another one and
+// carry its traffic.
+var mtVLAN = []string{"/interface vlan", "/interface macvlan", "/interface vrrp"}
+
+// mtOver lists an interface and those that run over it (VLAN in VLAN too);
+// client: a PPPoE, PPTP … client does.
+func mtOver(items []mtItem, name string) (names []string, client bool) {
+	names = []string{name}
+	for i := 0; i < len(names); i++ {
+		for _, it := range items {
+			n := it.f["name"]
+			if n == "" || it.f["interface"] != names[i] || !strings.HasPrefix(it.section, "/interface") || slices.Contains(names, n) {
+				continue
+			}
+			if !slices.Contains(mtVLAN, it.section) {
+				client = true
+				continue
+			}
+			names = append(names, n)
+		}
+	}
+	return names, client
+}
+
+// mtWayOut: a DHCP client runs on the interface, or it is on the WAN list.
+func mtWayOut(items []mtItem, name string) bool {
+	return slices.ContainsFunc(items, func(it mtItem) bool {
+		return it.f["interface"] == name && (it.section == "/ip dhcp-client" || it.section == "/ipv6 dhcp-client" ||
+			it.section == "/interface list member" && strings.EqualFold(it.f["list"], "WAN"))
+	})
+}
+
+// Parents gives for each VLAN (macvlan, VRRP) interface of a RouterOS
+// configuration the interface it runs over. On Cisco the name tells: a
+// subinterface is named after its port.
+func Parents(method, text string) map[string]string {
+	out := map[string]string{}
+	if method != MikroTik {
+		return out
+	}
+	for _, it := range mtItems(text) {
+		if n, p := it.f["name"], it.f["interface"]; n != "" && p != "" && slices.Contains(mtVLAN, it.section) {
+			out[n] = p
+		}
+	}
+	return out
+}
+
+// Dynamic tells whether the device learns routes from others (OSPF, BGP,
+// RIP, EIGRP, IS-IS): its static routes are then not the whole story.
+func Dynamic(method, text string) bool {
+	switch method {
+	case MikroTik:
+		// only what was added: the export has the default BGP template too
+		return slices.ContainsFunc(mtItems(text), func(it mtItem) bool {
+			p, _, _ := strings.Cut(strings.TrimPrefix(it.section, "/routing "), " ")
+			return it.add && strings.HasPrefix(it.section, "/routing ") && slices.Contains([]string{"ospf", "ospf-v3", "bgp", "rip", "ripng", "isis", "eigrp"}, p)
+		})
+	case Cisco:
+		for line := range strings.Lines(text) {
+			f := strings.Fields(line)
+			if strings.HasPrefix(line, "router ") && len(f) > 1 && slices.Contains([]string{"ospf", "ospfv3", "bgp", "rip", "eigrp", "isis", "iso-igrp", "odr"}, f[1]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ciscoUse matches the port by its full name or its short one (Gi0/1).
 func ciscoUse(text, port string) PortUse {
 	var u PortUse
 	in := false
+	svi := ""             // the VLAN interface being read
+	var wan []string      // VLAN interfaces with the way out
+	vlans := newVLANSet() // of the port
 	for line := range strings.Lines(text) {
 		line = strings.TrimRight(line, " \r\n")
 		if n, ok := strings.CutPrefix(line, "interface "); ok {
-			base, _, _ := strings.Cut(n, ".") // a subinterface is on the port too
+			base, _, sub := strings.Cut(n, ".") // a subinterface is on the port too
 			in = SameCiscoPort(base, port)
+			if in && sub {
+				u.Over = append(u.Over, n)
+			}
+			svi = ""
+			if strings.HasPrefix(n, "Vlan") {
+				svi = n
+			}
 			continue
 		}
 		if !strings.HasPrefix(line, " ") {
-			in = false
+			in, svi = false, ""
 			continue
 		}
 		f := strings.Fields(line)
+		if svi != "" && (strings.HasPrefix(line, " ip address dhcp") || strings.HasPrefix(line, " pppoe") || strings.HasPrefix(line, " dialer")) {
+			wan = append(wan, svi)
+		}
 		if !in || len(f) < 2 {
 			continue
 		}
 		switch f[0] {
+		case "switchport":
+			vlans.line(f[1:])
 		case "channel-group":
 			u.LAG = true
 		case "pppoe", "pppoe-client", "dialer":
@@ -153,7 +243,63 @@ func ciscoUse(text, port string) PortUse {
 			}
 		}
 	}
+	for _, n := range wan {
+		if vlans.has(strings.TrimPrefix(n, "Vlan")) && !slices.Contains(u.WAN, n) {
+			u.WAN = append(u.WAN, n)
+		}
+	}
 	return u
+}
+
+// vlanSet are the VLANs of an IOS switch port.
+type vlanSet struct {
+	access  []string // the access VLAN (1 unless set), the voice VLAN
+	trunk   bool
+	allowed string // of a trunk ("" = all)
+}
+
+func newVLANSet() *vlanSet { return &vlanSet{access: []string{"1"}} }
+
+// line reads the words after "switchport".
+func (v *vlanSet) line(f []string) {
+	switch s := strings.Join(f, " "); {
+	case len(f) == 3 && strings.HasPrefix(s, "access vlan "):
+		v.access[0] = f[2]
+	case len(f) == 3 && strings.HasPrefix(s, "voice vlan "):
+		v.access = append(v.access, f[2])
+	case strings.HasPrefix(s, "mode ") && s != "mode access":
+		v.trunk = true // trunk, dynamic …
+	case strings.HasPrefix(s, "trunk allowed vlan "):
+		v.allowed += "," + strings.TrimPrefix(strings.TrimPrefix(s, "trunk allowed vlan "), "add ")
+	}
+}
+
+func (v *vlanSet) has(id string) bool {
+	if slices.Contains(v.access, id) {
+		return true
+	}
+	if !v.trunk {
+		return false
+	}
+	if v.allowed == "" {
+		return true
+	}
+	n, err := strconv.Atoi(id)
+	for _, r := range strings.Split(v.allowed[1:], ",") {
+		a, b, more := strings.Cut(r, "-")
+		if !more {
+			b = a
+		}
+		lo, err1 := strconv.Atoi(a)
+		hi, err2 := strconv.Atoi(b)
+		if err != nil || (err1 != nil || err2 != nil) && r != "none" {
+			return true // all, except …: not worked out
+		}
+		if err1 == nil && lo <= n && n <= hi {
+			return true
+		}
+	}
+	return false
 }
 
 // SameCiscoPort compares two names of an IOS port: GigabitEthernet0/1 and
@@ -175,15 +321,23 @@ func splitPort(s string) (kind, num string) {
 	return strings.ToLower(strings.TrimSpace(s[:i])), s[i:]
 }
 
-// Gateways lists the static routes that have a gateway address.
+// Gateways lists the static routes.
 func Gateways(method, text string) []Route {
 	var out []Route
 	add := func(dst, via string) {
 		p, err := netip.ParsePrefix(dst)
-		via, _, _ = strings.Cut(via, "%")
-		if g, err2 := netip.ParseAddr(via); err == nil && err2 == nil {
-			out = append(out, Route{p.Masked(), g})
+		if err != nil {
+			return
 		}
+		via, _, _ = strings.Cut(via, "@") // the routing table
+		a, ifn, _ := strings.Cut(via, "%")
+		r := Route{Dst: p.Masked(), If: ifn}
+		if g, err := netip.ParseAddr(a); err == nil {
+			r.Via = g.Unmap()
+		} else {
+			r.If = via
+		}
+		out = append(out, r)
 	}
 	switch method {
 	case MikroTik:
@@ -216,12 +370,13 @@ func Gateways(method, text string) []Route {
 				if !ok {
 					continue // in a VRF: not the way of the management
 				}
-				for _, g := range f[4:min(len(f), 6)] { // an interface name may come first
-					if _, err := netip.ParseAddr(g); err == nil {
-						add(p.String(), g)
-						break
+				via := f[4] // an address, or an interface and maybe an address
+				if len(f) > 5 {
+					if _, err := netip.ParseAddr(f[5]); err == nil {
+						via = f[5] + "%" + f[4]
 					}
 				}
+				add(p.String(), via)
 			}
 		}
 	}
