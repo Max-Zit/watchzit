@@ -1,0 +1,532 @@
+package cfgbackup
+
+import (
+	"math/rand/v2"
+	"strings"
+	"testing"
+)
+
+// Made-up configurations in the form real devices give them. Every secret
+// contains SeCr, so no test can overlook one; the numbers tell them apart.
+const (
+	mtSample = `# model = RB750Gr3
+# serial number = HC10000AAAA
+/interface bridge add name=bridge1 comment="LAN bridge"
+/interface ethernet set [ find default-name=ether1 ] comment="uplink to ISP" name=ether1-wan
+/interface wireguard add listen-port=13231 name=wg1 private-key="aSeCr01aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa="
+/interface wireguard peers add allowed-address=10.9.0.2/32 interface=wg1 preshared-key="bSeCr02bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb=" public-key="Pub1ccccccccccccccccccccccccccccccccccccccc="
+/interface wireless security-profiles set [ find default=yes ] supplicant-identity=MikroTik wpa2-pre-shared-key=SeCr03-wlan
+/interface wifi security add authentication-types=wpa2-psk,wpa3-psk name=sec1 passphrase="SeCr04 with \"quotes\" and \\"
+/interface wifi add configuration.mode=ap .ssid=Office name=wifi1 security.authentication-types=wpa2-psk .passphrase=SeCr05x
+/interface l2tp-client add connect-to=vpn.example.com ipsec-secret="SeCr06 = tricky password=x" name=l2tp1 password=SeCr07 use-ipsec=yes user=branch
+/interface pppoe-client add interface=ether1-wan name=pppoe1 password="SeCr08\$\"x" user=isp@example.com
+/interface lte apn add apn=internet password=SeCr09 user=web
+/interface lte set [ find default-name=lte1 ] pin=SeCr10
+/ip hotspot user add name=v11 password=SeCr11v
+/ip ipsec identity add peer=peer1 secret="SeCr12"
+/ip ipsec identity add comment="old psk SeCr13" peer=peer2 secret=SeCr14
+/ip firewall nat add action=dst-nat chain=dstnat comment="web server" dst-port=443 protocol=tcp to-addresses=192.168.1.10
+/ip firewall mangle add action=mark-routing chain=prerouting new-routing-mark=isp2 passthrough=yes
+/ppp secret add name=bob password=SeCr15 profile=default-encryption
+/ppp profile add name=p1 on-up=":log info SeCr16"
+/snmp community set [ find default=yes ] name=SeCr17
+/snmp community add addresses=10.0.0.0/8 authentication-password=SeCr18 encryption-password=SeCr19 name=SeCr20
+/snmp set contact=noc@example.com enabled=yes trap-community=SeCr21
+/system script add name=fetch source="/tool fetch url=\"https://x.example.com/\?t=SeCr22\"\r\
+    \n:global p \"SeCr23\"\r\
+    \n"
+/system scheduler add interval=1d name=nightly on-event="/tool e-mail send body=SeCr24" start-time=03:00:00
+/tool netwatch add down-script="SeCr25" host=1.1.1.1 up-script=SeCr26
+/tool e-mail set from=noc@example.com password=SeCr27 server=10.0.0.5 user=noc
+/radius add address=10.0.0.6 secret=SeCr28 service=login
+/user-manager user add name=carol password=SeCr29 shared-users=1
+/user-manager router add name=ap1 shared-secret=SeCr30
+/routing bgp connection add name=b1 remote.address=10.0.0.7 tcp-md5-key=SeCr31
+/routing ospf interface-template add auth-id=1 auth-key=SeCr32 interfaces=ether2
+/container envs add key=DB_PASS list=app value=SeCr33
+/container config set registry-url=https://bob:SeCr34@registry.example.com username=bob
+/ip dns static add name=t.example.com text="v=SeCr35" type=TXT
+/system identity set name=core-1
+/zerotier set zt1 identity="ab12:0:SeCr37"
+/user group add name=ops policy="local,ssh,read,!write,!password,!sensitive"
+nonsense SeCr38
+/tool unknown add form SeCr36="x
+`
+	fgSample = `#config-version=FGT60F-7.2.5-FW-build1517-230606:opmode=0:vdom=0:user=admin
+#private-encryption-key=SeCr01
+config system global
+    set hostname "fw-1"
+    set admin-server-cert "Fortinet_Factory"
+end
+config system interface
+    edit "wan1"
+        set ip 203.0.113.2 255.255.255.0
+        set password ENC SeCr02aaaa==
+        set description "ISP line, pppoe password SeCr03"
+    next
+end
+config system admin
+    edit "admin"
+        set accprofile "super_admin"
+        set password ENC SeCr04bbbb
+    next
+end
+config system snmp community
+    edit 1
+        set name "SeCr05"
+        config hosts
+            edit 1
+                set ip 10.0.0.9 255.255.255.255
+            next
+        end
+        set events cpu-high
+    next
+end
+config system snmp user
+    edit "mon"
+        set auth-pwd ENC SeCr06
+        set priv-pwd ENC SeCr07
+    next
+end
+config vpn ipsec phase1-interface
+    edit "branch"
+        set interface "wan1"
+        set keylife 28800
+        set psksecret ENC SeCr08cccc
+        set remote-gw 198.51.100.7
+    next
+    edit "plain"
+        set psksecret "SeCr09 with \"quote\" x"
+        set group-authentication-secret SeCr10
+    next
+end
+config vpn certificate local
+    edit "web"
+        set password ENC SeCr11
+        set private-key "-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIIFSeCr12
+set status enable
+-----END ENCRYPTED PRIVATE KEY-----"
+        set certificate "-----BEGIN CERTIFICATE-----
+MIIDSeCr13
+-----END CERTIFICATE-----"
+    next
+end
+config user radius
+    edit "nps"
+        set server "10.0.0.6"
+        set secret ENC SeCr14
+    next
+end
+config user tacacs+
+    edit "t"
+        set key ENC SeCr25
+    next
+end
+config user fortitoken
+    edit "FTKMOB1"
+        set activation-code "SeCr26"
+    next
+end
+config user local
+    edit "bob"
+        set type password
+        set passwd ENC SeCr15
+    next
+end
+config wireless-controller vap
+    edit "guest"
+        set ssid "Guest"
+        set passphrase ENC SeCr16
+        set sae-password "SeCr17"
+    next
+end
+config system automation-action
+    edit "hook"
+        set uri "hooks.example.com/SeCr18"
+        set http-body "{\"text\": \"SeCr19\"}"
+        config http-headers
+            edit 1
+                set key "Authorization"
+                set value "Bearer SeCr20"
+            next
+        end
+    next
+end
+config system replacemsg admin "pre_admin-disclaimer-text"
+    set buffer "multi
+SeCr21 line"
+end
+config router bgp
+    set as 65000
+    config neighbor
+        edit "10.0.0.7"
+            set password ENC SeCr22
+        next
+    end
+end
+config firewall policy
+    edit 1
+        set name "lan to wan"
+        set uuid 11111111-2222-3333-4444-555555555555
+        set srcintf "lan" "dmz"
+        set action accept
+        set comments "Guest: SeCr23!x"
+    next
+end
+garbage SeCr24
+`
+	ciSample = `version 15.2
+service password-encryption
+hostname sw-core
+!
+enable secret 5 $1$SeCr$01
+enable password 7 SeCr02
+!
+username admin privilege 15 secret 9 $9$SeCr03
+username bob password 0 SeCr04 with secret words
+aaa new-model
+aaa authentication login default group tacacs+ local
+!
+crypto pki trustpoint TP-self-signed-1
+ enrollment selfsigned
+ rsakeypair TP-self-signed-1
+!
+crypto pki certificate chain TP-self-signed-1
+ certificate self-signed 01
+  30820330 30820218 A0030201 02020101 300D0609 2A864886 F70D0101 05050030
+  5EC40500 SeCr05
+  	quit
+!
+key chain EIGRP
+ key 1
+  key-string 7 SeCr06
+crypto isakmp policy 10
+ encryption aes 256
+ hash md5
+ authentication pre-share
+crypto isakmp key SeCr07 address 198.51.100.7
+crypto isakmp key 6 SeCr08 hostname peer.example.com
+crypto ikev2 keyring KR
+ peer branch
+  address 198.51.100.8
+  pre-shared-key local SeCr09
+  pre-shared-key remote 0 SeCr10
+!
+crypto key pubkey-chain rsa
+ named-key peer.example.com
+  key-string
+   30819F30 0D06092A SeCr11
+   quit
+interface GigabitEthernet0/1
+ description uplink to ISP
+ ip address 10.0.0.1 255.255.255.0
+ ip ospf message-digest-key 1 md5 7 SeCr12
+ ip ospf authentication message-digest
+ ip ospf authentication-key SeCr13
+ standby 1 authentication SeCr14
+ standby 2 authentication md5 key-string 7 SeCr15
+ ip nhrp authentication SeCr16
+ passive-interface Vlan10
+interface Dialer1
+ ppp authentication chap pap callin
+ ppp chap hostname isp
+ ppp chap password 7 SeCr17
+ ppp pap sent-username isp password 7 SeCr18
+interface GigabitEthernet0/2
+ description guest wifi password SeCr19
+router bgp 65000
+ neighbor 10.0.0.7 password 7 SeCr20
+ neighbor 10.0.0.7 send-community both
+snmp-server community SeCr21 RO 10
+snmp-server community SeCr22 view V RW NAMEDACL
+snmp-server location Server room
+snmp-server host 10.0.0.9 version 2c SeCr23  cpu
+snmp-server host 10.0.0.9 vrf Mgmt version 3 priv SeCr24
+snmp-server user mon grp v3 auth sha SeCr25 priv aes 128 SeCr26
+snmp-server enable traps snmp authentication linkdown
+tacacs-server host 10.0.0.6 key 7 SeCr27
+tacacs server T1
+ address ipv4 10.0.0.6
+ key SeCr28
+radius-server host 10.0.0.6 auth-port 1812 acct-port 1813 key 7 SeCr29
+radius server R1
+ key 1234SeCr30
+aaa server radius dynamic-author
+ client 10.0.0.6 server-key 7 SeCr31
+ntp authentication-key 1 md5 SeCr32 7
+ntp trusted-key 1
+vtp password SeCr33
+archive
+ path ftp://bob:SeCr34@10.0.0.5/cfg
+wlan guest 1 guest
+ security wpa psk set-key ascii 0 SeCr35
+event manager environment _mail SeCr41
+event manager applet X
+ action 1.0 cli command "username x secret SeCr36"
+banner motd ^C
+Call us, door code SeCr37
+^C
+banner login #one line SeCr38#
+line vty 0 4
+ password 7 SeCr39
+ login authentication default
+some-new-command token SeCr40
+end
+`
+)
+
+// noSecret fails when a planted secret is left.
+func noSecret(t *testing.T, what, text string) {
+	t.Helper()
+	if i := strings.Index(text, "SeCr"); i >= 0 {
+		t.Errorf("%s shows a secret: …%s…", what, text[max(0, i-60):min(len(text), i+20)])
+	}
+}
+
+// TestMaskSamples: no planted secret is left, and the lines that matter
+// stay readable.
+func TestMaskSamples(t *testing.T) {
+	for _, x := range []struct {
+		method, text string
+		keep         []string
+	}{
+		{MikroTik, mtSample, []string{
+			"# serial number = HC10000AAAA",
+			`/interface ethernet set [ find default-name=ether1 ] comment="uplink to ISP" name=ether1-wan`,
+			"/interface wireguard add listen-port=13231 name=wg1 private-key=[masked]",
+			`preshared-key=[masked] public-key="Pub1`,
+			`/interface wifi security add authentication-types=wpa2-psk,wpa3-psk name=sec1 passphrase=[masked]`,
+			"configuration.mode=ap .ssid=Office name=wifi1 security.authentication-types=wpa2-psk .passphrase=[masked]",
+			"ipsec-secret=[masked] name=l2tp1 password=[masked] use-ipsec=yes user=branch",
+			`comment=[masked] peer=peer2 secret=[masked]`,
+			`/ip firewall nat add action=dst-nat chain=dstnat comment="web server" dst-port=443 protocol=tcp to-addresses=192.168.1.10`,
+			"new-routing-mark=isp2 passthrough=yes",
+			"/ppp secret add name=bob password=[masked] profile=default-encryption",
+			"/snmp community set [ find default=yes ] name=[masked]",
+			"/system script add name=fetch source=[masked]",
+			"on-event=[masked] start-time=03:00:00",
+			"/system identity set name=core-1",
+			`policy="local,ssh,read,!write,!password,!sensitive"`,
+		}},
+		{FortiGate, fgSample, []string{
+			"#config-version=FGT60F-7.2.5",
+			`    set hostname "fw-1"`,
+			`    set admin-server-cert "Fortinet_Factory"`,
+			"        set ip 203.0.113.2 255.255.255.0",
+			"        set password ENC [masked]",
+			"        set description [masked]",
+			"        set name [masked]",
+			"        set keylife 28800",
+			"        set psksecret ENC [masked]",
+			"        set private-key [masked]",
+			`        set srcintf "lan" "dmz"`,
+			"        set uuid 11111111-2222-3333-4444-555555555555",
+			`        set name "lan to wan"`,
+		}},
+		{Cisco, ciSample, []string{
+			"service password-encryption",
+			"enable secret [masked]",
+			"username admin privilege 15 [masked]",
+			"aaa authentication login default group tacacs+ local",
+			" certificate self-signed 01 [masked]",
+			" key 1", "  key-string [masked]",
+			" authentication pre-share", " hash md5",
+			"crypto isakmp key [masked] address 198.51.100.7",
+			" ip ospf authentication message-digest",
+			" ip ospf message-digest-key [masked]",
+			" description uplink to ISP",
+			" ppp authentication chap pap callin",
+			" neighbor 10.0.0.7 send-community both",
+			"snmp-server community [masked] RO 10",
+			"snmp-server host 10.0.0.9 [masked]",
+			"snmp-server enable traps snmp authentication linkdown",
+			"tacacs-server host 10.0.0.6 key [masked]",
+			" key [masked]", "banner motd [masked]", "line vty 0 4", " login authentication default", "end",
+		}},
+	} {
+		out, ok := Mask(x.method, x.text)
+		if !ok {
+			t.Fatalf("%s: not masked", x.method)
+		}
+		noSecret(t, x.method, out)
+		for _, k := range x.keep {
+			if !strings.Contains("\n"+out, k) {
+				t.Errorf("%s lost %q", x.method, k)
+			}
+		}
+		if t.Failed() {
+			t.Logf("%s\n", out)
+		}
+		// also when the end is cut off anywhere (4 MB limit)
+		for n := 1; n < len(x.text); n += 7 {
+			if out, ok := Mask(x.method, x.text[:n]); ok {
+				noSecret(t, x.method+" cut", out)
+			}
+		}
+		// each line replaced, one at a time: what the new line shows of
+		// the secret is only [masked]
+		lines, hidden, ok := MaskedDiff(x.method, x.text, x.method, strings.ReplaceAll(x.text, "SeCr", "SeCrNEW"))
+		if !ok || !hidden {
+			t.Errorf("%s: changed secrets not reported (ok %v)", x.method, ok)
+		}
+		for _, l := range lines {
+			if l.Op != ' ' {
+				t.Errorf("%s: a changed secret shows as %c %s", x.method, l.Op, l.Text)
+			}
+		}
+	}
+}
+
+// TestMaskedDiff: visible changes show, secrets stay hidden, a change of
+// only a secret is reported as hidden.
+func TestMaskedDiff(t *testing.T) {
+	old := "/system identity set name=a\n/ppp secret add name=bob password=SeCr0001 profile=p\n/ip address add address=10.0.0.1/24 interface=ether1\n"
+	text := func(a, b string) (string, bool) {
+		t.Helper()
+		ls, hidden, ok := MaskedDiff(MikroTik, a, MikroTik, b)
+		if !ok {
+			t.Fatal("not compared")
+		}
+		s, _ := DiffText(Context(ls, 0), 1<<16)
+		noSecret(t, "comparison", s)
+		return s, hidden
+	}
+	if s, hidden := text(old, strings.Replace(old, "name=a", "name=b", 1)); hidden || s != "- /system identity set name=a\n+ /system identity set name=b\n...\n" && s != "+ /system identity set name=b\n- /system identity set name=a\n...\n" {
+		t.Fatalf("%v %q", hidden, s)
+	}
+	if s, hidden := text(old, strings.Replace(old, "SeCr0001", "SeCr0002", 1)); !hidden || s != "...\n" {
+		t.Fatalf("%v %q", hidden, s)
+	}
+	// both at once on one line: shown, the password masked
+	if s, hidden := text(old, strings.Replace(old, "bob password=SeCr0001", "eve password=SeCr0002", 1)); hidden || !strings.Contains(s, "+ /ppp secret add name=eve password=[masked] profile=p") {
+		t.Fatalf("%v %q", hidden, s)
+	}
+	// a secret of the old version stands in a comment of the new one
+	if s, _ := text(old, "/system identity set name=a\n/ip address add address=10.0.0.1/24 comment=\"was SeCr0001\" interface=ether1\n"); !strings.Contains(s, "+ [masked]") {
+		t.Fatalf("%q", s)
+	}
+	// a secret that spans lines and changes only in its middle
+	key := func(x string) string {
+		return "config vpn certificate local\n edit \"a\"\n  set private-key \"-----BEGIN PRIVATE KEY-----\nAAAA\n" + x + "\nBBBB\n-----END PRIVATE KEY-----\"\n next\nend\n"
+	}
+	ls, hidden, ok := MaskedDiff(FortiGate, key("SeCr1"), FortiGate, key("SeCr2"))
+	s, _ := DiffText(ls, 1<<16)
+	if noSecret(t, "key", s); !ok || !hidden || strings.Contains(s, "AAAA") || strings.Contains(s, "+") {
+		t.Fatalf("%v %v %q", hidden, ok, s)
+	}
+	// a voucher whose name is its password; a name found in another line
+	if s, _ := text(old, old+"/ip hotspot user add name=SeCr77 password=SeCr77\n"); !strings.Contains(s, "+ [masked]") {
+		t.Fatalf("%q", s)
+	}
+	// nothing is compared across methods, for own commands and for text
+	// that does not look like its method
+	for _, x := range [][4]string{{MikroTik, old, Cisco, ciSample}, {Command, old, Command, old}, {MikroTik, "password SeCr1", MikroTik, old}, {Cisco, old, Cisco, old}, {"", "x", "", "y"}, {"other", old, "other", old}} {
+		if _, _, ok := MaskedDiff(x[0], x[1], x[2], x[3]); ok {
+			t.Errorf("%s/%s compared", x[0], x[2])
+		}
+	}
+	// versions stored before the method was recorded are recognised
+	if _, _, ok := MaskedDiff("", old, MikroTik, old); !ok {
+		t.Error("an old version is not recognised")
+	}
+}
+
+func TestDiffText(t *testing.T) {
+	ls := []Line{{'+', "aaaa"}, {'~', ""}, {'-', "bbbb"}, {' ', "cccc"}}
+	if s, cut := DiffText(ls, 100); cut || s != "+ aaaa\n...\n- bbbb\n  cccc\n" {
+		t.Fatalf("%v %q", cut, s)
+	}
+	if s, cut := DiffText(ls, 17); !cut || s != "+ aaaa\n...\n" {
+		t.Fatalf("%v %q", cut, s)
+	}
+	if s, cut := DiffText(ls, 3); !cut || s != "" {
+		t.Fatalf("%v %q", cut, s)
+	}
+}
+
+func TestMaskText(t *testing.T) {
+	for _, s := range []string{"web server for ACME", "NAS (Synology) 5001", "Mail – Exchange", "rule 12, asked by Ana", ""} {
+		if MaskText(s) != s {
+			t.Errorf("%q hidden", s)
+		}
+	}
+	for _, s := range []string{"pw: x", "Password=abc", "the PSK is abc", "lozinka abc", "Ab12!xyz99", "Kennwort abc", "see https://u:p@h/", "пароль abc", "密码 abc",
+		"$1$abcd$efgh", "0123456789abcdef0123456789abcdef", "PIN 1234", "door code 77"} {
+		if MaskText(s) != Masked {
+			t.Errorf("%q shown", s)
+		}
+	}
+}
+
+// FuzzMask: whatever a device sends, masking does not fail, and a secret
+// planted in a known place of the configuration is never shown, whatever
+// surrounds it.
+func FuzzMask(f *testing.F) {
+	for _, s := range []string{mtSample, fgSample, ciSample} {
+		for l := range strings.SplitSeq(s, "\n") {
+			f.Add(l, l, uint8(3))
+		}
+	}
+	f.Add("set x \"open", "\"", uint8(1))
+	f.Add("a\\", "[]]\"\"]", uint8(0))
+	forms := []struct{ method, head, line, tail string }{
+		{MikroTik, "/system identity set name=a\n", `/ppp secret add name=b password=@ profile=c`, "\n/ip address add address=10.0.0.1/24\n"},
+		{MikroTik, "/system identity set name=a\n", `/interface wifi security add passphrase="@ \"x" name=c`, "\n"},
+		{FortiGate, "config system global\nend\n", "set psksecret ENC @", "\nend\n"},
+		{FortiGate, "config system global\nend\n", `set passphrase "@"`, "\nend\n"},
+		{Cisco, "hostname a\n", "snmp-server community @ RO", "\n!\nend\n"},
+		{Cisco, "hostname a\n", " key-string 7 @", "\n!\nend\n"},
+	}
+	f.Fuzz(func(t *testing.T, before, after string, n uint8) {
+		const planted = "Zq7SeCrZq7"
+		if strings.Contains(before+after, "SeCr") {
+			before, after = strings.ReplaceAll(before, "SeCr", ""), strings.ReplaceAll(after, "SeCr", "")
+		}
+		x := forms[int(n)%len(forms)]
+		// the surroundings may break the form of the lines around the
+		// secret, but not its own line
+		text := x.head + before + "\n" + strings.ReplaceAll(x.line, "@", planted) + "\n" + after + x.tail
+		out, ok := Mask(x.method, text)
+		if ok && strings.Contains(out, planted) {
+			t.Fatalf("shown in\n%s\nfrom\n%s", out, text)
+		}
+		if lines, _, ok := MaskedDiff(x.method, x.head+x.tail, x.method, text); ok {
+			for _, l := range lines {
+				if strings.Contains(l.Text, planted) {
+					t.Fatalf("shown in the comparison: %s", l.Text)
+				}
+			}
+		}
+		for _, m := range []string{MikroTik, FortiGate, Cisco} {
+			maskConfig(m, before+"\n"+after)
+		}
+		MaskText(before)
+	})
+}
+
+// TestMaskRandomOrder: the lines of the samples in any order (quotation
+// marks open and close in the wrong places) still show no secret.
+func TestMaskRandomOrder(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2)) // #nosec G404 -- a test
+	for _, x := range []struct{ method, text, head string }{{MikroTik, mtSample, "/system identity set name=a\n"}, {FortiGate, fgSample, "config a\nend\n"}} {
+		for range 300 {
+			ls := strings.Split(x.text, "\n")
+			r.Shuffle(len(ls), func(i, j int) { ls[i], ls[j] = ls[j], ls[i] })
+			// lines that are only a piece of a secret mean nothing alone
+			ls = append(ls[:0:0], ls...)
+			keep := ls[:0]
+			for _, l := range ls {
+				if !strings.HasPrefix(l, "MIIFSeCr") && !strings.HasPrefix(l, "MIIDSeCr") && !strings.HasPrefix(l, "SeCr") && !strings.Contains(l, "set name \"SeCr") { // a name is a community only in its block
+					keep = append(keep, l)
+				}
+			}
+			if out, ok := Mask(x.method, x.head+strings.Join(keep, "\n")); ok {
+				noSecret(t, x.method+" shuffled", out)
+				if t.Failed() {
+					return
+				}
+			}
+		}
+	}
+}

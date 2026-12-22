@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ---- configuration backups
@@ -42,6 +44,7 @@ type ConfigVersion struct {
 	Size     int
 	Added    int
 	Removed  int
+	Method   string // what it was read with ("" = stored before 1.12)
 	Content  string // only by LatestConfig and ConfigVersionByID
 }
 
@@ -163,13 +166,13 @@ func (s *Store) BackupRan(ctx context.Context, dev int64, at time.Time, hostKey 
 	return err
 }
 
-const versionCols = `id, device_id, at, hash, size, added, removed`
+const versionCols = `id, device_id, at, hash, size, added, removed, method`
 
 // LatestConfig is the newest stored configuration of a device (nil: none).
 func (s *Store) LatestConfig(ctx context.Context, dev int64) (*ConfigVersion, error) {
 	v := &ConfigVersion{}
 	err := s.db.QueryRow(ctx, `SELECT `+versionCols+`, content FROM config_versions WHERE device_id=$1 ORDER BY at DESC, id DESC LIMIT 1`, dev).
-		Scan(&v.ID, &v.DeviceID, &v.At, &v.Hash, &v.Size, &v.Added, &v.Removed, &v.Content)
+		Scan(&v.ID, &v.DeviceID, &v.At, &v.Hash, &v.Size, &v.Added, &v.Removed, &v.Method, &v.Content)
 	if errors.Is(notFound(err), ErrNotFound) {
 		return nil, nil
 	}
@@ -180,8 +183,8 @@ func (s *Store) LatestConfig(ctx context.Context, dev int64) (*ConfigVersion, er
 // versions of the device.
 func (s *Store) AddConfigVersion(ctx context.Context, v ConfigVersion, keep int) (int64, error) {
 	var id int64
-	err := s.db.QueryRow(ctx, `INSERT INTO config_versions(device_id, at, hash, size, added, removed, content) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		v.DeviceID, v.At, v.Hash, len(v.Content), v.Added, v.Removed, v.Content).Scan(&id)
+	err := s.db.QueryRow(ctx, `INSERT INTO config_versions(device_id, at, hash, size, added, removed, content, method) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		v.DeviceID, v.At, v.Hash, len(v.Content), v.Added, v.Removed, v.Content, v.Method).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -198,11 +201,15 @@ func (s *Store) ConfigVersions(ctx context.Context, dev int64) ([]*ConfigVersion
 	if err != nil {
 		return nil, err
 	}
+	return scanVersions(rows)
+}
+
+func scanVersions(rows pgx.Rows) ([]*ConfigVersion, error) {
 	defer rows.Close()
 	var out []*ConfigVersion
 	for rows.Next() {
 		v := &ConfigVersion{}
-		if err := rows.Scan(&v.ID, &v.DeviceID, &v.At, &v.Hash, &v.Size, &v.Added, &v.Removed); err != nil {
+		if err := rows.Scan(&v.ID, &v.DeviceID, &v.At, &v.Hash, &v.Size, &v.Added, &v.Removed, &v.Method); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -210,17 +217,27 @@ func (s *Store) ConfigVersions(ctx context.Context, dev int64) ([]*ConfigVersion
 	return out, rows.Err()
 }
 
+// ConfigChanges lists the versions of a device after the id after that
+// changed something, oldest first (no content).
+func (s *Store) ConfigChanges(ctx context.Context, dev, after int64, limit int) ([]*ConfigVersion, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+versionCols+` FROM config_versions WHERE device_id=$1 AND id > $2 AND (added > 0 OR removed > 0) ORDER BY id LIMIT $3`, dev, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanVersions(rows)
+}
+
 // ConfigVersionByID returns a version with its content and the one before it.
 func (s *Store) ConfigVersionByID(ctx context.Context, dev, id int64) (cur, prev *ConfigVersion, err error) {
 	cur = &ConfigVersion{}
 	err = s.db.QueryRow(ctx, `SELECT `+versionCols+`, content FROM config_versions WHERE device_id=$1 AND id=$2`, dev, id).
-		Scan(&cur.ID, &cur.DeviceID, &cur.At, &cur.Hash, &cur.Size, &cur.Added, &cur.Removed, &cur.Content)
+		Scan(&cur.ID, &cur.DeviceID, &cur.At, &cur.Hash, &cur.Size, &cur.Added, &cur.Removed, &cur.Method, &cur.Content)
 	if err != nil {
 		return nil, nil, notFound(err)
 	}
 	p := &ConfigVersion{}
 	err = s.db.QueryRow(ctx, `SELECT `+versionCols+`, content FROM config_versions WHERE device_id=$1 AND (at, id) < ($2, $3) ORDER BY at DESC, id DESC LIMIT 1`,
-		dev, cur.At, cur.ID).Scan(&p.ID, &p.DeviceID, &p.At, &p.Hash, &p.Size, &p.Added, &p.Removed, &p.Content)
+		dev, cur.At, cur.ID).Scan(&p.ID, &p.DeviceID, &p.At, &p.Hash, &p.Size, &p.Added, &p.Removed, &p.Method, &p.Content)
 	if err == nil {
 		prev = p
 	} else if !errors.Is(notFound(err), ErrNotFound) {

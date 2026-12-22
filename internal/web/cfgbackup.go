@@ -64,7 +64,7 @@ func (s *Server) backupDevice(ctx context.Context, b *store.DeviceBackup) (chang
 	if last != nil && last.Hash == h {
 		return false, nil
 	}
-	v := store.ConfigVersion{DeviceID: b.DeviceID, At: now, Hash: h, Content: res.Text}
+	v := store.ConfigVersion{DeviceID: b.DeviceID, At: now, Hash: h, Content: res.Text, Method: b.Method}
 	if last != nil {
 		_, v.Added, v.Removed = cfgbackup.Diff(last.Content, res.Text)
 	}
