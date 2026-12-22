@@ -549,6 +549,29 @@ func TestMaskKnownSecrets(t *testing.T) {
 	}
 }
 
+// TestMaskCiscoTexts: any command can open a text with ^C; its lines are no
+// commands.
+func TestMaskCiscoTexts(t *testing.T) {
+	for _, open := range []string{"aaa authentication banner ^C", "aaa authentication fail-message ^C", "menu ops title ^C", "ip admission auth-proxy-banner http ^C", "crypto isakmp client configuration group VPN\n banner ^C", "banner motd ^C", "banner exec \x03"} {
+		end := "^C"
+		if strings.HasSuffix(open, "\x03") {
+			end = "\x03"
+		}
+		out, ok := Mask(Cisco, "hostname a\n"+open+"\nhostname SeCr-door-4711\n spanning-tree mode SeCr\n"+end+"\nip routing\nend\n")
+		if noSecret(t, open, out); !ok || !strings.HasSuffix(out, Masked+"\nip routing\nend\n") {
+			t.Errorf("%q:\n%s", open, out)
+		}
+	}
+	// opened and closed on one line
+	if out, _ := Mask(Cisco, "hostname a\naaa authentication banner ^CSeCr^C\nip routing\nend\n"); !strings.Contains(out, "\n"+Masked+"\nip routing\n") || strings.Contains(out, "SeCr") {
+		t.Error(out)
+	}
+	// never closed: nothing after it is shown
+	if out, _ := Mask(Cisco, "hostname a\nmenu x title ^C\nhostname SeCr\nend\n"); out != "hostname a\n"+Masked+"\n" {
+		t.Error(out)
+	}
+}
+
 // TestMaskHugeLines: a line nobody writes costs no time and is replaced
 // whole; a comparison ends with its request.
 func TestMaskHugeLines(t *testing.T) {

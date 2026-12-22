@@ -769,6 +769,20 @@ func (m *masker) cisco(text string) {
 			}
 			continue
 		}
+		// other texts between two ^C: menus, messages of aaa and VPN groups
+		if etx := func(s string) int { return strings.Count(s, "^C") + strings.Count(s, "\x03") }; etx(l) > 0 {
+			if etx(l)%2 == 1 {
+				from := i
+				for i+1 < len(lines) {
+					if i++; etx(lines[i]) > 0 {
+						break
+					}
+				}
+				l = strings.Join(lines[from:i+1], "\n")
+			}
+			m.add(l, Masked)
+			continue
+		}
 		if t == "key-string" || reCiCert.MatchString(t) {
 			// ends with quit; a line at the margin is a new command
 			from := i
