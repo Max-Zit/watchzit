@@ -258,11 +258,11 @@ func (s *Server) portMayGoOff(ctx context.Context, d *store.Device, b *store.Dev
 		}
 	}
 
-	return s.portLeadsNowhere(ctx, d, p, topo, onPort, seen)
+	return s.portLeadsNowhere(ctx, d, p, topo, onPort, seen, locate)
 }
 
 // portLeadsNowhere refuses ports that lead to other devices.
-func (s *Server) portLeadsNowhere(ctx context.Context, d *store.Device, p *store.Interface, topo *store.Topology, onPort map[string]bool, seen map[string][]int) error {
+func (s *Server) portLeadsNowhere(ctx context.Context, d *store.Device, p *store.Interface, topo *store.Topology, onPort map[string]bool, seen map[string][]int, locate func(netip.Addr) []int) error {
 	no := func(code, msg string) error { return refuse(http.StatusConflict, code, msg) }
 	for _, n := range topo.Neighbours {
 		if n.DeviceID != d.ID {
@@ -305,6 +305,7 @@ func (s *Server) portLeadsNowhere(ctx context.Context, d *store.Device, p *store
 	names := map[int64]string{}
 	macs := map[int64][]string{}
 	byAddr := map[netip.Addr]int64{}
+	located := map[int64]bool{} // devices seen behind other ports
 	for _, x := range devs {
 		if x.ID == d.ID {
 			continue
@@ -312,6 +313,13 @@ func (s *Server) portLeadsNowhere(ctx context.Context, d *store.Device, p *store
 		names[x.ID] = x.Name
 		if a, err := netip.ParseAddr(x.Address); err == nil {
 			byAddr[a.Unmap()] = x.ID
+			// a routed port has no MAC table: the ARP table of the device tells
+			switch ps := locate(a.Unmap()); {
+			case slices.Contains(ps, p.Index):
+				return no("port_link", "the port leads to "+x.Name+", which WatchZit monitors")
+			case len(ps) > 0:
+				located[x.ID] = true
+			}
 		}
 		for _, i := range all[x.ID] {
 			if m := store.NormalizeMAC(i.MAC); m != "" {
@@ -324,7 +332,6 @@ func (s *Server) portLeadsNowhere(ctx context.Context, d *store.Device, p *store
 			macs[id] = append(macs[id], a.MAC)
 		}
 	}
-	located := map[int64]bool{} // devices seen behind other ports
 	for id, ms := range macs {
 		for _, m := range ms {
 			if onPort[m] {

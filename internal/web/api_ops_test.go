@@ -433,6 +433,20 @@ func TestOpsPortGuard(t *testing.T) {
 	e.refused(t, "a link on a map", disable("ether5"), 409, "port_link")
 	link(0, far)
 	e.refused(t, "a link without its port", disable("ether5"), 409, "link_unknown")
+	// a routed port has no MAC table: the ARP table says where the other end is
+	routed := func(port int) {
+		t.Helper()
+		e.topo(t, nil, store.TopoFDB{IfIndex: 3, MAC: macPrinter})
+		if _, err := e.st.Pool().Exec(ctx, `INSERT INTO topo_arp(device_id, address, mac, if_index) VALUES($1, '10.0.0.44', '02:00:00:00:44:44', $2)`, e.dev, port); err != nil {
+			t.Fatal(err)
+		}
+	}
+	routed(5)
+	e.refused(t, "a monitored device in the ARP table", disable("ether5"), 409, "port_link")
+	routed(4)
+	if err := e.srv.PortMayGoOff(ctx, e.dev, "ether5"); err != nil {
+		t.Fatalf("the other end is behind another port: %v", err)
+	}
 	link(0, printer) // seen behind ether3
 
 	// old or missing data
