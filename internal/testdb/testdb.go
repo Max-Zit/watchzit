@@ -36,8 +36,10 @@ func Main(m *testing.M) int {
 	}
 	port = uint32(l.Addr().(*net.TCPAddr).Port) // #nosec G115 -- a TCP port fits
 	_ = l.Close()
+	// the data is thrown away: no waiting for the disk
 	pg := embeddedpostgres.NewDatabase(embeddedpostgres.DefaultConfig().Port(port).
-		RuntimePath(filepath.Join(dir, "rt")).DataPath(filepath.Join(dir, "data")).Logger(io.Discard))
+		RuntimePath(filepath.Join(dir, "rt")).DataPath(filepath.Join(dir, "data")).Logger(io.Discard).
+		StartParameters(map[string]string{"fsync": "off", "synchronous_commit": "off", "full_page_writes": "off"}))
 	if err := pg.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "start postgres:", err)
 		return 1
