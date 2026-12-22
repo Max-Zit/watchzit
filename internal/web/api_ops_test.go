@@ -16,9 +16,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/max-zit/watchzit/internal/cfgbackup"
 	"github.com/max-zit/watchzit/internal/netops"
 	"github.com/max-zit/watchzit/internal/netops/netopstest"
 	"github.com/max-zit/watchzit/internal/poller"
@@ -538,9 +540,29 @@ func (b *syncBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return 
 // TestOpsOnce: retries do not run twice, one action per device at a time,
 // at most 20 an hour — all in the database.
 func TestOpsOnce(t *testing.T) {
+	// the backup every action starts with waits, so an action surely still
+	// runs when the next request comes
+	fetch := web.FetchConfig
+	defer func() { web.FetchConfig = fetch }()
+	var gate atomic.Pointer[chan struct{}]
+	hold := func() func() {
+		c := make(chan struct{})
+		gate.Store(&c)
+		return func() { gate.Store(nil); close(c) }
+	}
+	web.FetchConfig = func(ctx context.Context, t cfgbackup.Target) (*cfgbackup.Result, error) {
+		if c := gate.Load(); c != nil {
+			select {
+			case <-*c:
+			case <-ctx.Done():
+			}
+		}
+		return fetch(ctx, t)
+	}
 	d := netopstest.NewRouterOS(t)
 	e := newOpsEnv(t, "mikrotik", &d.Server, fivePorts)
 	ctx := context.Background()
+	release := hold()
 	r1, a1 := e.postKey(reboot, "same")
 	r2, a2 := e.postKey(reboot, "same")
 	if r1.code != 202 || r2.code != 202 || a1.ID != a2.ID || r2.hdr.Get("Location") == "" || r2.hdr.Get("Idempotent-Replayed") != "true" {
@@ -550,6 +572,7 @@ func TestOpsOnce(t *testing.T) {
 		t.Fatalf("key with another request: %d", r.code)
 	}
 	e.refused(t, "while it runs", `{"op":"config.backup_now"}`, 409, "busy")
+	release()
 	e.srv.WaitNotifications()
 	// the answer was lost with the server: the action is not started again
 	_, _ = e.st.Pool().Exec(ctx, `DELETE FROM api_idempotency`)
@@ -563,6 +586,7 @@ func TestOpsOnce(t *testing.T) {
 	// two requests at the same moment
 	var wg sync.WaitGroup
 	codes := make([]int, 2)
+	release = hold()
 	for i := range codes {
 		wg.Add(1)
 		go func() {
@@ -572,6 +596,7 @@ func TestOpsOnce(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+	release()
 	e.srv.WaitNotifications()
 	slices.Sort(codes)
 	if codes[0] != 202 || codes[1] != 409 {
