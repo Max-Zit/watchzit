@@ -52,6 +52,7 @@ type Engine struct {
 	started   time.Time  // since when evaluations run without a gap (see resume)
 	lastDone  time.Time  // the end of the last evaluation that worked
 	untold    []Event    // "resolved" that waits for the database (see tell)
+	intervals map[int64]interval
 	pending   map[string]time.Time
 	missing   map[string]missing // open problems whose check is up without the value
 	trends    map[string]trend
@@ -152,6 +153,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	e.noteIntervals(checks, now)
 	byID := make(map[int64]*store.AlertDevice, len(devs))
 	for i := range devs {
 		byID[devs[i].ID] = &devs[i]
@@ -371,6 +373,28 @@ func (e *Engine) tell(ctx context.Context, events []Event, notified []int64, now
 	}
 }
 
+// interval is how often a check runs and when that was changed (zero: not
+// since the server runs).
+type interval struct {
+	seconds int
+	changed time.Time
+}
+
+// noteIntervals remembers the interval of every check.
+func (e *Engine) noteIntervals(checks []store.AlertCheck, now time.Time) {
+	m := make(map[int64]interval, len(checks))
+	for i := range checks {
+		c := &checks[i]
+		x, known := e.intervals[c.ID]
+		if known && x.seconds != c.IntervalS {
+			x.changed = now
+		}
+		x.seconds = c.IntervalS
+		m[c.ID] = x
+	}
+	e.intervals = m
+}
+
 // maxGap is how old the previous evaluation may be before the time between
 // is taken for one in which nothing could come in.
 const maxGap = 2 * time.Minute
@@ -458,6 +482,11 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			// open until a value comes, not "resolved" by a restart)
 			if !isOpen && last.Before(e.started) {
 				last = e.started
+			}
+			// a check that ran every hour until now is not silent by its
+			// new interval of a minute
+			if ch := e.intervals[c.ID].changed; !isOpen && last.Before(ch) {
+				last = ch
 			}
 			if now.Sub(last) < wait || !isOpen && downSpeaks(down, wait, d, now, open) { // as for check-down
 				continue

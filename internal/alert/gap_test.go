@@ -38,3 +38,23 @@ func TestNoDataAfterGap(t *testing.T) {
 	v.pass(30 * time.Second)
 	v.want("silent since", "nas: Silent (A), nas: Silent (B)")
 }
+
+// TestNoDataShorterInterval: a check that is told to run every minute
+// instead of every hour is not silent for the time before; it is when no
+// value comes at the new interval.
+func TestNoDataShorterInterval(t *testing.T) {
+	v := newEval(t)
+	in := store.CheckInput{Type: store.CheckICMP, Name: "Ping", IntervalS: 3600}
+	c, err := v.st.CreateCheck(bg, v.device("nas"), in)
+	v.must(err)
+	v.trigger(store.TriggerInput{Name: "Silent", Kind: store.TriggerNoData, ForS: 120})
+	v.result(store.StatusUp, nil, c)
+	v.pass(50 * time.Minute)
+	in.IntervalS = 60
+	v.must(v.st.UpdateCheck(bg, c, in))
+	v.want("changed", "")
+	v.pass(2 * time.Minute)
+	v.want("two minutes later", "")
+	v.pass(30 * time.Second)
+	v.want("silent at the new interval", "nas: Silent (Ping)")
+}
