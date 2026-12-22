@@ -43,24 +43,70 @@ func (m *masker) add(raw, out string) {
 // comment, a user name). Only values that are no common words: hiding
 // every "public" would tell what the community is.
 func (m *masker) secret(v string) {
-	v = strings.Trim(v, `"`)
-	if len(v) >= 8 && strings.ContainsFunc(v, unicode.IsDigit) && strings.ContainsFunc(v, unicode.IsLetter) {
-		m.secrets[v] = true
+	for _, v := range []string{strings.Trim(v, "\""), unquote(v)} {
+		if len(v) >= secretMin && strings.ContainsFunc(v, unicode.IsDigit) && strings.ContainsFunc(v, unicode.IsLetter) {
+			m.secrets[v[:min(len(v), secretMax)]] = true
+		}
 	}
+}
+
+const (
+	secretMin = 8
+	secretMax = 128 // of a longer secret, its beginning is searched
+)
+
+// finder looks for many secrets in many lines: the first secretMin bytes of
+// each are looked up at every place of a line, and only where they fit the
+// rest is compared.
+type finder struct {
+	pairs   [1 << 16]bool    // the first two bytes of a secret
+	starts  map[string][]int // the lengths of the secrets that start like this, shortest first
+	secrets map[string]bool
+}
+
+func newFinder(secrets map[string]bool) *finder {
+	f := &finder{starts: map[string][]int{}, secrets: secrets}
+	for s := range secrets {
+		k := s[:secretMin]
+		f.pairs[int(s[0])<<8|int(s[1])] = true
+		if !slices.Contains(f.starts[k], len(s)) { // at most secretMax lengths
+			f.starts[k] = append(f.starts[k], len(s))
+		}
+	}
+	for _, l := range f.starts {
+		slices.Sort(l)
+	}
+	return f
+}
+
+// in tells whether s holds one of the secrets, wherever it stands: also
+// Guest:Winter24 and Guest_Winter24.
+func (f *finder) in(s string) bool {
+	if len(f.secrets) == 0 {
+		return false
+	}
+	for i := 0; i+secretMin <= len(s); i++ {
+		if !f.pairs[int(s[i])<<8|int(s[i+1])] {
+			continue
+		}
+		for _, n := range f.starts[s[i:i+secretMin]] {
+			if i+n > len(s) {
+				break
+			}
+			if f.secrets[s[i:i+n]] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // scrub replaces lines that show a value known to be secret from another
 // line (or from the other version of a comparison).
-func (m *masker) scrub(secrets map[string]bool) {
-	if len(secrets) == 0 {
-		return
-	}
+func (m *masker) scrub(f *finder) {
 	for i, l := range m.lines {
-		for _, w := range strings.FieldsFunc(l.out, func(r rune) bool { return strings.ContainsRune(" \t\"'=,;()", r) }) {
-			if secrets[w] || secrets[strings.TrimRight(w, ".:!?")] {
-				m.lines[i].out = Masked
-				break
-			}
+		if f.in(l.out) {
+			m.lines[i].out = Masked
 		}
 	}
 }
@@ -124,7 +170,7 @@ func maskConfig(method, text string) *masker {
 	default:
 		m.add(text, Masked)
 	}
-	m.scrub(m.secrets)
+	m.scrub(newFinder(m.secrets))
 	return m
 }
 
@@ -156,8 +202,8 @@ func MaskedDiff(oldMethod, old, newMethod, new string) (lines []Line, hidden, ok
 		return nil, false, false
 	}
 	a, b := maskConfig(method, old), maskConfig(method, new)
-	a.scrub(b.secrets)
-	b.scrub(a.secrets)
+	a.scrub(newFinder(b.secrets))
+	b.scrub(newFinder(a.secrets))
 	rawA, outA := a.texts()
 	rawB, outB := b.texts()
 	_, added, removed := Diff(rawA, rawB)

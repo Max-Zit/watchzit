@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Made-up configurations in the form real devices give them. Every secret
@@ -515,6 +516,33 @@ func TestMaskURLs(t *testing.T) {
 	}
 	if s := MaskText("docs https://a.example.com/x/y"); s != "docs https://a.example.com/[masked]" {
 		t.Error(s)
+	}
+}
+
+// TestMaskKnownSecrets: a secret of one line is hidden wherever another line
+// shows it, whatever stands around it.
+func TestMaskKnownSecrets(t *testing.T) {
+	head := "/interface wifi security add name=s passphrase=Winter24\n/ppp secret add name=b password=\"Ab=1;c, d/9\"\n"
+	for _, c := range []string{"Guest:Winter24", "Guest/Winter24", "Guest-Winter24", "Guest_Winter24", "[Winter24]", "Winter24|Guest", "xWinter24x", "wifi Winter24.", "is Ab=1;c, d/9 now"} {
+		out, _ := Mask(MikroTik, head+"/ip address add comment=\""+c+"\" address=10.0.0.1/24\n/interface bridge add name=\""+c+"\"\n")
+		if strings.Contains(out, "Winter24") || strings.Contains(out, "d/9") || strings.Count(out, "\n"+Masked) != 2 {
+			t.Errorf("%s:\n%s", c, out)
+		}
+	}
+	// a common word that is a password somewhere hides nothing else
+	if out, _ := Mask(MikroTik, "/ppp secret add name=b password=internet\n/ip address add address=10.0.0.1/24 comment=\"internet uplink\"\n"); !strings.Contains(out, "comment=\"internet uplink\"") {
+		t.Error(out)
+	}
+	// many secrets and many lines
+	var b strings.Builder
+	for i := range 40000 {
+		fmt.Fprintf(&b, "/ppp secret add name=u%d password=samestart%d\n/ip address add address=10.0.0.1/24 comment=\"samestar %d\"\n", i, i, i)
+	}
+	b.WriteString("/ip address add address=10.0.0.1/24 comment=\"xsamestart39999\"\n")
+	start := time.Now()
+	out, _ := Mask(MikroTik, b.String())
+	if d := time.Since(start); d > 20*time.Second || !strings.HasSuffix(out, "\n"+Masked+"\n") {
+		t.Errorf("%s, …%s", d, out[len(out)-80:])
 	}
 }
 
