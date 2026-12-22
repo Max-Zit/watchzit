@@ -174,3 +174,33 @@ func TestInterfaceRenumberedRemote(t *testing.T) {
 		t.Fatal("walked again")
 	}
 }
+
+// TestErrorCounterReset: the error counters of a stack member that
+// restarted begin at 0 again while the switch stays up: a reset, not a
+// wrap with millions of errors per second.
+func TestErrorCounterReset(t *testing.T) {
+	ctx := context.Background()
+	st, agent, p, dev := snmpEnv(t)
+	id, err := st.CreateCheck(ctx, dev, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: 1, IfName: "ether1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := st.CheckByID(ctx, id)
+	if err := p.load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	run := func(after time.Duration, in, out uint64) map[string]float64 {
+		snmpmon.SetTestErrors(agent, 1, in, out)
+		p.now = func() time.Time { return t0.Add(after) }
+		return p.runCheck(ctx, c).res.Values
+	}
+	run(0, 5000, 100)
+	v := run(time.Minute, 0, 160)
+	if _, ok := v["in_err"]; ok || v["out_err"] != 1 {
+		t.Fatalf("after a reset: %v", v)
+	}
+	if v := run(2*time.Minute, 120, 160); v["in_err"] != 2 || v["out_err"] != 0 {
+		t.Fatalf("the run after it: %v", v)
+	}
+}

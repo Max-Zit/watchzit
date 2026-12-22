@@ -64,3 +64,9 @@ func SetTestTraffic(a *snmp.TestAgent, idx uint32, in, out uint64) {
 	a.Set(snmp.Variable{OID: ifHCInOctets.Append(idx), Kind: snmp.KindCounter64, Uint: in})
 	a.Set(snmp.Variable{OID: ifHCOutOctets.Append(idx), Kind: snmp.KindCounter64, Uint: out})
 }
+
+// SetTestErrors sets the error counters of a test interface.
+func SetTestErrors(a *snmp.TestAgent, idx uint32, in, out uint64) {
+	a.Set(snmp.Variable{OID: ifInErrors.Append(idx), Kind: snmp.KindCounter32, Uint: in})
+	a.Set(snmp.Variable{OID: ifOutErrors.Append(idx), Kind: snmp.KindCounter32, Uint: out})
+}

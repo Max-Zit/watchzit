@@ -518,7 +518,8 @@ func counterRates(prev *counterState, now time.Time, r snmpmon.Reading) map[stri
 }
 
 // rate turns two counter readings into a change per second. A 32-bit
-// counter that went backwards wrapped; a 64-bit one was reset (reboot).
+// counter that went backwards wrapped; a 64-bit one and one of errors
+// (NoWrap) was reset (reboot).
 // A sum over a different set of sources than last time gives no rate, nor
 // does a switch between the 32-bit and the 64-bit counter: they are two
 // counters with different values.
@@ -530,7 +531,7 @@ func rate(prev, cur snmpmon.Counter, dt float64) (float64, bool) {
 	switch {
 	case cur.V >= prev.V:
 		d = cur.V - prev.V
-	case cur.Bits == 32 && prev.V <= math.MaxUint32:
+	case cur.Bits == 32 && !cur.NoWrap && prev.V <= math.MaxUint32:
 		d = cur.V + (1 << 32) - prev.V
 	default:
 		return 0, false

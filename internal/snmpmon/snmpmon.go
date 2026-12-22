@@ -297,6 +297,10 @@ type Counter struct {
 	// difference is not a rate: a tree that came back would add its whole
 	// lifetime count at once.
 	Set string
+	// NoWrap: a value that went back is a reset, also with 32 bits. Errors
+	// never come to 4 billion between two runs; the counter of a stack
+	// member that restarted begins at 0 while the switch stays up.
+	NoWrap bool
 	// Max is the highest rate the counter can make (an interface's speed in
 	// bit/s); 0 when unknown. A higher one is a misread wrap, not traffic.
 	Max float64
@@ -374,10 +378,10 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 			r.Counters["out_bps"] = Counter{V: vs[3].Uint, Bits: 32, Mul: 8, Max: speed}
 		}
 		if vs[4].Exists() {
-			r.Counters["in_err"] = Counter{V: vs[4].Uint, Bits: 32, Mul: 1}
+			r.Counters["in_err"] = Counter{V: vs[4].Uint, Bits: 32, Mul: 1, NoWrap: true}
 		}
 		if vs[5].Exists() {
-			r.Counters["out_err"] = Counter{V: vs[5].Uint, Bits: 32, Mul: 1}
+			r.Counters["out_err"] = Counter{V: vs[5].Uint, Bits: 32, Mul: 1, NoWrap: true}
 		}
 		for m, x := range r.Counters {
 			x.Set = at // another interface moved here: no rate from the old one
