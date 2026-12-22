@@ -121,7 +121,7 @@ jobs:
       - name: Fuzz each target for 20 s
         run: |
           set -e
-          for t in launch:FuzzParse agent:FuzzParseEnrollCode datasource:FuzzParseJSONSeries cfgbackup:FuzzMask netacl:FuzzParse \
+          for t in launch:FuzzParse agent:FuzzParseEnrollCode datasource:FuzzParseJSONSeries cfgbackup:FuzzMask cfgbackup:FuzzPortForwards netacl:FuzzParse \
                    web:FuzzParseState web:FuzzParseIDPMetadata web:FuzzFormLists web:FuzzCheckSAMLResponse store:FuzzParseSteps \
                    checks:FuzzNTLMChallenge checks:FuzzWSItems checks:FuzzParseLinux \
                    flow:FuzzDecode snmp:FuzzDecode snmp:FuzzParseTrap logrecv:FuzzParseSyslog tsdb:FuzzDecode capture:FuzzRead netops:FuzzMTQuote; do

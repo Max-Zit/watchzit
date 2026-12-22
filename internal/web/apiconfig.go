@@ -146,3 +146,56 @@ func (s *Server) configDiff(ctx context.Context, dev int64, c *apiConfigChangeJS
 	c.Note = strings.Join(notes, "; ")
 	return nil
 }
+
+// ---- port forwards
+
+type apiPortForwardJSON struct {
+	ExternalIP        string `json:"external_ip"`
+	ExternalInterface string `json:"external_interface"`
+	ExternalPort      string `json:"external_port"`
+	InternalIP        string `json:"internal_ip"`
+	InternalPort      string `json:"internal_port"`
+	Protocol          string `json:"protocol"`
+	Enabled           bool   `json:"enabled"`
+	Comment           string `json:"comment"`
+}
+
+type apiPortForwardsJSON struct {
+	// Supported: there is a configuration of a kind whose rules can be read.
+	// Without it an empty list says nothing about the device.
+	Supported    bool                 `json:"supported"`
+	ConfigAt     *time.Time           `json:"config_at"`
+	PortForwards []apiPortForwardJSON `json:"port_forwards"`
+}
+
+// apiPortForwards reads the destination NAT rules from the newest saved
+// configuration, at every request, so they follow each new backup.
+func (s *Server) apiPortForwards(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		apiError(w, http.StatusNotFound, "no such device")
+		return
+	}
+	if _, err := s.store.DeviceByID(r.Context(), id); err != nil {
+		apiError(w, http.StatusNotFound, "no such device")
+		return
+	}
+	v, err := s.store.LatestConfig(r.Context(), id)
+	if err != nil {
+		s.apiFail(w, err)
+		return
+	}
+	out := apiPortForwardsJSON{PortForwards: []apiPortForwardJSON{}}
+	if v != nil {
+		out.ConfigAt = &v.At
+		if m := cfgbackup.MaskMethod(v.Method, v.Content); m != "" {
+			out.Supported = true
+			for _, p := range cfgbackup.PortForwards(m, v.Content) {
+				j := apiPortForwardJSON(p)
+				j.ExternalInterface, j.Comment = store.DeviceText(j.ExternalInterface, 64), store.DeviceText(j.Comment, 100)
+				out.PortForwards = append(out.PortForwards, j)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}

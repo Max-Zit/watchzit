@@ -40,6 +40,7 @@ func (s *Server) apiHandler() http.Handler {
 	read("GET /api/v1/devices", s.apiDevices)
 	read("GET /api/v1/devices/{id}", s.apiDevice)
 	read("GET /api/v1/devices/{id}/config-changes", s.apiConfigChanges)
+	mux.Handle("GET /api/v1/devices/{id}/port-forwards", s.apiAuth(store.RoleOperator, s.apiPortForwards))
 	read("GET /api/v1/series/{id}", s.handleSeries)
 	read("GET /api/v1/problems", s.apiProblems)
 	write("POST /api/v1/problems/{id}/ack", s.apiProblemAck)

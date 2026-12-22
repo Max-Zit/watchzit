@@ -171,3 +171,68 @@ func TestAPIConfigChanges(t *testing.T) {
 		t.Error("the page of the console changed")
 	}
 }
+
+// TestAPIPortForwards: the rules of the newest configuration, for operators
+// and above; comments with a secret are hidden, long ones cut.
+func TestAPIPortForwards(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	operator := e.token("operator")
+	dev := e.device("router", store.DeviceInput{})
+	path := "/api/v1/devices/" + strconv.FormatInt(dev, 10) + "/port-forwards"
+	if r := e.api(e.token("viewer"), "GET", path, ""); r.code != http.StatusForbidden {
+		t.Fatalf("viewer: %d %s", r.code, r.body)
+	}
+	if r := e.api("", "GET", path, ""); r.code != http.StatusUnauthorized {
+		t.Fatalf("without a token: %d", r.code)
+	}
+	if r := e.api(operator, "GET", "/api/v1/devices/999/port-forwards", ""); r.code != http.StatusNotFound {
+		t.Fatalf("no device: %d", r.code)
+	}
+	if r := e.api(operator, "GET", path, ""); r.body != `{"supported":false,"config_at":null,"port_forwards":[]}`+"\n" {
+		t.Fatalf("no configuration: %s", r.body)
+	}
+	save := func(method, text string) {
+		t.Helper()
+		e.now = e.now.Add(1)
+		if _, err := e.st.AddConfigVersion(ctx, store.ConfigVersion{DeviceID: dev, At: e.now, Hash: text[:5], Content: text, Method: method}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const nat = "/ip firewall nat add action=dst-nat chain=dstnat comment=\"%\" dst-port=443 in-interface=ether1 protocol=tcp to-addresses=192.168.1.10 to-ports=8443\n"
+	const head = "/ppp secret add name=a password=SeCr1\n"
+	save("mikrotik", head+strings.Replace(nat, "%", strings.Repeat("ž", 150), 1)+strings.Replace(nat, "%", "admin password SeCr2", 1))
+	r := e.api(operator, "GET", path, "")
+	var x struct {
+		Supported    bool    `json:"supported"`
+		ConfigAt     *string `json:"config_at"`
+		PortForwards []struct {
+			ExternalIP        string `json:"external_ip"`
+			ExternalInterface string `json:"external_interface"`
+			ExternalPort      string `json:"external_port"`
+			InternalIP        string `json:"internal_ip"`
+			InternalPort      string `json:"internal_port"`
+			Protocol          string `json:"protocol"`
+			Enabled           bool   `json:"enabled"`
+			Comment           string `json:"comment"`
+		} `json:"port_forwards"`
+	}
+	if r.code != http.StatusOK || json.Unmarshal([]byte(r.body), &x) != nil || !x.Supported || x.ConfigAt == nil || len(x.PortForwards) != 2 || strings.Contains(r.body, "SeCr") {
+		t.Fatalf("%d %s", r.code, r.body)
+	}
+	if p := x.PortForwards[0]; p.ExternalIP != "" || p.ExternalInterface != "ether1" || p.ExternalPort != "443" || p.InternalIP != "192.168.1.10" || p.InternalPort != "8443" || p.Protocol != "tcp" || !p.Enabled || p.Comment != strings.Repeat("ž", 100) {
+		t.Fatalf("%+v", p)
+	}
+	if x.PortForwards[1].Comment != "[masked]" {
+		t.Fatalf("%+v", x.PortForwards[1])
+	}
+	// the list follows the newest version; an own command cannot be read
+	save("mikrotik", head)
+	if r := e.api(operator, "GET", path, ""); !strings.Contains(r.body, `"supported":true`) || !strings.Contains(r.body, `"port_forwards":[]`) {
+		t.Fatalf("%s", r.body)
+	}
+	save("command", head+nat)
+	if r := e.api(operator, "GET", path, ""); !strings.Contains(r.body, `"supported":false`) || !strings.Contains(r.body, `"port_forwards":[]`) {
+		t.Fatalf("%s", r.body)
+	}
+}
