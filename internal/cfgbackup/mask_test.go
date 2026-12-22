@@ -1,6 +1,7 @@
 package cfgbackup
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -456,6 +457,35 @@ func TestMaskText(t *testing.T) {
 		if MaskText(s) != Masked {
 			t.Errorf("%q shown", s)
 		}
+	}
+}
+
+// TestMaskEscapedText: RouterOS escapes other alphabets; the words are found
+// all the same.
+func TestMaskEscapedText(t *testing.T) {
+	esc := func(s string) string {
+		out := ""
+		for _, b := range []byte(s) {
+			if b < 0x80 {
+				out += string(rune(b))
+			} else {
+				out += fmt.Sprintf("\\%02X", b)
+			}
+		}
+		return out
+	}
+	for _, x := range []struct {
+		comment string
+		hidden  bool
+	}{{"пароль sunshine", true}, {"Šifra: sunshine", true}, {"moja šifra sunshine", true}, {"密码 sunshine", true}, {"\xEF\xE0\xF0\xEE\xEB\xFC sunshine", true},
+		{"главный офис", false}, {"Štampač u prizemlju", false}, {"dešifrovanje", false}} {
+		out, ok := Mask(MikroTik, "/ip address add address=10.0.0.1/24 comment=\""+esc(x.comment)+"\" interface=ether1\n")
+		if want := "comment=[masked] interface"; !ok || strings.Contains(out, want) != x.hidden || strings.Contains(out, "sunshine") {
+			t.Errorf("%q: %s", x.comment, out)
+		}
+	}
+	if MaskText("moja šifra sunshine") != Masked || MaskText("ŠIFRA x") != Masked {
+		t.Error("šifra not found")
 	}
 }
 

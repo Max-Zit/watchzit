@@ -187,7 +187,7 @@ func DiffText(lines []Line, max int) (text string, cut bool) {
 var (
 	// words that announce a secret in free text, also in other languages of
 	// the console
-	reSecretWord = regexp.MustCompile(`(?i)pass|(?:^|[^a-z])p/?w(?:[^a-z]|$)|pwd|secret|key|token|psk|\bpin\b|credential|cookie|bearer|\bcodes?\b|kennwort|lozink|\bšifr|\bsifr|контрас|contrase|\bclave|\bsenha|has[lł]o|heslo|wachtwoord|parola|şifre|парол|шифр|лозинк|密码|密碼|密钥|口令|暗証|パスワード`)
+	reSecretWord = regexp.MustCompile(`(?i)pass|(?:^|[^a-z])p/?w(?:[^a-z]|$)|pwd|secret|key|token|psk|\bpin\b|credential|cookie|bearer|\bcodes?\b|kennwort|lozink|(?:^|[^\pL])[šs]ifr|контрас|contrase|\bclave|\bsenha|has[lł]o|heslo|wachtwoord|parola|şifre|парол|шифр|лозинк|密码|密碼|密钥|口令|暗証|パスワード`)
 	// the same words with a value
 	reSecretValue = regexp.MustCompile(`(?i)(pass[a-z]*|pwd|secret|key|token|psk|pin|authorization)["']?\s*[:=]\s*["']?\S`)
 	// forms of secrets: a password in a URL, a hash, a PEM block, a token
@@ -211,6 +211,22 @@ func freeSecret(s string) bool {
 	return reSecretWord.MatchString(s) || looksSecret(s) || slices.ContainsFunc(strings.Fields(s), func(w string) bool {
 		return len(w) >= 8 && strings.ContainsAny(w, "!#$%^&*+=?~") && strings.ContainsFunc(w, unicode.IsDigit) && strings.ContainsFunc(w, unicode.IsLetter)
 	})
+}
+
+// quotedSecret is freeSecret (free) or looksSecret for a value as a
+// configuration writes it: also for the text it stands for, because RouterOS
+// writes пароль as \D0\BF…. Free text in an unknown character set cannot be
+// judged.
+func quotedSecret(v string, free bool) bool {
+	plain := unquote(v)
+	judge := looksSecret
+	if free {
+		if !utf8.ValidString(plain) {
+			return true
+		}
+		judge = freeSecret
+	}
+	return judge(v) || judge(plain) || judge(oneLine(plain))
 }
 
 // MaskText is a comment or description as it may be shown: itself, or
@@ -407,7 +423,7 @@ func (m *masker) mtLine(line string, section *string) string {
 		case key == "" && !(v == "find" || mtUnset.MatchString(v) || verb == "set" && !named && mtBare.MatchString(v)):
 			return Masked // only "set" names what it changes without a key
 		case v == "" || v == `""`:
-		case key != "" && mtIsSecret(path, key), mtFree[strings.ToLower(key)] && freeSecret(v), !mtOpen[key] && looksSecret(v), strings.Contains(v, "://") && strings.Contains(v, "?"):
+		case key != "" && mtIsSecret(path, key), mtFree[strings.ToLower(key)] && quotedSecret(v, true), !mtOpen[key] && quotedSecret(v, false), strings.Contains(v, "://") && strings.Contains(v, "?"):
 			m.secret(v)
 			hidden = append(hidden, strings.Trim(v, `"`))
 			v = Masked
@@ -529,7 +545,7 @@ func (m *masker) fgLine(line string, complete bool, blocks *fgBlocks) string {
 			return cmd + " " + key + " " + Masked
 		}
 		enc = enc || w == "ENC"
-		secret = enc || looksSecret(w) || fgFree.MatchString(k) && freeSecret(w) || strings.Contains(w, "://") && strings.Contains(w, "?")
+		secret = enc || quotedSecret(w, fgFree.MatchString(k)) || strings.Contains(w, "://") && strings.Contains(w, "?")
 		v = more
 	}
 	if !secret {
