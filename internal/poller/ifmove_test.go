@@ -104,6 +104,113 @@ func TestInterfaceRenumbered(t *testing.T) {
 	}
 }
 
+// TestInterfaceGone: a stack member is removed and the port of another one
+// gets its index. The check says that its interface is gone, also after
+// the interface table was read again and after a restart, and follows it
+// when it is back. A port renamed in place is still read.
+func TestInterfaceGone(t *testing.T) {
+	for _, refreshFirst := range []bool{false, true} { // the table is read again before the check runs
+		ctx := context.Background()
+		st, agent, p, dev := snmpEnv(t)
+		snmpmon.SetTestInterface(agent, 5, "Gi2/0/1")
+		snmpmon.SetTestInterface(agent, 9, "Gi3/0/1")
+		if err := p.load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		p.Refresh(ctx, dev)
+		add := func(index int, name string) int64 {
+			id, err := st.CreateCheck(ctx, dev, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: index, IfName: name}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		gone, renamed := add(5, "Gi2/0/1"), add(1, "ether1")
+		t0 := time.Now()
+		run := func(id int64, after time.Duration) store.CheckResult {
+			t.Helper()
+			p.now = func() time.Time { return t0.Add(after) }
+			if err := p.load(ctx); err != nil {
+				t.Fatal(err)
+			}
+			return p.runCheck(ctx, p.entries[id].c).res
+		}
+		down := func(when string, r store.CheckResult) {
+			t.Helper()
+			if r.Status != store.StatusDown || r.Text != "interface Gi2/0/1 not found on the device" || len(r.Values) != 0 {
+				t.Fatalf("%s (refresh first: %v): %+v", when, refreshFirst, r)
+			}
+		}
+		run(gone, 0)
+		run(renamed, 0)
+
+		snmpmon.SetTestInterface(agent, 9, "")
+		snmpmon.SetTestInterface(agent, 5, "Gi3/0/1")
+		snmpmon.SetTestInterface(agent, 1, "wan")
+		if refreshFirst {
+			p.Refresh(ctx, dev)
+		}
+		down("taken over", run(gone, time.Minute))
+		if r := run(renamed, time.Minute); r.Status != store.StatusUp || r.Text != "up, 1 Gbit/s, now called wan" {
+			t.Fatalf("renamed in place: %+v", r)
+		}
+		down("next run", run(gone, 2*time.Minute))
+		p.Refresh(ctx, dev)
+		// a restart of the console
+		p = New(st, p.db, p.log)
+		down("after a refresh and a restart", run(gone, 3*time.Minute))
+		if r := run(renamed, 3*time.Minute); r.Status != store.StatusUp {
+			t.Fatalf("renamed, after a refresh: %+v", r)
+		}
+		// its number is not taken for the traffic of the other port
+		if lp, err := st.DevicePorts(ctx, []int64{dev}); err != nil || lp[dev][5] == nil || lp[dev][5].Check != 0 {
+			t.Fatalf("port 5 on the map: %+v %v", lp[dev][5], err)
+		}
+
+		// the member is back, at another index
+		snmpmon.SetTestInterface(agent, 12, "Gi2/0/1")
+		if r := run(gone, 3*time.Minute+ifSearchEvery); r.Status != store.StatusUp || r.Text != "up, 1 Gbit/s" {
+			t.Fatalf("back: %+v", r)
+		}
+		if c, _ := st.CheckByID(ctx, gone); c.Params.IfGone || c.Params.IfIndex != 12 {
+			t.Fatalf("saved when back: %+v", c.Params)
+		}
+	}
+}
+
+// TestInterfaceGoneBack: the interface comes back to its own index.
+func TestInterfaceGoneBack(t *testing.T) {
+	ctx := context.Background()
+	st, agent, p, dev := snmpEnv(t)
+	if err := p.load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p.Refresh(ctx, dev)
+	id, err := st.CreateCheck(ctx, dev, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: 1, IfName: "ether1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() store.CheckResult {
+		t.Helper()
+		if err := p.load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return p.runCheck(ctx, p.entries[id].c).res
+	}
+	snmpmon.SetTestInterface(agent, 1, "ether2")
+	snmpmon.SetTestInterface(agent, 2, "")
+	if r := run(); r.Status != store.StatusDown {
+		t.Fatalf("taken over: %+v", r)
+	}
+	snmpmon.SetTestInterface(agent, 1, "ether1")
+	if r := run(); r.Status != store.StatusUp {
+		t.Fatalf("back: %+v", r)
+	}
+	if c, _ := st.CheckByID(ctx, id); c.Params.IfGone {
+		t.Fatal("still marked as gone")
+	}
+}
+
 // TestSetCheckInterface: only the index of the interface the poller read is
 // changed, not that of a check set to another interface meanwhile.
 func TestSetCheckInterface(t *testing.T) {

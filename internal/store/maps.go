@@ -771,6 +771,9 @@ func (s *Store) DevicePorts(ctx context.Context, ids []int64) (map[int64]map[int
 		var v map[string]float64
 		_ = json.Unmarshal(rawP, &p)
 		_ = json.Unmarshal(rawV, &v)
+		if p.IfGone {
+			continue // the port at its index is another one
+		}
 		if out[dev] == nil {
 			out[dev] = map[int]*LivePort{}
 		}

@@ -192,6 +192,7 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 	now := s.now()
 	var res []store.CheckResult
 	var samples []tsdb.Sample
+	changed := false                         // checks the collector must hear of
 	moved := map[int64]poller.RemoteResult{} // interface checks whose interface has another index now
 	for _, r := range rr.Results {
 		series, ok := allowed[r.Result.CheckID]
@@ -217,6 +218,16 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 		if r.Result.Path != nil {
 			r.Result.Path = store.CleanPath(r.Result.Path)
 		}
+		if r.IfAt != "" {
+			gone, err := s.store.InterfaceTaken(ctx, r.Result.CheckID, r.IfName, r.IfAt)
+			if err != nil {
+				s.log.Warn("cannot compare the interfaces", "check", r.Result.CheckID, "err", err)
+			}
+			if gone { // it read another interface
+				r.Result.Status, r.Result.Text, r.Result.Values = store.StatusDown, poller.InterfaceNotFound(r.IfName).Error(), map[string]float64{}
+				r.Samples, changed = nil, true
+			}
+		}
 		res = append(res, r.Result)
 		if r.IfIndex != 0 {
 			moved[r.Result.CheckID] = r
@@ -238,7 +249,6 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 	if s.tsdb != nil {
 		s.tsdb.Add(samples...)
 	}
-	changed := false
 	for id, r := range moved {
 		ok, err := s.store.SetCheckInterface(ctx, id, r.IfName, r.IfIndex)
 		if err != nil {

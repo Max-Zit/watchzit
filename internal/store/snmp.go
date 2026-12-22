@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/max-zit/watchzit/internal/snmp"
 )
 
@@ -328,11 +330,21 @@ func (i *Interface) Label() string {
 
 // SetInterfaces replaces the interface list of a device.
 func (s *Store) SetInterfaces(ctx context.Context, deviceID int64, ifs []Interface) error {
+	return again(func() error { return s.setInterfaces(ctx, deviceID, ifs) })
+}
+
+func (s *Store) setInterfaces(ctx context.Context, deviceID int64, ifs []Interface) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// locked: of two lists at the same time only the first is compared with
+	// the old one (the second finds its rows gone)
+	old, err := interfaces(ctx, tx, `WHERE device_id=$1 ORDER BY if_index FOR UPDATE`, deviceID)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM device_interfaces WHERE device_id=$1`, deviceID); err != nil {
 		return err
 	}
@@ -343,12 +355,21 @@ func (s *Store) SetInterfaces(ctx context.Context, deviceID int64, ifs []Interfa
 			return err
 		}
 	}
+	if err := markTaken(ctx, tx, deviceID, old, ifs); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
 // Interfaces lists the interfaces of a device.
 func (s *Store) Interfaces(ctx context.Context, deviceID int64) ([]Interface, error) {
-	rows, err := s.db.Query(ctx, `SELECT if_index, name, alias, descr, if_type, speed_bps, mac, admin_up, oper_up, updated_at FROM device_interfaces WHERE device_id=$1 ORDER BY if_index`, deviceID)
+	return interfaces(ctx, s.db, `WHERE device_id=$1 ORDER BY if_index`, deviceID)
+}
+
+func interfaces(ctx context.Context, db interface {
+	Query(ctx context.Context, q string, args ...any) (pgx.Rows, error)
+}, where string, args ...any) ([]Interface, error) {
+	rows, err := db.Query(ctx, `SELECT if_index, name, alias, descr, if_type, speed_bps, mac, admin_up, oper_up, updated_at FROM device_interfaces `+where, args...)
 	if err != nil {
 		return nil, err
 	}

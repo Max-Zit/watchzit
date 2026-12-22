@@ -280,6 +280,7 @@ type Reading struct {
 	// OtherIf: the interface at the check's index is gone or has another
 	// name than the saved one (see FindInterface)
 	OtherIf bool
+	IfAt    string // what the device calls the interface at the index now
 	// what spanning tree, port security and wireless controller checks read
 	STP           []store.STPTree
 	PortSec       []store.PortSecurity
@@ -335,9 +336,7 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 			ifInErrors.Append(i), ifOutErrors.Append(i), ifAdminStatus.Append(i), ifOperStatus.Append(i), ifHighSpeed.Append(i),
 			ifSpeed.Append(i), sysUpTime}
 		plain := len(oids)
-		// the name tells whether the index still is the same interface;
-		// "if3" was filled in for an interface without a name
-		named := p.IfName != "" && p.IfName != fmt.Sprintf("if%d", p.IfIndex)
+		named := p.IfNamed() // the name tells whether the index still is the same interface
 		if named {
 			oids = append(oids, ifName.Append(i), ifDescr.Append(i))
 		}
@@ -360,6 +359,7 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 				at = descr
 			}
 			r.OtherIf = at != "" && name != p.IfName && descr != p.IfName
+			r.IfAt = at
 		}
 		if vs[10].Exists() {
 			r.Uptime = vs[10].Uint

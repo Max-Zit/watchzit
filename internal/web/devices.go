@@ -344,7 +344,7 @@ func (s *Server) showDevice(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	data.Watched = map[string]bool{}
 	for _, c := range cs {
-		if c.Type == store.CheckSNMPIf {
+		if c.Type == store.CheckSNMPIf && !c.Params.IfGone {
 			data.Traffic[c.Params.IfIndex] = c
 		}
 		if c.Type == store.CheckAgentNet {

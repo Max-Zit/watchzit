@@ -50,7 +50,7 @@ type Poller struct {
 	hvSync     map[int64]time.Time     // last full read of a hypervisor per device
 	haLast     map[int64][2]string     // HA role and its source last stored per device
 	switchLast map[int64]*switchMem    // port security and access points of the last run per check
-	ifSearch   map[int64]time.Time     // last search in vain for a renumbered interface per check
+	ifSearch   map[int64]ifSearched    // last search in vain for a renumbered interface per check
 
 	// a remote collector (no store): what the console sent, where results go
 	results func([]RemoteResult)
@@ -87,7 +87,7 @@ type entry struct {
 
 // New creates a poller.
 func New(st *store.Store, db *tsdb.DB, log *slog.Logger) *Poller {
-	return &Poller{store: st, db: db, log: log, now: time.Now, Workers: 64, entries: map[int64]*entry{}, reload: make(chan struct{}, 1), profiles: map[int64]*store.SNMPProfile{}, counters: map[int64]*counterState{}, vlanSync: map[int64]time.Time{}, hvSync: map[int64]time.Time{}, lastPath: map[int64][]string{}, haLast: map[int64][2]string{}, ifSearch: map[int64]time.Time{}}
+	return &Poller{store: st, db: db, log: log, now: time.Now, Workers: 64, entries: map[int64]*entry{}, reload: make(chan struct{}, 1), profiles: map[int64]*store.SNMPProfile{}, counters: map[int64]*counterState{}, vlanSync: map[int64]time.Time{}, hvSync: map[int64]time.Time{}, lastPath: map[int64][]string{}, haLast: map[int64][2]string{}, ifSearch: map[int64]ifSearched{}}
 }
 
 // Reload makes the poller read the checks again (after a change).
@@ -262,6 +262,7 @@ type outcome struct {
 	// a collector: the interface with this name moved to this index
 	ifIndex int
 	ifName  string
+	ifAt    string // or its index has this other name now: is it a renamed one?
 }
 
 func (p *Poller) done(id int64) {
@@ -426,10 +427,7 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 	start := time.Now()
 	r, err := snmpmon.Poll(ctx, cl, c)
 	if c.Type == store.CheckSNMPIf {
-		c, r, err = p.followInterface(ctx, cl, c, r, err)
-		if i := p.movedTo(c.ID); i != 0 {
-			o.ifIndex, o.ifName = i, c.Params.IfName
-		}
+		c, r, err = p.followInterface(ctx, cl, c, r, err, o)
 	}
 	if err != nil {
 		o.res.Text = err.Error()

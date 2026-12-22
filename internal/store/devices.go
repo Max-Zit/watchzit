@@ -509,8 +509,9 @@ type CheckParams struct {
 	// SNMP
 	IfIndex int     `json:"if_index,omitempty"` // interface
 	IfName  string  `json:"if_name,omitempty"`
-	Index   int     `json:"index,omitempty"` // hrStorage row
-	Descr   string  `json:"descr,omitempty"` // its description (rows move after reboots)
+	IfGone  bool    `json:"if_gone,omitempty"` // the interface is gone, another one has its index (see InterfaceTaken)
+	Index   int     `json:"index,omitempty"`   // hrStorage row
+	Descr   string  `json:"descr,omitempty"`   // its description (rows move after reboots)
 	OID     string  `json:"oid,omitempty"`
 	Rate    bool    `json:"rate,omitempty"` // the OID is a counter: store the change per second
 	Unit    string  `json:"unit,omitempty"`
@@ -983,7 +984,7 @@ func (p *CheckParams) cleanSNMP(typ string) error {
 		if p.IfIndex < 1 {
 			return errors.New("choose an interface")
 		}
-		keep.IfIndex, keep.IfName = p.IfIndex, CleanIfName(p.IfName)
+		keep.IfIndex, keep.IfName, keep.IfGone = p.IfIndex, CleanIfName(p.IfName), p.IfGone
 		if keep.IfName == "" {
 			keep.IfName = "if" + strconv.Itoa(p.IfIndex)
 		}
@@ -1039,13 +1040,13 @@ func CleanIfName(s string) string { return truncate(strings.TrimSpace(s), 95) }
 // SetCheckInterface moves an interface check to the index its interface has
 // after the device renumbered them (the name stays the key); false when
 // nothing changed: it has that index already, or watches another interface
-// by now.
+// by now. An interface that was gone is back.
 func (s *Store) SetCheckInterface(ctx context.Context, id int64, name string, index int) (bool, error) {
 	if name == "" || index < 1 || index > math.MaxInt32 {
 		return false, nil
 	}
-	t, err := s.db.Exec(ctx, `UPDATE checks SET params=jsonb_set(params, '{if_index}', to_jsonb($4::int))
-		WHERE id=$1 AND type=$2 AND params->>'if_name'=$3 AND params->'if_index' IS DISTINCT FROM to_jsonb($4::int)`, id, CheckSNMPIf, name, index)
+	t, err := s.db.Exec(ctx, `UPDATE checks SET params=jsonb_set(params - 'if_gone', '{if_index}', to_jsonb($4::int))
+		WHERE id=$1 AND type=$2 AND params->>'if_name'=$3 AND (params->'if_index' IS DISTINCT FROM to_jsonb($4::int) OR params ? 'if_gone')`, id, CheckSNMPIf, name, index)
 	return t.RowsAffected() > 0, err
 }
 

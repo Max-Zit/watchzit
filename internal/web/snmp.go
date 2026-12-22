@@ -203,7 +203,7 @@ func sameCheck(c *store.Check, in store.CheckInput) bool {
 	}
 	switch c.Type {
 	case store.CheckSNMPIf:
-		return c.Params.IfIndex == in.Params.IfIndex
+		return c.Params.IfIndex == in.Params.IfIndex && !c.Params.IfGone
 	case store.CheckSNMPStor:
 		return c.Params.Descr == in.Params.Descr
 	case store.CheckSNMPSupply, store.CheckSNMPOID:

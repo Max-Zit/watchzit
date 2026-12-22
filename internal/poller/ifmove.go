@@ -2,6 +2,7 @@ package poller
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/max-zit/watchzit/internal/snmp"
@@ -15,64 +16,130 @@ import (
 // interfaces.
 const ifSearchEvery = 5 * time.Minute
 
+type ifSearched struct {
+	at   time.Time
+	name string // what was at the index then
+}
+
 // followInterface looks for the interface of a check by its name when the
 // device has another one, or none, at the check's index: interfaces are
 // renumbered by a restart or a new card. It returns the check with the new
-// index and its reading, else what it was given (the index is kept).
-func (p *Poller) followInterface(ctx context.Context, cl *snmp.Client, c *store.Check, r snmpmon.Reading, err error) (*store.Check, snmpmon.Reading, error) {
+// index and its reading. When it is nowhere, the interface at the index is
+// either the same one renamed (its reading counts, with the new name) or
+// another one that took the index (an error: ours is gone).
+func (p *Poller) followInterface(ctx context.Context, cl *snmp.Client, c *store.Check, r snmpmon.Reading, err error, o *outcome) (*store.Check, snmpmon.Reading, error) {
+	defer func() { p.tellMoved(c, o) }()
+	if !r.OtherIf {
+		if err != nil {
+			return c, r, err
+		}
+		p.mu.Lock()
+		delete(p.ifSearch, c.ID)
+		p.mu.Unlock()
+		if !c.Params.IfGone {
+			return c, r, nil
+		}
+		if r.IfAt == "" { // names not read this time
+			return c, r, InterfaceNotFound(c.Params.IfName)
+		}
+		return p.moveCheck(ctx, c, c.Params.IfIndex), r, nil // back at its index
+	}
 	p.mu.Lock()
 	last, searched := p.ifSearch[c.ID]
-	if !r.OtherIf {
-		if err == nil {
-			delete(p.ifSearch, c.ID)
-		}
-		p.mu.Unlock()
-		return c, r, err
-	}
 	now := p.now()
-	if searched && now.Sub(last) < ifSearchEvery {
-		p.mu.Unlock()
-		return c, r, err
+	due := !searched || last.name != r.IfAt || now.Sub(last.at) >= ifSearchEvery
+	if due {
+		p.ifSearch[c.ID] = ifSearched{at: now, name: r.IfAt}
 	}
-	p.ifSearch[c.ID] = now
 	p.mu.Unlock()
+	if due {
+		if nc, nr := p.findMoved(ctx, cl, c); nc != nil {
+			return nc, nr, nil
+		}
+	}
+	if err != nil {
+		return c, r, err // nothing at the index
+	}
+	if due && !c.Params.IfGone {
+		if p.store == nil {
+			o.ifAt, o.ifName = r.IfAt, c.Params.IfName // the console has the interface table
+		} else if gone, gerr := p.store.InterfaceTaken(ctx, c.ID, c.Params.IfName, r.IfAt); gerr != nil {
+			p.log.Warn("poller: cannot compare the interfaces", "check", c.ID, "err", gerr)
+		} else if gone {
+			p.log.Info("poller: interface is gone, another one has its index", "check", c.ID, "device", c.Device, "name", c.Params.IfName, "index", c.Params.IfIndex, "other", r.IfAt)
+			nc := *c
+			nc.Params.IfGone = true
+			p.swapCheck(c, &nc)
+			c = &nc
+		}
+	}
+	if c.Params.IfGone {
+		return c, r, InterfaceNotFound(c.Params.IfName)
+	}
+	r.Text += ", now called " + r.IfAt
+	return c, r, nil
+}
 
-	idx, ferr := snmpmon.FindInterface(ctx, cl, c.Params.IfName)
-	if ferr != nil || idx == 0 || idx == c.Params.IfIndex {
-		p.log.Debug("poller: interface not found by its name", "check", c.ID, "name", c.Params.IfName, "err", ferr)
-		return c, r, err
+// InterfaceNotFound is the result of a check whose interface is gone.
+func InterfaceNotFound(name string) error {
+	return fmt.Errorf("interface %s not found on the device", name)
+}
+
+// findMoved searches the interface of a check by its name and reads it at
+// its new index (nil: not found, or moving right now).
+func (p *Poller) findMoved(ctx context.Context, cl *snmp.Client, c *store.Check) (*store.Check, snmpmon.Reading) {
+	idx, err := snmpmon.FindInterface(ctx, cl, c.Params.IfName)
+	if err != nil || idx == 0 || idx == c.Params.IfIndex {
+		p.log.Debug("poller: interface not found by its name", "check", c.ID, "name", c.Params.IfName, "err", err)
+		return nil, snmpmon.Reading{}
 	}
 	nc := *c
 	nc.Params.IfIndex = idx
-	nr, nerr := snmpmon.Poll(ctx, cl, &nc)
-	if nerr != nil || nr.OtherIf {
-		return c, r, err // moving right now: the next search sees it settled
+	r, err := snmpmon.Poll(ctx, cl, &nc)
+	if err != nil || r.OtherIf {
+		return nil, r // the next search sees it settled
 	}
 	p.log.Info("poller: interface has a new index", "check", c.ID, "device", c.Device, "name", c.Params.IfName, "old", c.Params.IfIndex, "new", idx)
 	p.mu.Lock()
 	delete(p.ifSearch, c.ID)
-	if e := p.entries[c.ID]; e != nil && e.c == c { // not changed meanwhile
-		e.c = &nc
-		if p.store == nil {
-			e.ifIndex = idx // the console saves it, see RemoteResult
-		}
-	}
 	p.mu.Unlock()
-	if p.store != nil {
-		if _, err := p.store.SetCheckInterface(ctx, c.ID, c.Params.IfName, idx); err != nil {
-			p.log.Warn("poller: cannot save the new index of an interface", "check", c.ID, "err", err)
-		}
-	}
-	return &nc, nr, nil
+	return p.moveCheck(ctx, c, idx), r
 }
 
-// movedTo is the index a collector found for a check's interface and the
-// console has not sent back yet (0: none).
-func (p *Poller) movedTo(id int64) int {
+// moveCheck returns the check with the index its interface has now, and
+// saves it; a collector tells the console (tellMoved).
+func (p *Poller) moveCheck(ctx context.Context, c *store.Check, idx int) *store.Check {
+	nc := *c
+	nc.Params.IfIndex, nc.Params.IfGone = idx, false
+	p.swapCheck(c, &nc)
+	if p.store == nil {
+		p.mu.Lock()
+		if e := p.entries[c.ID]; e != nil && e.c == &nc {
+			e.ifIndex = idx
+		}
+		p.mu.Unlock()
+	} else if _, err := p.store.SetCheckInterface(ctx, c.ID, c.Params.IfName, idx); err != nil {
+		p.log.Warn("poller: cannot save the new index of an interface", "check", c.ID, "err", err)
+	}
+	return &nc
+}
+
+// swapCheck replaces a check until the next load, unless it was changed
+// meanwhile.
+func (p *Poller) swapCheck(c, nc *store.Check) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if e := p.entries[id]; e != nil {
-		return e.ifIndex
+	if e := p.entries[c.ID]; e != nil && e.c == c {
+		e.c = nc
 	}
-	return 0
+}
+
+// tellMoved adds the index a collector found for a check's interface to its
+// result, until the console has sent it back.
+func (p *Poller) tellMoved(c *store.Check, o *outcome) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if e := p.entries[c.ID]; e != nil && e.ifIndex != 0 {
+		o.ifIndex, o.ifName = e.ifIndex, c.Params.IfName
+	}
 }

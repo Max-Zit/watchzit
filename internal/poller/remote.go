@@ -42,6 +42,9 @@ type RemoteResult struct {
 	// an interface check whose interface has another index now
 	IfIndex int    `json:"if_index,omitempty"`
 	IfName  string `json:"if_name,omitempty"`
+	// or the index has another name now: the console knows whether that is
+	// another interface (store.InterfaceTaken)
+	IfAt string `json:"if_at,omitempty"`
 }
 
 // RemoteResults is a batch of runs.
@@ -129,7 +132,7 @@ func (p *Poller) sendLoop(ctx context.Context, results <-chan outcome) {
 				flush()
 				return
 			}
-			batch = append(batch, RemoteResult{Result: o.res, Samples: o.samples, IfIndex: o.ifIndex, IfName: o.ifName})
+			batch = append(batch, RemoteResult{Result: o.res, Samples: o.samples, IfIndex: o.ifIndex, IfName: o.ifName, IfAt: o.ifAt})
 			p.done(o.res.CheckID)
 			if len(batch) >= 200 {
 				flush()
