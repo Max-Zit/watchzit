@@ -112,6 +112,7 @@ type deviceData struct {
 	Ranges     []string
 	New        store.CheckInput // the add-check form after an error
 	Facts      store.Facts
+	Newest     string // newest firmware for the device, when known and another
 	Profile    *store.SNMPProfile
 	Interfaces []store.Interface
 	VLANs      []store.VLANSummary
@@ -293,6 +294,9 @@ func (s *Server) showDevice(w http.ResponseWriter, r *http.Request, status int, 
 	if data.Facts, err = s.store.DeviceFacts(r.Context(), d.ID); err != nil {
 		s.serverError(w, r, err)
 		return
+	}
+	if n := s.newestFirmware(r.Context()); n.appliesTo(data.Facts.Vendor, data.Facts.Firmware) && n.Version != data.Facts.Firmware {
+		data.Newest = n.Version
 	}
 	if data.Interfaces, err = s.store.Interfaces(r.Context(), d.ID); err != nil {
 		s.serverError(w, r, err)

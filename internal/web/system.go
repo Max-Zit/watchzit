@@ -350,6 +350,8 @@ type versionData struct {
 	OS         *helper.OSStatus // operating system updates (from the helper)
 	OSLast     *helper.Result   // the last SSH, OS or reboot request
 	SSH        helper.SSHConfig
+	Firmware   FirmwareSettings // looking up the newest RouterOS version
+	FwCheck    firmwareCheck
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
@@ -368,6 +370,7 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	d.Firmware, d.FwCheck = s.firmwareSettings(r.Context()), s.lastFirmwareCheck(r.Context())
 	d.Unofficial = d.Source != update.DefaultSource && d.Source != update.TestingSource
 	_ = s.store.GetSetting(r.Context(), settingUpdates, &d.S)
 	for h := 0; h < 24; h++ {

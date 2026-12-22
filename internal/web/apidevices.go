@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -17,8 +16,12 @@ import (
 // (?cursor= or ?changed_since=) and the inventory in both device answers.
 // Without these parameters GET /api/v1/devices answers as it always did.
 
+// apiFirmwareJSON: latest is null while it is not known (see firmware.go).
 type apiFirmwareJSON struct {
-	Version string `json:"version"`
+	Version         string     `json:"version"`
+	Latest          *string    `json:"latest"`
+	LatestCheckedAt *time.Time `json:"latest_checked_at"`
+	Source          *string    `json:"source"` // where latest comes from
 }
 
 type apiUnitJSON struct {
@@ -52,9 +55,15 @@ func (s *Server) apiInventories(ctx context.Context, ids ...int64) (map[int64]ap
 	if err != nil {
 		return nil, err
 	}
+	newest := s.newestFirmware(ctx)
 	out := make(map[int64]apiInventoryJSON, len(inv))
 	for id, x := range inv {
-		out[id] = toAPIInventory(x)
+		j := toAPIInventory(x)
+		if j.Firmware != nil && newest.appliesTo(x.Vendor, x.Firmware) {
+			src := firmwareSource
+			j.Firmware.Latest, j.Firmware.LatestCheckedAt, j.Firmware.Source = &newest.Version, &newest.Checked, &src
+		}
+		out[id] = j
 	}
 	return out, nil
 }
@@ -98,25 +107,24 @@ func deviceCursor(last int64, asOf time.Time) string {
 	return base64.RawURLEncoding.EncodeToString([]byte("1:" + strconv.FormatInt(last, 10) + ":" + strconv.FormatInt(asOf.UnixMicro(), 10)))
 }
 
-func parseDeviceCursor(s string) (last int64, asOf time.Time, err error) {
-	bad := errors.New("the cursor is not one this API gave")
+func parseDeviceCursor(s string) (last int64, asOf time.Time, ok bool) {
 	if len(s) > 100 {
-		return 0, asOf, bad
+		return 0, asOf, false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
-		return 0, asOf, bad
+		return 0, asOf, false
 	}
 	p := strings.Split(string(raw), ":")
 	if len(p) != 3 || p[0] != "1" {
-		return 0, asOf, bad
+		return 0, asOf, false
 	}
 	last, err1 := strconv.ParseInt(p[1], 10, 64)
 	us, err2 := strconv.ParseInt(p[2], 10, 64)
 	if err1 != nil || err2 != nil || last < 0 || us < 0 || us > 253402300799e6 { // year 9999
-		return 0, asOf, bad
+		return 0, asOf, false
 	}
-	return last, time.UnixMicro(us).UTC(), nil
+	return last, time.UnixMicro(us).UTC(), true
 }
 
 // wantsDevicePage tells whether the client asked for the paged list.
@@ -149,8 +157,9 @@ func (s *Server) apiDevicePage(w http.ResponseWriter, r *http.Request, f store.D
 	var asOf time.Time
 	var err error
 	if v := q.Get("cursor"); v != "" {
-		if after, asOf, err = parseDeviceCursor(v); err != nil {
-			apiError(w, http.StatusBadRequest, err.Error())
+		var ok bool
+		if after, asOf, ok = parseDeviceCursor(v); !ok {
+			apiError(w, http.StatusBadRequest, "the cursor is not one this API gave")
 			return
 		}
 	} else {

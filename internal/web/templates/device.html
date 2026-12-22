@@ -29,7 +29,7 @@
     {{with .Data.Facts.Vendor}}<dt>{{$.T "Vendor"}}</dt><dd>{{.}}</dd>{{end}}
     {{with .Data.Facts.Model}}<dt>{{$.T "Model"}}</dt><dd>{{.}}</dd>{{end}}
     {{with .Data.Facts.Serial}}<dt>{{$.T "Serial number"}}</dt><dd class="mono">{{.}}</dd>{{end}}
-    {{with .Data.Facts.Firmware}}<dt>{{$.T "Firmware"}}</dt><dd>{{.}}</dd>{{end}}
+    {{with .Data.Facts.Firmware}}<dt>{{$.T "Firmware"}}</dt><dd>{{.}}{{with $.Data.Newest}} <span class="muted small">· {{$.T "newest: %s" .}}</span>{{end}}</dd>{{end}}
     {{with .Data.Facts.Units}}<dt>{{$.T "Stack members"}}</dt><dd class="small">{{range $i, $u := .}}{{if $i}}<br>{{end}}{{$u.Model}} · <span class="mono">{{$u.Serial}}</span>{{with $u.Firmware}} · {{.}}{{end}}{{end}}</dd>{{end}}
     {{with .Data.Facts.SysDescr}}<dt>{{$.T "Description"}}</dt><dd class="small">{{.}}</dd>{{end}}
     {{with .Data.Facts.SysLocation}}<dt>{{$.T "Location"}}</dt><dd>{{.}}</dd>{{end}}

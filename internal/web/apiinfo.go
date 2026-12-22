@@ -28,6 +28,7 @@ var apiFeatures = []string{
 	"maintenance.end",
 	"devices.pages",     // cursor and changed_since of GET /devices
 	"devices.inventory", // vendor, model, serial number, supplies of printers
+	"firmware.read",     // firmware version, newest one of MikroTik
 }
 
 type apiTokenJSON struct {

@@ -55,6 +55,19 @@
   </form>
 </section>
 {{end}}
+<section class="panel" id="firmware">
+  <h2>{{template "icon" "route"}}{{.T "Firmware of network devices"}}</h2>
+  {{if .Data.Firmware.Enabled}}{{with .Data.FwCheck}}<dl class="facts">
+    <div><dt>{{$.T "Newest RouterOS 7 (stable)"}}</dt><dd>{{with .Version}}<b>{{.}}</b>{{else}}{{$.T "not checked yet"}}{{end}}</dd></div>
+    {{if not .Checked.IsZero}}<div><dt>{{$.T "Checked"}}</dt><dd>{{$.Time .Checked}}</dd></div>{{end}}
+  </dl>
+  {{with .Err}}<div class="flash err mt" role="alert">{{template "icon" "alert"}}<span>{{$.T "The last check failed:"}} {{.}}</span></div>{{end}}{{end}}{{end}}
+  <form method="post" action="/settings/version/firmware" class="stack mt">
+    <label class="check"><input type="checkbox" name="enabled" value="1" {{if .Data.Firmware.Enabled}}checked{{end}}>{{.T "Look up the newest RouterOS version once a day"}}</label>
+    <p class="small muted">{{.T "WatchZit asks upgrade.mikrotik.com for the newest stable RouterOS 7 and shows it with your MikroTik devices and in the API. The request says nothing about this console or your devices. Other makers have no public list, so their newest version is not shown."}}</p>
+    <div><button class="primary">{{.T "Save"}}</button></div>
+  </form>
+</section>
 {{if .Data.HelperOK}}
 <section class="panel">
   <h2>{{template "icon" "clock"}}{{.T "Time zone of the server"}}</h2>

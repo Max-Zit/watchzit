@@ -367,6 +367,7 @@ func run() error {
 		}
 	}()
 	go srv.RunUpdates(ctx)
+	go srv.RunFirmwareCheck(ctx)
 	// For the root helper: which version runs and where (it checks this after an update).
 	if err := helper.WriteServerInfo(*dataDir, helper.ServerInfo{Version: version, MgmtListen: net0.MgmtListen}); err != nil {
 		log.Warn("cannot write the helper information", "err", err)

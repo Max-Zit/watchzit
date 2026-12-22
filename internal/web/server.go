@@ -88,6 +88,8 @@ type Server struct {
 	scans          scans               // network discovery in progress
 	// Prober replaces the network prober of discovery (tests).
 	Prober *discovery.Prober
+	// FirmwareTransport replaces the network of the firmware look-up (tests).
+	FirmwareTransport http.RoundTripper
 	// NotifyRetry are the pauses before the next tries of a failed
 	// notification (nil: 30 s, 2 min, 10 min; empty: no retries).
 	NotifyRetry []time.Duration
@@ -507,6 +509,7 @@ func (s *Server) Handler() http.Handler {
 	admin("POST /settings/version/install", s.handleVersionInstall)
 	admin("POST /settings/version/hide-notice", s.handleUpdateNoticeHide)
 	admin("POST /settings/version/settings", s.handleVersionSettings)
+	admin("POST /settings/version/firmware", s.handleFirmwareSettings)
 	admin("POST /settings/timezone", s.handleTimeZone)
 	admin("POST /settings/restart", s.handleRestart)
 	admin("POST /settings/server-network", s.handleServerNetwork)
