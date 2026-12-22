@@ -36,3 +36,27 @@
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
   -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
   https://monitor.example.com:8443/api/v1/maintenance</pre>
+
+<h2 id="net-ops">Netzwerkaktionen</h2>
+<p>Ein System, dem Sie vertrauen, etwa eine zentrale Konsole, kann einige feste Änderungen an Geräten mit MikroTik RouterOS und Cisco IOS vornehmen. Freie Befehle gibt es nicht. All dies muss erfüllt sein:</p>
+<ul>
+  <li><b>Konsole:</b> Ein Administrator schaltet <a href="/settings/security#net-ops">Netzwerkaktionen über die API</a> ein (standardmäßig aus).</li>
+  <li><b>Gerät:</b> Ein Administrator erlaubt sie auf der Seite des Geräts und kann eine Anmeldung speichern, die das Gerät ändern darf. Die Konfigurationssicherung ist eingerichtet und einmal gelaufen, damit der SSH-Host-Schlüssel bekannt ist; das Gerät ist nicht pausiert und nicht hinter einem Remote-Collector. Eine neue Adresse oder ein vergessener Host-Schlüssel schaltet sie wieder aus.</li>
+  <li><b>Token:</b> mit <b>Darf Netzwerkaktionen starten</b> erstellt, Rolle Operator oder Administrator. Ältere Token haben das nicht.</li>
+  <li><b>Anfrage:</b> Ein <code>Idempotency-Key</code> ist Pflicht. Eine Aktion je Gerät zur gleichen Zeit, höchstens 20 pro Stunde für die ganze Konsole.</li>
+</ul>
+<table>
+  <tr><th>Aktion</th><th>Was sie tut</th></tr>
+  <tr><td><code>config.backup_now</code></td><td>sichert die Konfiguration jetzt, mit der Anmeldung der Sicherung</td></tr>
+  <tr><td><code>port.disable</code></td><td>schaltet einen Ethernet-Port aus; <code>params.port</code> ist sein genauer Name</td></tr>
+  <tr><td><code>port.enable</code></td><td>schaltet ihn wieder ein</td></tr>
+  <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>startet das Gerät neu; die zweite nur Geräte vom Typ Access Point</td></tr>
+  <tr><td><code>firmware.update</code></td><td>nur MikroTik: installiert die Version, die RouterOS anbietet, mit <code>params.version</code> nur diese. Einen automatischen Rückweg gibt es nicht.</td></tr>
+</table>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
+  -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
+  https://monitor.example.com:8443/api/v1/devices/12/ops</pre>
+<p>Die Antwort ist <code>202</code> mit der Aktion und ihrer Adresse in <code>Location</code>. Fragen Sie dort, bis <code>status</code> nicht mehr <code>queued</code> oder <code>running</code> ist: dann ist er <code>done</code>, <code>failed</code>, <code>reverted</code> (das Gerät hat die Änderung zurückgenommen) oder <code>interrupted</code> (WatchZit wurde beendet; der Zustand des Geräts ist nicht bekannt). <code>may_be_left_on_device</code> nennt einen Sicherheitseintrag, der noch dort sein kann. <code>GET /api/v1/devices/{id}/ops</code> listet die neuesten Aktionen.</p>
+<p>Ohne gespeicherte Anmeldung, oder für eine andere, senden Sie <code>credential</code> mit <code>username</code> und <code>password</code>. Sie gilt nur für diese Aktion und wird nie gespeichert oder protokolliert.</p>
+<p><b>Sicherheit:</b> Jede Aktion beginnt mit einer Konfigurationssicherung; ohne sie wird nichts geändert. Bevor ein Port ausgeht, bekommt ein MikroTik einen Scheduler-Eintrag, der ihn nach 10 Minuten wieder einschaltet, und ein Cisco einen Neustart in 10 Minuten (<code>reload in 10</code>), der die gespeicherte Konfiguration zurückbringt. WatchZit entfernt das erst, wenn eine neue Verbindung beweist, dass das Gerät antwortet. Auf Cisco muss die laufende Konfiguration vor jeder Änderung und jedem Neustart gespeichert sein; nach einer Änderung speichert WatchZit sie.</p>
+<p><b>Abgelehnte Ports:</b> der Port, über den WatchZit das Gerät erreicht, Ports zu anderen überwachten Geräten oder mit einem Nachbarn (LLDP, CDP), Uplinks, Mitglieder einer Link-Aggregation, Ports mit eigener IP-Adresse und jeder Port, wenn die Nachbar- und MAC-Tabellen fehlen oder älter als 45 Minuten sind. Eine Ablehnung ist <code>{"error": "…", "code": "…"}</code>. Jede Aktion und Ablehnung steht im Prüfprotokoll.</p>

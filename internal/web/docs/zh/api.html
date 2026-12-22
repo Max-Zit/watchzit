@@ -36,3 +36,27 @@
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
   -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
   https://monitor.example.com:8443/api/v1/maintenance</pre>
+
+<h2 id="net-ops">网络操作</h2>
+<p>您信任的系统（例如中央控制台）可以在 MikroTik RouterOS 和 Cisco IOS 设备上执行几种固定的更改。没有自由命令。必须满足以下所有条件：</p>
+<ul>
+  <li><b>控制台：</b>管理员开启 <a href="/settings/security#net-ops">来自 API 的网络操作</a>（默认关闭）。</li>
+  <li><b>设备：</b>管理员在设备页面上允许，并可保存一个可以更改设备的登录信息。配置备份已设置并运行过一次，因此 SSH 主机密钥已知；设备未暂停，也不在远程采集器之后。更改地址或忘记主机密钥会再次将其关闭。</li>
+  <li><b>令牌：</b>创建时选择了 <b>可以启动网络操作</b>，角色为操作员或管理员。以前的令牌没有此权限。</li>
+  <li><b>请求：</b>必须带有 <code>Idempotency-Key</code>。每台设备同时只能有一个操作，整个控制台每小时最多 20 个。</li>
+</ul>
+<table>
+  <tr><th>操作</th><th>作用</th></tr>
+  <tr><td><code>config.backup_now</code></td><td>立即使用备份的登录信息备份配置</td></tr>
+  <tr><td><code>port.disable</code></td><td>关闭一个以太网端口；<code>params.port</code> 是其准确名称</td></tr>
+  <tr><td><code>port.enable</code></td><td>重新开启该端口</td></tr>
+  <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>重启设备；第二个仅适用于接入点类型的设备</td></tr>
+  <tr><td><code>firmware.update</code></td><td>仅限 MikroTik：安装 RouterOS 提供的版本；带有 <code>params.version</code> 时仅安装该版本。无法自动回退。</td></tr>
+</table>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
+  -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
+  https://monitor.example.com:8443/api/v1/devices/12/ops</pre>
+<p>响应为 <code>202</code>，包含该操作，其地址在 <code>Location</code> 中。请在该地址查询，直到 <code>status</code> 不再是 <code>queued</code> 或 <code>running</code>：之后为 <code>done</code>、<code>failed</code>、<code>reverted</code>（设备已撤销更改）或 <code>interrupted</code>（WatchZit 已停止；设备状态未知）。<code>may_be_left_on_device</code> 指出可能仍在设备上的安全条目。<code>GET /api/v1/devices/{id}/ops</code> 列出最新的操作。</p>
+<p>如果没有保存登录信息，或要使用其他登录信息，请发送 <code>credential</code>，其中包含 <code>username</code> 和 <code>password</code>。它仅用于此操作，绝不会保存或写入日志。</p>
+<p><b>安全措施：</b>每个操作都以配置备份开始；没有备份就不做任何更改。关闭端口之前，MikroTik 会添加一个 10 分钟后重新开启端口的计划任务，Cisco 会安排 10 分钟后重启（<code>reload in 10</code>）以恢复已保存的配置。只有新的连接证明设备有响应后，WatchZit 才会将其移除。在 Cisco 上，每次更改和重启之前运行配置必须已保存；更改后 WatchZit 会保存它。</p>
+<p><b>拒绝的端口：</b>WatchZit 到达设备所经过的端口、通往其他受监控设备或有邻居（LLDP、CDP）的端口、上行链路、链路聚合成员、有自己 IP 地址的端口，以及邻居表和 MAC 表缺失或超过 45 分钟时的所有端口。拒绝的响应为 <code>{"error": "…", "code": "…"}</code>。每个操作和拒绝都会记录在审计日志中。</p>

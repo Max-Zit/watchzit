@@ -36,3 +36,27 @@
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
   -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
   https://monitor.example.com:8443/api/v1/maintenance</pre>
+
+<h2 id="net-ops">Azioni di rete</h2>
+<p>Un sistema di cui ti fidi, come una console centrale, può fare poche modifiche fisse su dispositivi MikroTik RouterOS e Cisco IOS. Non ci sono comandi liberi. Tutto questo deve essere a posto:</p>
+<ul>
+  <li><b>Console:</b> un amministratore attiva <a href="/settings/security#net-ops">Azioni di rete dall'API</a> (disattivato di default).</li>
+  <li><b>Dispositivo:</b> un amministratore le consente nella pagina del dispositivo e può salvare credenziali che possono modificarlo. Il backup della configurazione è impostato ed è stato eseguito una volta, quindi la chiave host SSH è nota; il dispositivo non è in pausa né dietro un collector remoto. Un nuovo indirizzo o una chiave host dimenticata le disattiva di nuovo.</li>
+  <li><b>Token:</b> creato con <b>Può avviare azioni di rete</b>, ruolo operatore o amministratore. I token precedenti non ce l'hanno.</li>
+  <li><b>Richiesta:</b> una <code>Idempotency-Key</code> è obbligatoria. Un'azione alla volta per dispositivo, al massimo 20 all'ora per tutta la console.</li>
+</ul>
+<table>
+  <tr><th>Azione</th><th>Che cosa fa</th></tr>
+  <tr><td><code>config.backup_now</code></td><td>esegue subito il backup della configurazione, con le credenziali del backup</td></tr>
+  <tr><td><code>port.disable</code></td><td>spegne una porta Ethernet; <code>params.port</code> è il suo nome esatto</td></tr>
+  <tr><td><code>port.enable</code></td><td>la riaccende</td></tr>
+  <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>riavvia il dispositivo; la seconda solo dispositivi di tipo access point</td></tr>
+  <tr><td><code>firmware.update</code></td><td>solo MikroTik: installa la versione offerta da RouterOS, con <code>params.version</code> solo quella. Non c'è un ritorno automatico.</td></tr>
+</table>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
+  -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
+  https://monitor.example.com:8443/api/v1/devices/12/ops</pre>
+<p>La risposta è <code>202</code> con l'azione e il suo indirizzo in <code>Location</code>. Interrogalo finché <code>status</code> non è più <code>queued</code> o <code>running</code>: allora è <code>done</code>, <code>failed</code>, <code>reverted</code> (il dispositivo ha annullato la modifica) o <code>interrupted</code> (WatchZit si è fermato; lo stato del dispositivo non è noto). <code>may_be_left_on_device</code> indica una voce di sicurezza che potrebbe essere ancora lì. <code>GET /api/v1/devices/{id}/ops</code> elenca le azioni più recenti.</p>
+<p>Senza credenziali salvate, o per usarne altre, invia <code>credential</code> con <code>username</code> e <code>password</code>. Valgono solo per questa azione e non vengono mai salvate né registrate.</p>
+<p><b>Sicurezza:</b> ogni azione inizia con un backup della configurazione; senza, non viene modificato nulla. Prima di spegnere una porta, un MikroTik riceve una voce dello scheduler che la riaccende dopo 10 minuti, e un Cisco un riavvio tra 10 minuti (<code>reload in 10</code>) che ripristina la configurazione salvata. WatchZit la rimuove solo dopo che una nuova connessione dimostra che il dispositivo risponde. Su Cisco la configurazione in esecuzione deve essere salvata prima di ogni modifica e riavvio; WatchZit la salva dopo una modifica.</p>
+<p><b>Porte rifiutate:</b> la porta attraverso cui WatchZit raggiunge il dispositivo, porte verso altri dispositivi monitorati o con un vicino (LLDP, CDP), uplink, membri di un'aggregazione di link, porte con un proprio indirizzo IP e ogni porta quando le tabelle dei vicini e dei MAC mancano o hanno più di 45 minuti. Un rifiuto è <code>{"error": "…", "code": "…"}</code>. Ogni azione e ogni rifiuto sono nel registro di controllo.</p>

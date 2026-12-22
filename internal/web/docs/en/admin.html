@@ -23,6 +23,7 @@
 <ul>
   <li><b>Network and access</b> — the console and agent ports, the networks allowed to reach each, the public agent address.</li>
   <li><b>Sign-in and security</b> — session length, how many failed sign-ins block an address, and lifting a block. <b>Trusted API clients</b>: single addresses (an IPv4 address or /32, an IPv6 address or /128; no networks) of systems that use the REST API, such as a central console. A wrong or expired API token from them never blocks the address — they get <code>401</code> with the reason and at most 30 failed tokens a minute are answered — while sign-ins in the browser from them stay protected as usual. Changes are written to the audit log.</li>
+  <li><b>Network actions from the API</b> (under Sign-in and security) — off by default. Lets API tokens made for it switch ports, restart devices and update RouterOS on the devices that allow it; see <a href="/docs/api#net-ops">REST API</a>. The login that may change a device is entered only by an administrator, is encrypted and never shown again.</li>
   <li><b>Metric data</b> — how long raw values, 5-minute and hourly values are kept, and how much space they take.</li>
   <li><b>Certificate</b> — the console's own certificate, one you upload, or one from Let's Encrypt (see below).</li>
   <li><b>Custom fields</b> — your own fields for devices (see Devices).</li>

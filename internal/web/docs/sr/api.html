@@ -36,3 +36,27 @@
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
   -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
   https://monitor.example.com:8443/api/v1/maintenance</pre>
+
+<h2 id="net-ops">Mrežne akcije</h2>
+<p>Sistem kome verujete, na primer centralna konzola, može da napravi nekoliko tačno određenih izmena na MikroTik RouterOS i Cisco IOS uređajima. Slobodnih komandi nema. Sve ovo mora da bude ispunjeno:</p>
+<ul>
+  <li><b>Konzola:</b> administrator uključuje <a href="/settings/security#net-ops">Mrežne akcije preko API-ja</a> (podrazumevano isključene).</li>
+  <li><b>Uređaj:</b> administrator ih dozvoljava na stranici uređaja i može da sačuva nalog koji sme da menja uređaj. Backup konfiguracije je podešen i pokrenut bar jednom, pa je SSH host ključ poznat; uređaj nije pauziran i nije iza udaljenog kolektora. Nova adresa ili zaboravljen host ključ ponovo ih isključuju.</li>
+  <li><b>Token:</b> napravljen sa opcijom <b>Sme da pokreće mrežne akcije</b>, uloga operater ili administrator. Raniji tokeni to nemaju.</li>
+  <li><b>Zahtev:</b> <code>Idempotency-Key</code> je obavezan. Jedna akcija po uređaju u isto vreme, najviše 20 na sat za celu konzolu.</li>
+</ul>
+<table>
+  <tr><th>Akcija</th><th>Šta radi</th></tr>
+  <tr><td><code>config.backup_now</code></td><td>odmah pravi backup konfiguracije, sa nalogom za backup</td></tr>
+  <tr><td><code>port.disable</code></td><td>isključuje Ethernet port; <code>params.port</code> je njegovo tačno ime</td></tr>
+  <tr><td><code>port.enable</code></td><td>ponovo ga uključuje</td></tr>
+  <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>restartuje uređaj; druga samo uređaje tipa pristupna tačka</td></tr>
+  <tr><td><code>firmware.update</code></td><td>samo MikroTik: instalira verziju koju RouterOS nudi, a uz <code>params.version</code> samo tu. Automatskog povratka nema.</td></tr>
+</table>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
+  -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
+  https://monitor.example.com:8443/api/v1/devices/12/ops</pre>
+<p>Odgovor je <code>202</code> sa akcijom i njenom adresom u <code>Location</code>. Pitajte tamo dok <code>status</code> više nije <code>queued</code> ili <code>running</code>: tada je <code>done</code>, <code>failed</code>, <code>reverted</code> (uređaj je vratio izmenu) ili <code>interrupted</code> (WatchZit je stao; stanje uređaja nije poznato). <code>may_be_left_on_device</code> navodi sigurnosnu stavku koja je možda još tamo. <code>GET /api/v1/devices/{id}/ops</code> daje najnovije akcije.</p>
+<p>Bez sačuvanog naloga, ili za drugi nalog, pošaljite <code>credential</code> sa <code>username</code> i <code>password</code>. Koristi se samo za tu akciju i nikad se ne čuva niti upisuje u dnevnik.</p>
+<p><b>Sigurnost:</b> svaka akcija počinje backup-om konfiguracije; bez njega se ništa ne menja. Pre isključivanja porta MikroTik dobija stavku u scheduler-u koja ga posle 10 minuta ponovo uključuje, a Cisco restart za 10 minuta (<code>reload in 10</code>) koji vraća sačuvanu konfiguraciju. WatchZit to uklanja tek kada nova veza dokaže da uređaj odgovara. Na Cisco uređaju tekuća konfiguracija mora biti sačuvana pre svake izmene i restarta; posle izmene je WatchZit sačuva.</p>
+<p><b>Odbijeni portovi:</b> port preko koga WatchZit dolazi do uređaja, portovi ka drugim nadgledanim uređajima ili sa susedom (LLDP, CDP), uplinkovi, članovi agregacije linkova, portovi sa sopstvenom IP adresom, i svaki port kada tabele suseda i MAC adresa nedostaju ili su starije od 45 minuta. Odbijanje je <code>{"error": "…", "code": "…"}</code>. Svaka akcija i svako odbijanje su u dnevniku aktivnosti.</p>

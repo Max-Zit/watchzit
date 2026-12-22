@@ -36,3 +36,27 @@
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
   -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
   https://monitor.example.com:8443/api/v1/maintenance</pre>
+
+<h2 id="net-ops">Network actions</h2>
+<p>A system you trust, such as a central console, can make a few fixed changes on MikroTik RouterOS and Cisco IOS devices. There are no free commands. All of this must be in place:</p>
+<ul>
+  <li><b>Console:</b> an administrator switches <a href="/settings/security#net-ops">Network actions from the API</a> on (off by default).</li>
+  <li><b>Device:</b> an administrator allows them on the device's page and can save a login that may change the device. The configuration backup is set up and has run once, so the SSH host key is known; the device is not paused and not behind a remote collector. A new address or a forgotten host key switches them off again.</li>
+  <li><b>Token:</b> made with <b>May start network actions</b>, role operator or administrator. Tokens made before do not have it.</li>
+  <li><b>Request:</b> an <code>Idempotency-Key</code> is required. One action per device at a time, at most 20 an hour for the whole console.</li>
+</ul>
+<table>
+  <tr><th>Action</th><th>What it does</th></tr>
+  <tr><td><code>config.backup_now</code></td><td>backs the configuration up now, with the login of the backup</td></tr>
+  <tr><td><code>port.disable</code></td><td>switches an Ethernet port off; <code>params.port</code> is its exact name</td></tr>
+  <tr><td><code>port.enable</code></td><td>switches it on again</td></tr>
+  <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>restarts the device; the second one only devices of the type access point</td></tr>
+  <tr><td><code>firmware.update</code></td><td>MikroTik only: installs the version RouterOS offers, with <code>params.version</code> only that one. There is no automatic way back.</td></tr>
+</table>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
+  -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
+  https://monitor.example.com:8443/api/v1/devices/12/ops</pre>
+<p>The answer is <code>202</code> with the action and its address in <code>Location</code>. Ask there until <code>status</code> is no longer <code>queued</code> or <code>running</code>: then it is <code>done</code>, <code>failed</code>, <code>reverted</code> (the device undid the change) or <code>interrupted</code> (WatchZit stopped; the state of the device is not known). <code>may_be_left_on_device</code> names a safety entry that may still be there. <code>GET /api/v1/devices/{id}/ops</code> lists the newest actions.</p>
+<p>Without a saved login, or to use another one, send <code>credential</code> with <code>username</code> and <code>password</code>. It is used for this action only and is never stored or logged.</p>
+<p><b>Safety:</b> every action starts with a configuration backup; without it nothing is changed. Before a port goes off, a MikroTik gets a scheduler entry that switches it on again after 10 minutes, and a Cisco a restart in 10 minutes (<code>reload in 10</code>) that brings the saved configuration back. WatchZit removes it only after a new connection proves that the device answers. On Cisco the running configuration must be saved before every change and restart; WatchZit saves it after a change.</p>
+<p><b>Refused ports:</b> the port WatchZit reaches the device through, ports to other monitored devices or with a neighbour (LLDP, CDP), uplinks, members of a link aggregation, ports with their own IP address, and every port when the neighbour and MAC tables are missing or older than 45 minutes. A refusal is <code>{"error": "…", "code": "…"}</code>. Every action and refusal is in the audit log.</p>

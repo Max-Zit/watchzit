@@ -36,3 +36,27 @@
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
   -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
   https://monitor.example.com:8443/api/v1/maintenance</pre>
+
+<h2 id="net-ops">Síťové akce</h2>
+<p>Systém, kterému důvěřujete, například centrální konzole, může provést několik pevně daných změn na zařízeních MikroTik RouterOS a Cisco IOS. Volné příkazy neexistují. Všechno toto musí být splněno:</p>
+<ul>
+  <li><b>Konzole:</b> správce zapne <a href="/settings/security#net-ops">Síťové akce z API</a> (ve výchozím stavu vypnuté).</li>
+  <li><b>Zařízení:</b> správce je povolí na stránce zařízení a může uložit přihlášení, které smí zařízení měnit. Záloha konfigurace je nastavená a jednou proběhla, takže SSH klíč hostitele je známý; zařízení není pozastavené ani za vzdáleným kolektorem. Nová adresa nebo zapomenutý klíč hostitele je znovu vypne.</li>
+  <li><b>Token:</b> vytvořený s volbou <b>Smí spouštět síťové akce</b>, role operátor nebo správce. Dřívější tokeny ji nemají.</li>
+  <li><b>Požadavek:</b> <code>Idempotency-Key</code> je povinný. Jedna akce na zařízení v jednu chvíli, nejvýše 20 za hodinu pro celou konzoli.</li>
+</ul>
+<table>
+  <tr><th>Akce</th><th>Co dělá</th></tr>
+  <tr><td><code>config.backup_now</code></td><td>hned zálohuje konfiguraci, s přihlášením zálohy</td></tr>
+  <tr><td><code>port.disable</code></td><td>vypne ethernetový port; <code>params.port</code> je jeho přesný název</td></tr>
+  <tr><td><code>port.enable</code></td><td>znovu ho zapne</td></tr>
+  <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>restartuje zařízení; druhá jen zařízení typu přístupový bod</td></tr>
+  <tr><td><code>firmware.update</code></td><td>jen MikroTik: nainstaluje verzi, kterou RouterOS nabízí, s <code>params.version</code> jen tuto. Automatická cesta zpět není.</td></tr>
+</table>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
+  -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
+  https://monitor.example.com:8443/api/v1/devices/12/ops</pre>
+<p>Odpověď je <code>202</code> s akcí a její adresou v <code>Location</code>. Ptejte se tam, dokud <code>status</code> už není <code>queued</code> ani <code>running</code>: pak je <code>done</code>, <code>failed</code>, <code>reverted</code> (zařízení změnu vrátilo) nebo <code>interrupted</code> (WatchZit se zastavil; stav zařízení není znám). <code>may_be_left_on_device</code> uvádí bezpečnostní položku, která tam ještě může být. <code>GET /api/v1/devices/{id}/ops</code> vypíše nejnovější akce.</p>
+<p>Bez uloženého přihlášení, nebo pro jiné, pošlete <code>credential</code> s <code>username</code> a <code>password</code>. Použije se jen pro tuto akci a nikdy se neukládá ani nezapisuje do protokolu.</p>
+<p><b>Bezpečnost:</b> každá akce začíná zálohou konfigurace; bez ní se nic nemění. Než se port vypne, dostane MikroTik položku plánovače, která ho po 10 minutách znovu zapne, a Cisco restart za 10 minut (<code>reload in 10</code>), který vrátí uloženou konfiguraci. WatchZit ji odstraní, až když nové spojení prokáže, že zařízení odpovídá. Na Cisco musí být běžící konfigurace uložená před každou změnou a restartem; po změně ji WatchZit uloží.</p>
+<p><b>Odmítnuté porty:</b> port, přes který se WatchZit k zařízení dostává, porty k dalším sledovaným zařízením nebo se sousedem (LLDP, CDP), uplinky, členové agregace linek, porty s vlastní IP adresou a každý port, když tabulky sousedů a MAC adres chybí nebo jsou starší než 45 minut. Odmítnutí je <code>{"error": "…", "code": "…"}</code>. Každá akce i odmítnutí je v protokolu auditu.</p>

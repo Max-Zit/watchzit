@@ -36,3 +36,27 @@
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
   -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
   https://monitor.example.com:8443/api/v1/maintenance</pre>
+
+<h2 id="net-ops">Netwerkacties</h2>
+<p>Een systeem dat u vertrouwt, zoals een centrale console, kan enkele vaste wijzigingen doen op apparaten met MikroTik RouterOS en Cisco IOS. Vrije opdrachten zijn er niet. Dit alles moet in orde zijn:</p>
+<ul>
+  <li><b>Console:</b> een beheerder schakelt <a href="/settings/security#net-ops">Netwerkacties via de API</a> in (standaard uit).</li>
+  <li><b>Apparaat:</b> een beheerder staat ze toe op de pagina van het apparaat en kan een aanmelding opslaan die het apparaat mag wijzigen. De configuratieback-up is ingesteld en heeft één keer gelopen, zodat de SSH-hostsleutel bekend is; het apparaat is niet gepauzeerd en staat niet achter een externe collector. Een nieuw adres of een vergeten hostsleutel schakelt ze weer uit.</li>
+  <li><b>Token:</b> gemaakt met <b>Mag netwerkacties starten</b>, rol operator of beheerder. Oudere tokens hebben dit niet.</li>
+  <li><b>Verzoek:</b> een <code>Idempotency-Key</code> is verplicht. Eén actie tegelijk per apparaat, hoogstens 20 per uur voor de hele console.</li>
+</ul>
+<table>
+  <tr><th>Actie</th><th>Wat ze doet</th></tr>
+  <tr><td><code>config.backup_now</code></td><td>maakt nu een back-up van de configuratie, met de aanmelding van de back-up</td></tr>
+  <tr><td><code>port.disable</code></td><td>schakelt een Ethernet-poort uit; <code>params.port</code> is de exacte naam</td></tr>
+  <tr><td><code>port.enable</code></td><td>schakelt die weer in</td></tr>
+  <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>herstart het apparaat; de tweede alleen apparaten van het type accesspoint</td></tr>
+  <tr><td><code>firmware.update</code></td><td>alleen MikroTik: installeert de versie die RouterOS aanbiedt, met <code>params.version</code> alleen die. Er is geen automatische weg terug.</td></tr>
+</table>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
+  -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
+  https://monitor.example.com:8443/api/v1/devices/12/ops</pre>
+<p>Het antwoord is <code>202</code> met de actie en haar adres in <code>Location</code>. Vraag daar op tot <code>status</code> niet meer <code>queued</code> of <code>running</code> is: dan is het <code>done</code>, <code>failed</code>, <code>reverted</code> (het apparaat heeft de wijziging teruggedraaid) of <code>interrupted</code> (WatchZit is gestopt; de toestand van het apparaat is niet bekend). <code>may_be_left_on_device</code> noemt een veiligheidsregel die er nog kan staan. <code>GET /api/v1/devices/{id}/ops</code> toont de nieuwste acties.</p>
+<p>Zonder opgeslagen aanmelding, of om een andere te gebruiken, stuurt u <code>credential</code> met <code>username</code> en <code>password</code>. Die geldt alleen voor deze actie en wordt nooit opgeslagen of gelogd.</p>
+<p><b>Veiligheid:</b> elke actie begint met een configuratieback-up; zonder die wordt er niets gewijzigd. Voordat een poort uitgaat, krijgt een MikroTik een scheduler-regel die haar na 10 minuten weer inschakelt, en een Cisco een herstart over 10 minuten (<code>reload in 10</code>) die de opgeslagen configuratie terugbrengt. WatchZit verwijdert die pas als een nieuwe verbinding bewijst dat het apparaat antwoordt. Op Cisco moet de actieve configuratie vóór elke wijziging en herstart zijn opgeslagen; na een wijziging slaat WatchZit haar op.</p>
+<p><b>Geweigerde poorten:</b> de poort waarlangs WatchZit het apparaat bereikt, poorten naar andere bewaakte apparaten of met een buur (LLDP, CDP), uplinks, leden van een linkaggregatie, poorten met een eigen IP-adres, en elke poort wanneer de buur- en MAC-tabellen ontbreken of ouder zijn dan 45 minuten. Een weigering is <code>{"error": "…", "code": "…"}</code>. Elke actie en weigering staat in het auditlogboek.</p>

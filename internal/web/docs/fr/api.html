@@ -36,3 +36,27 @@
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
   -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
   https://monitor.example.com:8443/api/v1/maintenance</pre>
+
+<h2 id="net-ops">Actions réseau</h2>
+<p>Un système de confiance, comme une console centrale, peut faire quelques modifications fixes sur des appareils MikroTik RouterOS et Cisco IOS. Il n'y a pas de commandes libres. Tout ceci doit être en place :</p>
+<ul>
+  <li><b>Console :</b> un administrateur active <a href="/settings/security#net-ops">Actions réseau par l'API</a> (désactivé par défaut).</li>
+  <li><b>Appareil :</b> un administrateur les autorise sur la page de l'appareil et peut enregistrer un identifiant qui a le droit de modifier l'appareil. La sauvegarde de configuration est configurée et a été lancée une fois, la clé d'hôte SSH est donc connue ; l'appareil n'est ni en pause ni derrière un collecteur distant. Une nouvelle adresse ou une clé d'hôte oubliée les désactive de nouveau.</li>
+  <li><b>Jeton :</b> créé avec <b>Peut lancer des actions réseau</b>, rôle opérateur ou administrateur. Les jetons plus anciens ne l'ont pas.</li>
+  <li><b>Requête :</b> une <code>Idempotency-Key</code> est obligatoire. Une action à la fois par appareil, au plus 20 par heure pour toute la console.</li>
+</ul>
+<table>
+  <tr><th>Action</th><th>Ce qu'elle fait</th></tr>
+  <tr><td><code>config.backup_now</code></td><td>sauvegarde la configuration maintenant, avec l'identifiant de la sauvegarde</td></tr>
+  <tr><td><code>port.disable</code></td><td>désactive un port Ethernet ; <code>params.port</code> est son nom exact</td></tr>
+  <tr><td><code>port.enable</code></td><td>le réactive</td></tr>
+  <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>redémarre l'appareil ; la seconde uniquement les appareils de type point d'accès</td></tr>
+  <tr><td><code>firmware.update</code></td><td>MikroTik uniquement : installe la version que RouterOS propose, avec <code>params.version</code> seulement celle-là. Il n'y a pas de retour automatique.</td></tr>
+</table>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
+  -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
+  https://monitor.example.com:8443/api/v1/devices/12/ops</pre>
+<p>La réponse est <code>202</code> avec l'action et son adresse dans <code>Location</code>. Interrogez-la jusqu'à ce que <code>status</code> ne soit plus <code>queued</code> ou <code>running</code> : il vaut alors <code>done</code>, <code>failed</code>, <code>reverted</code> (l'appareil a annulé la modification) ou <code>interrupted</code> (WatchZit s'est arrêté ; l'état de l'appareil n'est pas connu). <code>may_be_left_on_device</code> nomme une entrée de sécurité qui peut encore s'y trouver. <code>GET /api/v1/devices/{id}/ops</code> liste les actions les plus récentes.</p>
+<p>Sans identifiant enregistré, ou pour en utiliser un autre, envoyez <code>credential</code> avec <code>username</code> et <code>password</code>. Il ne sert que pour cette action et n'est jamais enregistré ni journalisé.</p>
+<p><b>Sécurité :</b> chaque action commence par une sauvegarde de la configuration ; sans elle, rien n'est modifié. Avant de désactiver un port, un MikroTik reçoit une entrée du planificateur qui le réactive après 10 minutes, et un Cisco un redémarrage dans 10 minutes (<code>reload in 10</code>) qui rétablit la configuration enregistrée. WatchZit ne la retire qu'après qu'une nouvelle connexion a prouvé que l'appareil répond. Sur Cisco, la configuration en cours doit être enregistrée avant chaque modification et redémarrage ; WatchZit l'enregistre après une modification.</p>
+<p><b>Ports refusés :</b> le port par lequel WatchZit atteint l'appareil, les ports vers d'autres appareils surveillés ou avec un voisin (LLDP, CDP), les liaisons montantes, les membres d'une agrégation de liens, les ports avec leur propre adresse IP, et tous les ports quand les tables de voisins et d'adresses MAC manquent ou ont plus de 45 minutes. Un refus est <code>{"error": "…", "code": "…"}</code>. Chaque action et chaque refus figurent dans le journal d'audit.</p>

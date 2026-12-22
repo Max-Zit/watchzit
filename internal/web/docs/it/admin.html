@@ -23,6 +23,7 @@
 <ul>
   <li><b>Rete e accesso</b>: le porte della console e degli agenti, le reti autorizzate a raggiungere ciascuna, l'indirizzo pubblico per gli agenti.</li>
   <li><b>Accesso e sicurezza</b>: durata della sessione, quanti accessi falliti bloccano un indirizzo e la rimozione di un blocco. <b>Client API attendibili</b>: singoli indirizzi (un indirizzo IPv4 o /32, un indirizzo IPv6 o /128; niente reti) di sistemi che usano la REST API, come una console centrale. Un token API errato o scaduto da questi non blocca mai l'indirizzo (ricevono <code>401</code> con il motivo e si risponde al massimo a 30 token errati al minuto), mentre gli accessi nel browser da questi indirizzi restano protetti come sempre. Le modifiche vengono scritte nel registro di controllo.</li>
+  <li><b>Azioni di rete dall'API</b> (in Accesso e sicurezza): disattivato di default. Permette ai token API creati per questo di spegnere e accendere porte, riavviare dispositivi e aggiornare RouterOS sui dispositivi che lo consentono; vedi <a href="/docs/api#net-ops">REST API</a>. Le credenziali che possono modificare un dispositivo le inserisce solo un amministratore; sono cifrate e non vengono più mostrate.</li>
   <li><b>Dati di misura</b>: per quanto tempo vengono conservati i valori grezzi, a 5 minuti e orari, e quanto spazio occupano.</li>
   <li><b>Certificato</b>: il certificato proprio della console, uno caricato da te o uno di Let's Encrypt (vedi sotto).</li>
   <li><b>Campi personalizzati</b>: i tuoi campi per i dispositivi (vedi Dispositivi).</li>

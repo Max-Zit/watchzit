@@ -23,6 +23,7 @@
 <ul>
   <li><b>Sieć i dostęp</b> — porty konsoli i agentów, sieci, z których można się z nimi łączyć, publiczny adres dla agentów.</li>
   <li><b>Logowanie i bezpieczeństwo</b> — długość sesji, liczba nieudanych logowań blokująca adres oraz zdejmowanie blokady. <b>Zaufani klienci API</b>: pojedyncze adresy (adres IPv4 lub /32, adres IPv6 lub /128; bez sieci) systemów korzystających z REST API, np. centralnej konsoli. Błędny lub wygasły token API z nich nigdy nie blokuje adresu — otrzymują <code>401</code> z przyczyną, a na minutę obsługiwanych jest najwyżej 30 nieudanych tokenów — natomiast logowania w przeglądarce z nich pozostają chronione jak zwykle. Zmiany trafiają do dziennika audytu.</li>
+  <li><b>Akcje sieciowe z API</b> (w sekcji Logowanie i bezpieczeństwo) — domyślnie wyłączone. Pozwala utworzonym do tego tokenom API przełączać porty, restartować urządzenia i aktualizować RouterOS na urządzeniach, które na to pozwalają; zobacz <a href="/docs/api#net-ops">REST API</a>. Dane logowania, które mogą zmieniać urządzenie, wprowadza tylko administrator; są szyfrowane i nigdy więcej nie są pokazywane.</li>
   <li><b>Dane pomiarowe</b> — jak długo przechowywane są wartości surowe, 5-minutowe i godzinowe oraz ile zajmują miejsca.</li>
   <li><b>Certyfikat</b> — własny certyfikat konsoli, przesłany przez ciebie lub z Let's Encrypt (zobacz niżej).</li>
   <li><b>Pola własne</b> — twoje własne pola urządzeń (zobacz Urządzenia).</li>

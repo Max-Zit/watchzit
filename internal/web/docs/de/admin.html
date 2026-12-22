@@ -23,6 +23,7 @@
 <ul>
   <li><b>Netzwerk und Zugriff</b> — die Konsolen- und Agenten-Ports, die Netzwerke, die jeweils zugreifen dürfen, die öffentliche Agenten-Adresse.</li>
   <li><b>Anmeldung und Sicherheit</b> — Sitzungsdauer, wie viele fehlgeschlagene Anmeldungen eine Adresse sperren, und das Aufheben einer Sperre. <b>Vertrauenswürdige API-Clients</b>: einzelne Adressen (eine IPv4-Adresse oder /32, eine IPv6-Adresse oder /128; keine Netzwerke) von Systemen, die die REST-API nutzen, etwa eine zentrale Konsole. Ein falsches oder abgelaufenes API-Token von ihnen sperrt die Adresse nie — sie erhalten <code>401</code> mit dem Grund, und höchstens 30 fehlgeschlagene Tokens pro Minute werden beantwortet —, während Anmeldungen im Browser von ihnen wie gewohnt geschützt bleiben. Änderungen werden in das Prüfprotokoll geschrieben.</li>
+  <li><b>Netzwerkaktionen über die API</b> (unter Anmeldung und Sicherheit) — standardmäßig aus. Lässt dafür erstellte API-Token Ports schalten, Geräte neu starten und RouterOS aktualisieren, auf Geräten, die es erlauben; siehe <a href="/docs/api#net-ops">REST-API</a>. Die Anmeldung, die ein Gerät ändern darf, gibt nur ein Administrator ein; sie wird verschlüsselt und nie wieder angezeigt.</li>
   <li><b>Messdaten</b> — wie lange Rohwerte, 5-Minuten- und Stundenwerte aufbewahrt werden und wie viel Platz sie belegen.</li>
   <li><b>Zertifikat</b> — das eigene Zertifikat der Konsole, eines, das Sie hochladen, oder eines von Let's Encrypt (siehe unten).</li>
   <li><b>Eigene Felder</b> — Ihre eigenen Felder für Geräte (siehe Geräte).</li>

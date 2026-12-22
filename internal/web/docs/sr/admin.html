@@ -23,6 +23,7 @@
 <ul>
   <li><b>Mreža i pristup</b> — portovi konzole i agenata, mreže koje smeju do njih, javna adresa za agente.</li>
   <li><b>Prijava i bezbednost</b> — trajanje sesije, koliko neuspelih prijava blokira adresu i uklanjanje blokade. <b>Pouzdani API klijenti</b>: pojedinačne adrese (IPv4 adresa ili /32, IPv6 adresa ili /128; bez mreža) sistema koji koriste REST API, na primer centralne konzole. Pogrešan ili istekao API token sa njih nikad ne blokira adresu — dobijaju <code>401</code> sa razlogom i odgovara se na najviše 30 neuspelih tokena u minutu — dok prijave u pregledaču sa njih ostaju zaštićene kao i obično. Izmene se upisuju u dnevnik aktivnosti.</li>
+  <li><b>Mrežne akcije preko API-ja</b> (u Prijava i bezbednost) — podrazumevano isključene. Dozvoljavaju API tokenima napravljenim za to da isključuju i uključuju portove, restartuju uređaje i ažuriraju RouterOS na uređajima koji to dozvoljavaju; vidi <a href="/docs/api#net-ops">REST API</a>. Nalog koji sme da menja uređaj unosi samo administrator, čuva se šifrovano i više se ne prikazuje.</li>
   <li><b>Podaci merenja</b> — koliko se čuvaju sirove vrednosti, vrednosti po 5 minuta i po satu, i koliko prostora zauzimaju.</li>
   <li><b>Sertifikat</b> — sopstveni sertifikat konzole, sertifikat koji učitate, ili sertifikat od Let's Encrypt-a (vidi niže).</li>
   <li><b>Prilagođena polja</b> — vaša polja za uređaje (vidi Uređaji).</li>

@@ -36,3 +36,27 @@
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
   -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
   https://monitor.example.com:8443/api/v1/maintenance</pre>
+
+<h2 id="net-ops">ネットワーク操作</h2>
+<p>中央コンソールなどの信頼できるシステムは、MikroTik RouterOS と Cisco IOS のデバイスに、決められたいくつかの変更を行えます。自由なコマンドはありません。次のすべてが必要です：</p>
+<ul>
+  <li><b>コンソール：</b>管理者が <a href="/settings/security#net-ops">API からのネットワーク操作</a> を有効にします（既定では無効）。</li>
+  <li><b>デバイス：</b>管理者がデバイスのページで許可します。デバイスを変更できるログインも保存できます。設定のバックアップが設定済みで一度実行されており、SSH ホストキーがわかっていること。デバイスが一時停止中でなく、リモートコレクターの背後にないこと。アドレスを変えるかホストキーを忘れさせると、再び無効になります。</li>
+  <li><b>トークン：</b><b>ネットワーク操作を開始できる</b> を選んで作成し、ロールはオペレーターまたは管理者。以前のトークンにはこの権限がありません。</li>
+  <li><b>リクエスト：</b><code>Idempotency-Key</code> が必須です。デバイスごとに同時に 1 つの操作、コンソール全体で 1 時間に最大 20 件。</li>
+</ul>
+<table>
+  <tr><th>操作</th><th>内容</th></tr>
+  <tr><td><code>config.backup_now</code></td><td>バックアップ用のログインで、設定を今すぐバックアップします</td></tr>
+  <tr><td><code>port.disable</code></td><td>Ethernet ポートを無効にします。<code>params.port</code> はその正確な名前です</td></tr>
+  <tr><td><code>port.enable</code></td><td>再び有効にします</td></tr>
+  <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>デバイスを再起動します。2 つ目はアクセスポイント タイプのデバイスのみ</td></tr>
+  <tr><td><code>firmware.update</code></td><td>MikroTik のみ：RouterOS が提示するバージョンをインストールします。<code>params.version</code> を付けるとそのバージョンのみ。自動で元に戻す方法はありません。</td></tr>
+</table>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
+  -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
+  https://monitor.example.com:8443/api/v1/devices/12/ops</pre>
+<p>応答は <code>202</code> で、操作と、そのアドレスを示す <code>Location</code> が返ります。<code>status</code> が <code>queued</code> や <code>running</code> でなくなるまで問い合わせてください。結果は <code>done</code>、<code>failed</code>、<code>reverted</code>（デバイスが変更を元に戻した）、<code>interrupted</code>（WatchZit が停止し、デバイスの状態は不明）のいずれかです。<code>may_be_left_on_device</code> は、まだ残っている可能性のある安全用の項目を示します。<code>GET /api/v1/devices/{id}/ops</code> は最新の操作を一覧します。</p>
+<p>保存したログインがない場合や別のログインを使う場合は、<code>credential</code> に <code>username</code> と <code>password</code> を入れて送ります。この操作だけに使われ、保存もログへの記録もされません。</p>
+<p><b>安全対策：</b>どの操作も設定のバックアップから始まり、それがなければ何も変更しません。ポートを無効にする前に、MikroTik には 10 分後に再び有効にするスケジューラー項目を、Cisco には保存済みの設定に戻す 10 分後の再起動（<code>reload in 10</code>）を入れます。WatchZit は、新しい接続でデバイスの応答を確かめてからこれを取り除きます。Cisco では、変更や再起動の前に実行中の設定が保存されている必要があり、変更後は WatchZit が保存します。</p>
+<p><b>拒否されるポート：</b>WatchZit がデバイスに到達するポート、監視中の他のデバイスへのポートや隣接デバイス（LLDP、CDP）があるポート、アップリンク、リンクアグリゲーションのメンバー、独自の IP アドレスを持つポート。隣接テーブルと MAC テーブルがないか 45 分より古い場合はすべてのポート。拒否の応答は <code>{"error": "…", "code": "…"}</code> です。すべての操作と拒否は監査ログに残ります。</p>

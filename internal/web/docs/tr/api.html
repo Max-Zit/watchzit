@@ -36,3 +36,27 @@
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 7f9c2b4e-…" \
   -d '{"name": "Patch night", "ends_at": "2026-11-01T23:00:00+01:00", "device_ids": [12]}' \
   https://monitor.example.com:8443/api/v1/maintenance</pre>
+
+<h2 id="net-ops">Ağ işlemleri</h2>
+<p>Merkezi bir konsol gibi güvendiğiniz bir sistem, MikroTik RouterOS ve Cisco IOS cihazlarında belirli birkaç değişikliği yapabilir. Serbest komut yoktur. Bunların hepsi sağlanmalıdır:</p>
+<ul>
+  <li><b>Konsol:</b> bir yönetici <a href="/settings/security#net-ops">API üzerinden ağ işlemleri</a> seçeneğini açar (varsayılan olarak kapalı).</li>
+  <li><b>Cihaz:</b> bir yönetici cihazın sayfasında bunlara izin verir ve cihazı değiştirebilen bir hesap kaydedebilir. Yapılandırma yedeği ayarlanmış ve bir kez çalışmıştır, böylece SSH ana bilgisayar anahtarı bilinir; cihaz duraklatılmamıştır ve uzak bir toplayıcının arkasında değildir. Yeni bir adres veya unutulan ana bilgisayar anahtarı bunları yeniden kapatır.</li>
+  <li><b>Belirteç:</b> <b>Ağ işlemleri başlatabilir</b> ile oluşturulmuş, operatör veya yönetici rolünde. Daha önceki belirteçlerde bu yoktur.</li>
+  <li><b>İstek:</b> <code>Idempotency-Key</code> zorunludur. Cihaz başına aynı anda bir işlem, tüm konsol için saatte en fazla 20.</li>
+</ul>
+<table>
+  <tr><th>İşlem</th><th>Ne yapar</th></tr>
+  <tr><td><code>config.backup_now</code></td><td>yapılandırmayı hemen, yedeklemenin hesabıyla yedekler</td></tr>
+  <tr><td><code>port.disable</code></td><td>bir Ethernet portunu kapatır; <code>params.port</code> tam adıdır</td></tr>
+  <tr><td><code>port.enable</code></td><td>portu yeniden açar</td></tr>
+  <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>cihazı yeniden başlatır; ikincisi yalnızca erişim noktası türündeki cihazları</td></tr>
+  <tr><td><code>firmware.update</code></td><td>yalnızca MikroTik: RouterOS'un sunduğu sürümü kurar, <code>params.version</code> ile yalnızca o sürümü. Otomatik geri dönüş yoktur.</td></tr>
+</table>
+<pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
+  -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
+  https://monitor.example.com:8443/api/v1/devices/12/ops</pre>
+<p>Yanıt <code>202</code> olur; işlemi ve adresini <code>Location</code> başlığında verir. <code>status</code> artık <code>queued</code> veya <code>running</code> olmayana kadar orayı sorgulayın: sonra <code>done</code>, <code>failed</code>, <code>reverted</code> (cihaz değişikliği geri aldı) veya <code>interrupted</code> (WatchZit durdu; cihazın durumu bilinmiyor) olur. <code>may_be_left_on_device</code> hâlâ orada olabilecek bir güvenlik kaydını belirtir. <code>GET /api/v1/devices/{id}/ops</code> en yeni işlemleri listeler.</p>
+<p>Kayıtlı hesap yoksa veya başka bir hesap için <code>credential</code> gönderin; içinde <code>username</code> ve <code>password</code> bulunur. Yalnızca bu işlem için kullanılır, asla saklanmaz ve günlüğe yazılmaz.</p>
+<p><b>Güvenlik:</b> her işlem bir yapılandırma yedeğiyle başlar; yedek olmadan hiçbir şey değiştirilmez. Bir port kapatılmadan önce MikroTik'e, portu 10 dakika sonra yeniden açan bir zamanlayıcı kaydı, Cisco'ya ise kayıtlı yapılandırmayı geri getiren 10 dakika sonraki bir yeniden başlatma (<code>reload in 10</code>) eklenir. WatchZit bunu ancak yeni bir bağlantı cihazın yanıt verdiğini kanıtladığında kaldırır. Cisco'da çalışan yapılandırma her değişiklikten ve yeniden başlatmadan önce kaydedilmiş olmalıdır; değişiklikten sonra WatchZit kaydeder.</p>
+<p><b>Reddedilen portlar:</b> WatchZit'in cihaza ulaştığı port, izlenen başka cihazlara giden veya komşusu olan portlar (LLDP, CDP), uplink'ler, bağlantı birleştirme üyeleri, kendi IP adresi olan portlar ve komşu ile MAC tabloları yoksa ya da 45 dakikadan eskiyse her port. Ret yanıtı <code>{"error": "…", "code": "…"}</code> biçimindedir. Her işlem ve her ret denetim günlüğündedir.</p>
