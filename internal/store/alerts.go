@@ -687,10 +687,14 @@ func (m *Maintenance) Covers(deviceID, groupID int64) bool {
 	return slices.Contains(m.DeviceIDs, deviceID) || groupID != 0 && slices.Contains(m.GroupIDs, groupID)
 }
 
-// Maintenances lists windows that end after the cut-off, soonest first.
+// Maintenances lists windows that end after the cut-off, soonest first. A
+// repetition is over when its last window ends: that one may start up to
+// repeat_until and runs its whole length, also over midnight (the length in
+// seconds, as Window counts it, so a change to summer time does not move
+// it). Whether a window is on at a time is decided by Active.
 func (s *Store) Maintenances(ctx context.Context, endsAfter time.Time) ([]*Maintenance, error) {
 	rows, err := s.db.Query(ctx, `SELECT id, name, starts_at, ends_at, device_ids, group_ids, created_by, created_at, repeat, repeat_until FROM maintenance
-		WHERE ends_at > $1 OR (repeat <> '' AND (repeat_until IS NULL OR repeat_until > $1)) ORDER BY starts_at, id`, endsAfter)
+		WHERE ends_at > $1 OR (repeat <> '' AND (repeat_until IS NULL OR repeat_until + make_interval(secs => EXTRACT(EPOCH FROM ends_at - starts_at)::float8) > $1)) ORDER BY starts_at, id`, endsAfter)
 	if err != nil {
 		return nil, err
 	}
