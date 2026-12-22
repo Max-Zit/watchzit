@@ -73,9 +73,6 @@ const MaxSize = 4 << 20
 
 // Fetch connects and reads the configuration.
 func Fetch(ctx context.Context, t Target) (*Result, error) {
-	if t.Port == 0 {
-		t.Port = 22
-	}
 	if t.Timeout == 0 {
 		t.Timeout = 60 * time.Second
 	}
@@ -83,72 +80,12 @@ func Fetch(ctx context.Context, t Target) (*Result, error) {
 	if strings.TrimSpace(cmd) == "" {
 		return nil, errors.New("no command to run")
 	}
-	var auths []ssh.AuthMethod
-	if t.Key != "" {
-		var signer ssh.Signer
-		var err error
-		if t.Password != "" {
-			signer, err = ssh.ParsePrivateKeyWithPassphrase([]byte(t.Key), []byte(t.Password))
-		} else {
-			signer, err = ssh.ParsePrivateKey([]byte(t.Key))
-		}
-		if err != nil {
-			return nil, fmt.Errorf("the private key cannot be read: %w", err)
-		}
-		auths = append(auths, ssh.PublicKeys(signer))
-	}
-	if t.Password != "" {
-		pw := t.Password
-		auths = append(auths, ssh.Password(pw), ssh.KeyboardInteractive(func(_, _ string, qs []string, _ []bool) ([]string, error) {
-			out := make([]string, len(qs))
-			for i := range out {
-				out[i] = pw
-			}
-			return out, nil
-		}))
-	}
-	if len(auths) == 0 {
-		return nil, errors.New("enter a password or a private key")
-	}
-	res := &Result{}
-	cfg := &ssh.ClientConfig{
-		User: t.User, Auth: auths, Timeout: 15 * time.Second,
-		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			k := key.Type() + " " + base64.StdEncoding.EncodeToString(key.Marshal())
-			res.HostKey = k
-			if t.HostKey != "" && t.HostKey != k {
-				return ErrHostKey
-			}
-			return nil
-		},
-	}
-	// older network devices still offer only these
-	cfg.KeyExchanges = append(ssh.SupportedAlgorithms().KeyExchanges, "diffie-hellman-group14-sha1", "diffie-hellman-group1-sha1")
-	cfg.Ciphers = append(ssh.SupportedAlgorithms().Ciphers, "aes128-cbc", "aes256-cbc")
-	//lint:ignore SA1019 old Cisco IOS images offer only ssh-dss
-	cfg.HostKeyAlgorithms = append(ssh.SupportedAlgorithms().HostKeys, ssh.KeyAlgoRSA, ssh.KeyAlgoDSA) // #nosec G106 -- old device keys; pinned on first use
 	ctx, cancel := context.WithTimeout(ctx, t.Timeout)
 	defer cancel()
-	d := net.Dialer{}
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(t.Address, strconv.Itoa(t.Port)))
+	client, hostKey, err := Dial(ctx, t)
 	if err != nil {
-		return nil, fmt.Errorf("the device does not answer on SSH port %d (%w)", t.Port, err)
-	}
-	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dl)
-	}
-	sc, chans, reqs, err := ssh.NewClientConn(conn, t.Address, cfg)
-	if err != nil {
-		_ = conn.Close()
-		if errors.Is(err, ErrHostKey) || strings.Contains(err.Error(), ErrHostKey.Error()) {
-			return nil, ErrHostKey
-		}
-		if strings.Contains(err.Error(), "unable to authenticate") {
-			return nil, ErrAuth
-		}
 		return nil, err
 	}
-	client := ssh.NewClient(sc, chans, reqs)
 	defer client.Close()
 	sess, err := client.NewSession()
 	if err != nil {
@@ -165,8 +102,80 @@ func Fetch(ctx context.Context, t Target) (*Result, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("the device returned an empty configuration")
 	}
-	res.Text = text
-	return res, nil
+	return &Result{Text: text, HostKey: hostKey}, nil
+}
+
+// Dial opens the SSH connection to a device (also for internal/netops) and
+// returns the host key it showed. The deadline of ctx is the deadline of
+// the whole connection. An empty t.HostKey accepts any key.
+func Dial(ctx context.Context, t Target) (*ssh.Client, string, error) {
+	if t.Port == 0 {
+		t.Port = 22
+	}
+	var auths []ssh.AuthMethod
+	if t.Key != "" {
+		var signer ssh.Signer
+		var err error
+		if t.Password != "" {
+			signer, err = ssh.ParsePrivateKeyWithPassphrase([]byte(t.Key), []byte(t.Password))
+		} else {
+			signer, err = ssh.ParsePrivateKey([]byte(t.Key))
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("the private key cannot be read: %w", err)
+		}
+		auths = append(auths, ssh.PublicKeys(signer))
+	}
+	if t.Password != "" {
+		pw := t.Password
+		auths = append(auths, ssh.Password(pw), ssh.KeyboardInteractive(func(_, _ string, qs []string, _ []bool) ([]string, error) {
+			out := make([]string, len(qs))
+			for i := range out {
+				out[i] = pw
+			}
+			return out, nil
+		}))
+	}
+	if len(auths) == 0 {
+		return nil, "", errors.New("enter a password or a private key")
+	}
+	hostKey := ""
+	cfg := &ssh.ClientConfig{
+		User: t.User, Auth: auths, Timeout: 15 * time.Second,
+		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			k := key.Type() + " " + base64.StdEncoding.EncodeToString(key.Marshal())
+			hostKey = k
+			if t.HostKey != "" && t.HostKey != k {
+				return ErrHostKey
+			}
+			return nil
+		},
+	}
+	// older network devices still offer only these
+	cfg.KeyExchanges = append(ssh.SupportedAlgorithms().KeyExchanges, "diffie-hellman-group14-sha1", "diffie-hellman-group1-sha1")
+	cfg.Ciphers = append(ssh.SupportedAlgorithms().Ciphers, "aes128-cbc", "aes256-cbc")
+	//lint:ignore SA1019 old Cisco IOS images offer only ssh-dss
+	cfg.HostKeyAlgorithms = append(ssh.SupportedAlgorithms().HostKeys, ssh.KeyAlgoRSA, ssh.KeyAlgoDSA) // #nosec G106 -- old device keys; pinned on first use
+	d := net.Dialer{}
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(t.Address, strconv.Itoa(t.Port)))
+	if err != nil {
+		return nil, "", fmt.Errorf("the device does not answer on SSH port %d (%w)", t.Port, err)
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	}
+	sc, chans, reqs, err := ssh.NewClientConn(conn, t.Address, cfg)
+	if err != nil {
+		_ = conn.Close()
+		if errors.Is(err, ErrHostKey) || strings.Contains(err.Error(), ErrHostKey.Error()) {
+			return nil, "", ErrHostKey
+		}
+		if strings.Contains(err.Error(), "unable to authenticate") {
+			return nil, "", ErrAuth
+		}
+		return nil, "", err
+	}
+	return ssh.NewClient(sc, chans, reqs), hostKey, nil
 }
 
 type limited struct {
