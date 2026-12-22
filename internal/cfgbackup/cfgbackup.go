@@ -60,6 +60,10 @@ type Target struct {
 type Result struct {
 	Text    string // normalised
 	HostKey string // the host key (to remember on the first backup)
+	// Incomplete: the connection ended early or the command failed after it
+	// had printed something, or the text was cut at MaxSize. Such a text is
+	// kept by the nightly backups, but no network action relies on it.
+	Incomplete bool
 }
 
 // ErrHostKey: the device answered with another host key than before.
@@ -93,16 +97,30 @@ func Fetch(ctx context.Context, t Target) (*Result, error) {
 	}
 	defer sess.Close()
 	var out bytes.Buffer
-	sess.Stdout = &limited{w: &out, n: MaxSize}
+	std := &limited{w: &out, n: MaxSize}
+	sess.Stdout = std
 	sess.Stderr = &limited{w: &out, n: 64 << 10}
-	if err := sess.Run(cmd); err != nil && out.Len() == 0 {
+	err = sess.Run(cmd)
+	if err != nil && out.Len() == 0 {
 		return nil, fmt.Errorf("the command failed: %w", err)
+	}
+	incomplete := std.cut || ctx.Err() != nil
+	var noStatus *ssh.ExitMissingError
+	if errors.As(err, &noStatus) {
+		// no exit status: normal for devices that then answer on, and for
+		// IOS, which hangs up (its configuration ends with "end")
+		if t.Method != Cisco {
+			_, _, kerr := client.SendRequest("keepalive@openssh.com", true, nil)
+			incomplete = incomplete || kerr != nil
+		}
+	} else if err != nil {
+		incomplete = true
 	}
 	text := Normalize(t.Method, out.String())
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("the device returned an empty configuration")
 	}
-	return &Result{Text: text, HostKey: hostKey}, nil
+	return &Result{Text: text, HostKey: hostKey, Incomplete: incomplete}, nil
 }
 
 // Dial opens the SSH connection to a device (also for internal/netops) and
@@ -179,11 +197,13 @@ func Dial(ctx context.Context, t Target) (*ssh.Client, string, error) {
 }
 
 type limited struct {
-	w interface{ Write([]byte) (int, error) }
-	n int
+	w   interface{ Write([]byte) (int, error) }
+	n   int
+	cut bool
 }
 
 func (l *limited) Write(p []byte) (int, error) {
+	l.cut = l.cut || len(p) > l.n
 	if l.n <= 0 {
 		return len(p), nil
 	}

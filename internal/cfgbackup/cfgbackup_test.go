@@ -40,6 +40,12 @@ func TestNormalizeAndDiff(t *testing.T) {
 // sshServer answers one command with a text (password "pw").
 func sshServer(t *testing.T, out string) (addr string, key ssh.Signer) {
 	t.Helper()
+	return sshServerEnd(t, out, "")
+}
+
+// sshServerEnd ends the answer in another way than a server should.
+func sshServerEnd(t *testing.T, out, end string) (addr string, key ssh.Signer) {
+	t.Helper()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := ssh.NewSignerFromKey(priv)
 	cfg := &ssh.ServerConfig{PasswordCallback: func(c ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
@@ -61,11 +67,16 @@ func sshServer(t *testing.T, out string) (addr string, key ssh.Signer) {
 				return
 			}
 			go func(c net.Conn) {
+				defer c.Close()
 				_, chans, reqs, err := ssh.NewServerConn(c, cfg)
 				if err != nil {
 					return
 				}
-				go ssh.DiscardRequests(reqs)
+				go func() {
+					for r := range reqs {
+						_ = r.Reply(false, nil)
+					}
+				}()
 				for nc := range chans {
 					ch, rq, _ := nc.Accept()
 					go func() {
@@ -77,7 +88,15 @@ func sshServer(t *testing.T, out string) (addr string, key ssh.Signer) {
 								if cmd == "/export terse show-sensitive" {
 									_, _ = ch.Write([]byte(out))
 								}
-								_, _ = ch.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
+								switch end {
+								case "hang up":
+									c.Close()
+									return
+								case "failed":
+									_, _ = ch.SendRequest("exit-status", false, []byte{0, 0, 0, 1})
+								case "":
+									_, _ = ch.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
+								}
 								ch.Close()
 								return
 							}
@@ -89,6 +108,20 @@ func sshServer(t *testing.T, out string) (addr string, key ssh.Signer) {
 		}
 	}()
 	return l.Addr().String(), signer
+}
+
+// TestFetchIncomplete: the connection breaks, or the command fails, after a
+// part of the configuration.
+func TestFetchIncomplete(t *testing.T) {
+	for end, want := range map[string]bool{"hang up": true, "failed": true, "no status": false, "": false} {
+		addr, _ := sshServerEnd(t, "/system identity set name=lab\r\n", end)
+		host, port, _ := net.SplitHostPort(addr)
+		p, _ := strconv.Atoi(port)
+		r, err := Fetch(context.Background(), Target{Address: host, Port: p, User: "backup", Password: "pw", Method: MikroTik})
+		if err != nil || r.Incomplete != want || r.Text == "" {
+			t.Errorf("%q: %+v %v", end, r, err)
+		}
+	}
 }
 
 func TestFetch(t *testing.T) {
