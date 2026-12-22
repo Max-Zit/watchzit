@@ -49,7 +49,8 @@ type Engine struct {
 	HourlyHistory func(ctx context.Context, checkID int64, metric string, from, to time.Time) ([]Point, error)
 
 	mu        sync.Mutex // one evaluation at a time
-	started   time.Time  // the first evaluation of this run of the server
+	started   time.Time  // since when evaluations run without a gap (see resume)
+	lastDone  time.Time  // the end of the last evaluation that worked
 	untold    []Event    // "resolved" that waits for the database (see tell)
 	pending   map[string]time.Time
 	missing   map[string]missing // open problems whose check is up without the value
@@ -134,9 +135,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.now()
-	if e.started.IsZero() {
-		e.started = now
-	}
+	e.resume(now)
 	triggers, err := e.st.Triggers(ctx)
 	if err != nil {
 		return err
@@ -328,6 +327,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 			notified = append(notified, id)
 		}
 	}
+	e.lastDone = e.now().Round(0)
 	return nil
 }
 
@@ -368,6 +368,20 @@ func (e *Engine) tell(ctx context.Context, events []Event, notified []int64, now
 	}
 	if e.Notify != nil {
 		e.Notify(ctx, events)
+	}
+}
+
+// maxGap is how old the previous evaluation may be before the time between
+// is taken for one in which nothing could come in.
+const maxGap = 2 * time.Minute
+
+// resume sets since when values could come in: from now on at the first
+// evaluation, and again after a gap (the database was away, the machine was
+// suspended). Wall-clock time: the monotonic one stands still in a
+// suspended machine.
+func (e *Engine) resume(now time.Time) {
+	if e.lastDone.IsZero() || now.Round(0).Sub(e.lastDone) > maxGap || now.Before(e.started) {
+		e.started = now
 	}
 }
 
@@ -439,9 +453,9 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			wait := max(time.Duration(t.ForS)*time.Second, twoRuns(c))
 			cond := &condition{trigger: t, device: d, check: c, detail: fmt.Sprintf("%s: no new value for %d min", c.Name, int(now.Sub(last).Minutes()))}
 			isOpen := open[cond.key()] != nil
-			// while the server was away nothing could come in: the time
-			// counts from its start (an open problem stays open until a
-			// value comes, not "resolved" by a restart)
+			// while the server or its database was away nothing could come
+			// in: the time counts from its return (an open problem stays
+			// open until a value comes, not "resolved" by a restart)
 			if !isOpen && last.Before(e.started) {
 				last = e.started
 			}

@@ -37,6 +37,18 @@ func newEngine(e *env) *alert.Engine {
 	return eng
 }
 
+// passTime lets time go by with an evaluation every minute, as in a running
+// server.
+func passTime(t *testing.T, e *env, eng *alert.Engine, d time.Duration) {
+	t.Helper()
+	for end := e.now.Add(d); e.now.Before(end); {
+		e.now = e.now.Add(min(time.Minute, end.Sub(e.now)))
+		if err := eng.Evaluate(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // TestNoDataAfterRestart: results from before the server was away open no
 // no-data problem right after its start, only once the check stays silent;
 // a problem that was open before the restart stays open until a value comes.
@@ -65,9 +77,9 @@ func TestNoDataAfterRestart(t *testing.T) {
 	e.now = e.now.Add(5 * time.Hour) // the server was off
 	eng := newEngine(e)
 	expect(eng, "after the start", "")
-	e.now = e.now.Add(9 * time.Minute)
+	passTime(t, e, eng, 9*time.Minute)
 	expect(eng, "9 minutes later", "")
-	e.now = e.now.Add(time.Minute)
+	passTime(t, e, eng, time.Minute)
 	expect(eng, "still silent", "nas: Silent")
 	e.now = e.now.Add(time.Hour)
 	eng = newEngine(e)
@@ -131,7 +143,7 @@ func TestUnpauseIsFresh(t *testing.T) {
 		if got := openTitles(t, e, eng); got != "" {
 			t.Fatalf("%s unpaused: %q", name, got)
 		}
-		e.now = e.now.Add(10 * time.Minute) // but silent from now on is told
+		passTime(t, e, eng, 10*time.Minute) // but silent from now on is told
 		if got := openTitles(t, e, eng); got != "nas: Silent" {
 			t.Fatalf("%s silent: %q", name, got)
 		}

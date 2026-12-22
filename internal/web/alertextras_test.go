@@ -64,7 +64,7 @@ func TestNoDataAndRepeatingMaintenance(t *testing.T) {
 		"repeat", "daily", "device", "1"); r.code != 400 {
 		t.Fatalf("25 h daily accepted: %d", r.code)
 	}
-	e.now = e.now.Add(11 * time.Minute)
+	passTime(t, e, eng, 11*time.Minute)
 	ps := open()
 	if len(ps) != 1 || ps[0].Suppressed != "maintenance" || !strings.Contains(ps[0].Detail, "no new value") {
 		t.Fatalf("in the window: %+v", ps)
