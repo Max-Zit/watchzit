@@ -15,19 +15,22 @@ import (
 
 // Availability reports: per device over a period, from "device down"
 // problems; time in maintenance is planned and does not count against it.
+// A device no enabled "device down" trigger covers has no such problems:
+// it is not watched, which is not the same as always up.
 
 type reportRow struct {
 	store.AvailabilityRow
-	Pct     float64 // availability in percent
+	Pct     float64 // availability in percent (only of a watched device)
 	PingAvg float64 // average ping time in ms (-1 = none)
 	Target  float64 // SLA target of its group (0 = none)
 }
 
 // groupSLA is one group of the report: its availability over all its
-// devices (weighted by time) against its target.
+// watched devices (weighted by time) against its target.
 type groupSLA struct {
 	Name       string
 	Devices    int
+	Watched    int // of them, those the availability is of (0: it has none)
 	Pct        float64
 	Target     float64
 	Met        bool
@@ -41,7 +44,8 @@ type reportData struct {
 	Groups   []store.Group
 	From, To time.Time
 	Rows     []reportRow
-	Avg      float64
+	Avg      float64 // of the watched devices
+	Watched  int     // how many are (0: no average)
 	Down     time.Duration
 	Problems int
 	Query    string
@@ -67,6 +71,9 @@ func reportRange(period string, now time.Time) (time.Time, time.Time) {
 	}
 	return now.AddDate(0, 0, -30), now
 }
+
+// NotWatched counts the devices without an availability.
+func (d *reportData) NotWatched() int { return len(d.Rows) - d.Watched }
 
 func (s *Server) report(r *http.Request) (*reportData, error) {
 	group, _ := strconv.ParseInt(r.FormValue("group"), 10, 64)
@@ -102,8 +109,11 @@ func (s *Server) buildReport(ctx context.Context, period string, group int64) (*
 			start = a.CreatedAt
 		}
 		span := d.To.Sub(start) - a.Planned
-		row := reportRow{AvailabilityRow: a, Pct: 100, PingAvg: -1}
-		if span > 0 {
+		row := reportRow{AvailabilityRow: a, PingAvg: -1}
+		if a.Watched {
+			row.Pct = 100
+		}
+		if a.Watched && span > 0 {
 			row.Pct = math.Max(0, math.Round((1-float64(a.Down)/float64(span))*100000)/1000)
 		}
 		if t := targets[a.Group]; t > 0 {
@@ -115,9 +125,12 @@ func (s *Server) buildReport(ctx context.Context, period string, group int64) (*
 				d.SLA = append(d.SLA, g)
 			}
 			g.Devices++
-			if span > 0 {
-				g.down += a.Down
-				g.span += span
+			if a.Watched {
+				g.Watched++
+				if span > 0 {
+					g.down += a.Down
+					g.span += span
+				}
 			}
 		}
 		if a.PingRTT != 0 {
@@ -134,20 +147,23 @@ func (s *Server) buildReport(ctx context.Context, period string, group int64) (*
 				}
 			}
 		}
-		sum += row.Pct
+		if a.Watched {
+			sum += row.Pct
+			d.Watched++
+		}
 		d.Down += a.Down
 		d.Problems += a.Problems
 		d.Rows = append(d.Rows, row)
 	}
-	if len(d.Rows) > 0 {
-		d.Avg = math.Round(sum/float64(len(d.Rows))*1000) / 1000
+	if d.Watched > 0 {
+		d.Avg = math.Round(sum/float64(d.Watched)*1000) / 1000
 	}
 	for _, g := range d.SLA {
 		g.Pct = 100
 		if g.span > 0 {
 			g.Pct = math.Max(0, math.Round((1-float64(g.down)/float64(g.span))*100000)/1000)
 		}
-		g.Met = g.Pct >= g.Target
+		g.Met = g.Watched > 0 && g.Pct >= g.Target
 	}
 	sort.Slice(d.SLA, func(i, j int) bool { return d.SLA[i].Name < d.SLA[j].Name })
 	return d, nil
@@ -183,11 +199,15 @@ func writeReportCSV(w io.Writer, d *reportData) {
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"device", "group", "address", "availability_pct", "downtime_s", "maintenance_s", "problems", "ping_avg_ms", "from", "to"})
 	for _, x := range d.Rows {
+		pct := "not watched"
+		if x.Watched {
+			pct = strconv.FormatFloat(x.Pct, 'f', 3, 64)
+		}
 		ping := ""
 		if x.PingAvg >= 0 {
 			ping = strconv.FormatFloat(x.PingAvg, 'f', 2, 64)
 		}
-		_ = cw.Write([]string{csvSafe(x.Name), csvSafe(x.Group), csvSafe(x.Address), strconv.FormatFloat(x.Pct, 'f', 3, 64),
+		_ = cw.Write([]string{csvSafe(x.Name), csvSafe(x.Group), csvSafe(x.Address), pct,
 			strconv.FormatInt(int64(x.Down.Seconds()), 10), strconv.FormatInt(int64(x.Planned.Seconds()), 10), strconv.Itoa(x.Problems), ping,
 			d.From.Format(time.RFC3339), d.To.Format(time.RFC3339)})
 	}

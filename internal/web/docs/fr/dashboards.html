@@ -17,7 +17,7 @@
 <h2 id="reports">Rapports de disponibilité</h2>
 <p><a href="/reports">Rapports</a> affiche pour chaque appareil, sur les 7, 30 ou 90 derniers jours, ce mois-ci ou le mois dernier :</p>
 <ul>
-  <li><b>Disponibilité</b> — la part du temps pendant laquelle l'appareil n'était pas en panne. Le temps pendant lequel il était injoignable derrière un appareil en panne compte comme une panne ; le temps en <b>maintenance</b> est affiché à part et ne compte pas.</li>
+  <li><b>Disponibilité</b> — la part du temps pendant laquelle l'appareil n'était pas en panne. Le temps pendant lequel il était injoignable derrière un appareil en panne compte comme une panne ; le temps en <b>maintenance</b> est affiché à part et ne compte pas. Une panne compte une seule fois, même si plusieurs déclencheurs la signalent. Un appareil qu'aucun déclencheur <i>Appareil en panne</i> activé ne couvre affiche à la place <b>Non surveillé</b> (<code>not watched</code> dans le CSV) : son temps d'arrêt n'est pas enregistré et il ne compte ni dans les moyennes ni dans le SLA.</li>
   <li><b>Temps d'arrêt</b>, le nombre de <b>problèmes</b> et le temps de <b>ping</b> moyen.</li>
 </ul>
 <p>Téléchargez-le en <b>CSV</b> pour un tableur ou <b>imprimez-le ou enregistrez-le en PDF</b>.</p>

@@ -907,6 +907,8 @@
   "Not set": "Nie ustawiono",
   "Not the root bridge": "To nie jest most główny",
   "Not traced yet.": "Jeszcze nie śledzono.",
+  "Not watched": "Nienadzorowane",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "Nienadzorowane: żaden włączony wyzwalacz „Urządzenie nie działa” nie obejmuje urządzenia, więc czas niedostępności nie jest zapisywany; nie liczy się do średnich.",
   "Note": "Notatka",
   "Note (optional)": "Notatka (opcjonalnie)",
   "Notes": "Notatki",

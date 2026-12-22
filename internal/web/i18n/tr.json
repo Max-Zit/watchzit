@@ -907,6 +907,8 @@
   "Not set": "Ayarlanmadı",
   "Not the root bridge": "Kök köprü değil",
   "Not traced yet.": "Henüz izlenmedi.",
+  "Not watched": "İzlenmiyor",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "İzlenmiyor: etkin hiçbir “Cihaz çalışmıyor” tetikleyicisi cihazı kapsamıyor, bu yüzden kesinti süresi kaydedilmez; ortalamalara katılmaz.",
   "Note": "Not",
   "Note (optional)": "Not (isteğe bağlı)",
   "Notes": "Notlar",

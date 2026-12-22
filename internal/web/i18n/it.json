@@ -907,6 +907,8 @@
   "Not set": "Non impostata",
   "Not the root bridge": "Non è il root bridge",
   "Not traced yet.": "Non ancora tracciato.",
+  "Not watched": "Non sorvegliato",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "Non sorvegliato: nessun trigger «Dispositivo non raggiungibile» attivo copre il dispositivo, quindi il suo tempo di fermo non viene registrato; non conta nelle medie.",
   "Note": "Nota",
   "Note (optional)": "Nota (facoltativa)",
   "Notes": "Note",

@@ -907,6 +907,8 @@
   "Not set": "Não definida",
   "Not the root bridge": "Não é a bridge raiz",
   "Not traced yet.": "Ainda não traçado.",
+  "Not watched": "Não vigiado",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "Não vigiado: nenhum gatilho “Dispositivo caído” ativo abrange o dispositivo, por isso o seu tempo fora não é registado; não conta nas médias.",
   "Note": "Nota",
   "Note (optional)": "Nota (opcional)",
   "Notes": "Notas",

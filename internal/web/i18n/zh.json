@@ -907,6 +907,8 @@
   "Not set": "未设置",
   "Not the root bridge": "不是根桥",
   "Not traced yet.": "尚未跟踪。",
+  "Not watched": "未监测",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "未监测：没有已启用的“设备宕机”触发器覆盖该设备，因此不记录其停机时间，也不计入平均值。",
   "Note": "备注",
   "Note (optional)": "备注（可选）",
   "Notes": "备注",

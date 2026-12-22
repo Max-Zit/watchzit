@@ -907,6 +907,8 @@
   "Not set": "Nicht gesetzt",
   "Not the root bridge": "Nicht die Root-Bridge",
   "Not traced yet.": "Noch nicht verfolgt.",
+  "Not watched": "Nicht überwacht",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "Nicht überwacht: Kein aktiver Trigger „Gerät ausgefallen“ gilt für das Gerät, daher wird seine Ausfallzeit nicht erfasst; es zählt nicht in den Durchschnitten.",
   "Note": "Notiz",
   "Note (optional)": "Notiz (optional)",
   "Notes": "Notizen",

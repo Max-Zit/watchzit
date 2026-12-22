@@ -17,7 +17,7 @@
 <h2 id="reports">Verfügbarkeitsberichte</h2>
 <p><a href="/reports">Berichte</a> zeigt für jedes Gerät, für die letzten 7, 30 oder 90 Tage, diesen Monat oder den letzten Monat:</p>
 <ul>
-  <li><b>Verfügbarkeit</b> — der Anteil der Zeit, in der das Gerät nicht ausgefallen war. Zeit, in der es hinter einem ausgefallenen Gerät nicht erreichbar war, zählt als ausgefallen; Zeit in der <b>Wartung</b> wird gesondert ausgewiesen und zählt nicht.</li>
+  <li><b>Verfügbarkeit</b> — der Anteil der Zeit, in der das Gerät nicht ausgefallen war. Zeit, in der es hinter einem ausgefallenen Gerät nicht erreichbar war, zählt als ausgefallen; Zeit in der <b>Wartung</b> wird gesondert ausgewiesen und zählt nicht. Ein Ausfall zählt einmal, auch wenn mehrere Trigger ihn melden. Ein Gerät, für das kein aktiver Trigger <i>Gerät ausgefallen</i> gilt, zeigt stattdessen <b>Nicht überwacht</b> (in der CSV <code>not watched</code>): Seine Ausfallzeit wird nicht erfasst, und es zählt weder in den Durchschnitten noch in der SLA.</li>
   <li><b>Ausfallzeit</b>, die Anzahl der <b>Probleme</b> und die durchschnittliche <b>Ping</b>-Zeit.</li>
 </ul>
 <p>Laden Sie ihn als <b>CSV</b> für eine Tabellenkalkulation herunter oder <b>drucken Sie ihn bzw. speichern Sie ihn als PDF</b>.</p>

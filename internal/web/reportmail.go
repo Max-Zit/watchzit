@@ -99,10 +99,21 @@ func (s *Server) mailReport(ctx context.Context, m ReportMail, period string) er
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s: %s – %s\n\n", translate(lang, "Availability report"), d.From.Format("2006-01-02"), d.To.Format("2006-01-02"))
-	fmt.Fprintf(&b, "%s: %.3f%%\n%s: %s\n%s: %d\n%s: %d\n", translate(lang, "Average availability"), d.Avg, translate(lang, "Downtime"), durationText(lang, d.Down), translate(lang, "Problems"), d.Problems, translate(lang, "Devices"), len(d.Rows))
+	avg := "—"
+	if d.Watched > 0 {
+		avg = fmt.Sprintf("%.3f%%", d.Avg)
+	}
+	fmt.Fprintf(&b, "%s: %s\n%s: %s\n%s: %d\n%s: %d\n", translate(lang, "Average availability"), avg, translate(lang, "Downtime"), durationText(lang, d.Down), translate(lang, "Problems"), d.Problems, translate(lang, "Devices"), len(d.Rows))
+	if n := d.NotWatched(); n > 0 {
+		fmt.Fprintf(&b, "%s: %d\n", translate(lang, "Not watched"), n)
+	}
 	if len(d.SLA) > 0 {
 		fmt.Fprintf(&b, "\n%s\n", translate(lang, "SLA by group"))
 		for _, g := range d.SLA {
+			if g.Watched == 0 {
+				fmt.Fprintf(&b, "  %s: — / %.3f%% — %s\n", g.Name, g.Target, translate(lang, "Not watched"))
+				continue
+			}
 			state := translate(lang, "met")
 			if !g.Met {
 				state = translate(lang, "missed")
@@ -110,7 +121,12 @@ func (s *Server) mailReport(ctx context.Context, m ReportMail, period string) er
 			fmt.Fprintf(&b, "  %s: %.3f%% / %.3f%% — %s\n", g.Name, g.Pct, g.Target, state)
 		}
 	}
-	rows := append([]reportRow(nil), d.Rows...)
+	var rows []reportRow
+	for _, r := range d.Rows {
+		if r.Watched {
+			rows = append(rows, r)
+		}
+	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Pct < rows[j].Pct })
 	if len(rows) > 0 && rows[0].Pct < 100 {
 		fmt.Fprintf(&b, "\n%s\n", translate(lang, "Lowest availability"))

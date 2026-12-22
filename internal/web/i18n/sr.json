@@ -907,6 +907,8 @@
   "Not set": "Nije podešeno",
   "Not the root bridge": "Nije root bridge",
   "Not traced yet.": "Još nije praćeno.",
+  "Not watched": "Ne prati se",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "Ne prati se: nijedan uključen okidač „Uređaj ne radi“ ne pokriva uređaj, pa se vreme bez rada ne beleži; ne ulazi u proseke.",
   "Note": "Napomena",
   "Note (optional)": "Napomena (opciono)",
   "Notes": "Beleške",

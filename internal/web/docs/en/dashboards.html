@@ -17,7 +17,7 @@
 <h2 id="reports">Availability reports</h2>
 <p><a href="/reports">Reports</a> shows for each device, for the last 7, 30 or 90 days, this month or last month:</p>
 <ul>
-  <li><b>Availability</b> — the share of the time the device was not down. Time when it was unreachable behind a down device counts as down; time in <b>maintenance</b> is shown apart and does not count.</li>
+  <li><b>Availability</b> — the share of the time the device was not down. Time when it was unreachable behind a down device counts as down; time in <b>maintenance</b> is shown apart and does not count. An outage counts once, also when several triggers report it. A device that no enabled <i>Device down</i> trigger covers shows <b>Not watched</b> instead (<code>not watched</code> in the CSV): its downtime is not recorded, and it counts neither in the averages nor in the SLA.</li>
   <li><b>Downtime</b>, the number of <b>problems</b> and the average <b>ping</b> time.</li>
 </ul>
 <p>Download it as <b>CSV</b> for a spreadsheet or <b>print it or save it as PDF</b>.</p>

@@ -907,6 +907,8 @@
   "Not set": "Nenastaveno",
   "Not the root bridge": "Není kořenový most",
   "Not traced yet.": "Zatím nesledováno.",
+  "Not watched": "Nesleduje se",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "Nesleduje se: zařízení nepokrývá žádný zapnutý spouštěč „Zařízení nefunguje“, takže se doba výpadku nezaznamenává; do průměrů se nepočítá.",
   "Note": "Poznámka",
   "Note (optional)": "Poznámka (volitelné)",
   "Notes": "Poznámky",

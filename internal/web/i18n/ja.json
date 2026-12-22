@@ -907,6 +907,8 @@
   "Not set": "未設定",
   "Not the root bridge": "ルートブリッジではありません",
   "Not traced yet.": "まだ追跡していません。",
+  "Not watched": "監視対象外",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "監視対象外：有効な「デバイスのダウン」トリガーの対象になっていないため、ダウンタイムは記録されず、平均にも含まれません。",
   "Note": "メモ",
   "Note (optional)": "メモ（任意）",
   "Notes": "メモ",

@@ -907,6 +907,8 @@
   "Not set": "Не задано",
   "Not the root bridge": "Не корневой мост",
   "Not traced yet.": "Ещё не трассировано.",
+  "Not watched": "Не отслеживается",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "Не отслеживается: ни один включённый триггер «Устройство не работает» не охватывает устройство, поэтому его простой не записывается; в средних значениях оно не учитывается.",
   "Note": "Заметка",
   "Note (optional)": "Заметка (необязательно)",
   "Notes": "Примечания",

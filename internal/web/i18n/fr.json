@@ -907,6 +907,8 @@
   "Not set": "Non défini",
   "Not the root bridge": "Pas le pont racine",
   "Not traced yet.": "Pas encore tracé.",
+  "Not watched": "Non surveillé",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "Non surveillé : aucun déclencheur « Appareil en panne » activé ne couvre l'appareil, son temps d'arrêt n'est donc pas enregistré ; il ne compte pas dans les moyennes.",
   "Note": "Note",
   "Note (optional)": "Note (facultatif)",
   "Notes": "Notes",

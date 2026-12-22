@@ -907,6 +907,8 @@
   "Not set": "Niet ingesteld",
   "Not the root bridge": "Niet de root-bridge",
   "Not traced yet.": "Nog niet getraceerd.",
+  "Not watched": "Niet bewaakt",
+  "Not watched: no enabled “Device down” trigger covers the device, so its downtime is not recorded; it does not count in the averages.": "Niet bewaakt: geen ingeschakelde trigger ‘Apparaat uitgevallen’ geldt voor het apparaat, dus de uitvaltijd wordt niet vastgelegd; het telt niet mee in de gemiddelden.",
   "Note": "Notitie",
   "Note (optional)": "Notitie (optioneel)",
   "Notes": "Notities",
