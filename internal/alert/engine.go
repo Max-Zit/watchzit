@@ -262,11 +262,12 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 			}
 			continue
 		}
-		if c.trigger.Severity != p.Severity || c.trigger.Name != p.Title || c.detail != p.Detail || c.suppress != p.Suppressed {
-			if err := e.st.UpdateProblem(ctx, p.ID, c.trigger.Severity, c.trigger.Name, c.detail, c.suppress); err != nil {
+		detail := store.ProblemDetail(c.detail) // as stored, so a long one is not written again every time
+		if c.trigger.Severity != p.Severity || c.trigger.Name != p.Title || detail != p.Detail || c.suppress != p.Suppressed {
+			if err := e.st.UpdateProblem(ctx, p.ID, c.trigger.Severity, c.trigger.Name, detail, c.suppress); err != nil {
 				return err
 			}
-			p.Severity, p.Title, p.Detail, p.Suppressed = c.trigger.Severity, c.trigger.Name, c.detail, c.suppress
+			p.Severity, p.Title, p.Detail, p.Suppressed = c.trigger.Severity, c.trigger.Name, detail, c.suppress
 		}
 		if p.Suppressed == "" && p.NotifiedAt == nil {
 			// suppressed until now (maintenance over, parent back up)

@@ -528,13 +528,17 @@ type NewProblem struct {
 	At         time.Time
 }
 
+// ProblemDetail is the detail of a problem as it is stored (cut when it is
+// long): compare with it to see whether a detail changed.
+func ProblemDetail(s string) string { return truncate(s, 500) }
+
 // OpenProblem records a new problem; it returns 0 when one with the key is
 // already open.
 func (s *Store) OpenProblem(ctx context.Context, n NewProblem) (int64, error) {
 	var id int64
 	err := s.db.QueryRow(ctx, `INSERT INTO problems(key, trigger_id, device_id, check_id, severity, title, detail, suppressed, started_at)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (key) WHERE resolved_at IS NULL DO NOTHING RETURNING id`,
-		n.Key, nullID(n.TriggerID), n.DeviceID, nullID(n.CheckID), n.Severity, truncate(n.Title, 200), truncate(n.Detail, 500), n.Suppressed, n.At).Scan(&id)
+		n.Key, nullID(n.TriggerID), n.DeviceID, nullID(n.CheckID), n.Severity, truncate(n.Title, 200), ProblemDetail(n.Detail), n.Suppressed, n.At).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) || isFK(err) {
 		return 0, nil // already open, or the device or check went away meanwhile
 	}
@@ -545,7 +549,7 @@ func (s *Store) OpenProblem(ctx context.Context, n NewProblem) (int64, error) {
 // suppressed.
 func (s *Store) UpdateProblem(ctx context.Context, id int64, severity, title, detail, suppressed string) error {
 	_, err := s.db.Exec(ctx, `UPDATE problems SET severity=$2, title=$3, detail=$4, suppressed=$5 WHERE id=$1 AND resolved_at IS NULL`,
-		id, severity, truncate(title, 200), truncate(detail, 500), suppressed)
+		id, severity, truncate(title, 200), ProblemDetail(detail), suppressed)
 	return err
 }
 
