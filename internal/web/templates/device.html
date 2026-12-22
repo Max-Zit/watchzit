@@ -566,6 +566,38 @@
     <div class="row"><button class="primary">{{.T "Save"}}</button>{{if $b}}</div></form><form method="post" action="/devices/{{$d.ID}}/backup" class="mt" data-confirm="{{.T "Stop the configuration backups of this device? The saved versions stay."}}"><input type="hidden" name="do" value="delete"><button class="danger sm">{{.T "Stop backups"}}</button></form>{{else}}</div></form>{{end}}
   </details>
 </section>
+{{with .Data.Ops}}{{if or $.User.IsAdmin .Actions .Access.Allowed}}
+<section class="panel" id="ops">
+  <h2>{{template "icon" "terminal"}}{{$.T "Network actions"}} <span class="badge {{if and .Global .Access.Allowed}}warn{{else}}muted{{end}}">{{if and .Global .Access.Allowed}}{{$.T "On"}}{{else}}{{$.T "Off"}}{{end}}</span></h2>
+  <p class="small muted">{{$.T "Systems that use the API can switch ports of this device off and on, restart it and update RouterOS on a MikroTik. Every action starts with a configuration backup."}}{{if not .Global}} {{$.T "Network actions are switched off for the whole console (Settings → Sign-in and security)."}}{{end}}</p>
+  {{if .Actions}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>{{$.T "Time"}}</th><th>{{$.T "Action"}}</th><th>{{$.T "Status"}}</th><th class="hide-sm">{{$.T "User"}}</th></tr></thead>
+    <tbody>{{range .Actions}}<tr>
+      <td class="nowrap">{{$.Time .CreatedAt}}</td>
+      <td class="mono small">#{{.ID}} {{opWhat .}}</td>
+      <td class="small"><span class="badge {{if eq .Status "done"}}ok{{else if or (eq .Status "queued") (eq .Status "running")}}muted{{else}}warn{{end}}">{{opState $ .Status}}</span> {{.Result}}{{with .Safety}}<br><span class="warntext">{{$.T "It may still be on the device:"}} {{.}}</span>{{end}}</td>
+      <td class="hide-sm small">{{.User}} · {{.Token}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+  {{end}}
+  {{if $.User.IsAdmin}}
+  <details class="mt"><summary>{{$.T "Settings"}}</summary>
+  <form method="post" action="/devices/{{$d.ID}}/ops" class="stack mt" autocomplete="off">
+    {{if not .Ready}}<p class="small warntext">{{$.T "First set up the configuration backup of this MikroTik or Cisco IOS device and run it once."}}</p>{{end}}
+    <label class="check"><input type="checkbox" name="allowed" value="1" {{if .Access.Allowed}}checked{{end}}>{{$.T "Allow network actions on this device"}}</label>
+    <div class="cols">
+      <label>{{$.T "SSH user"}}<input name="user" value="{{.Access.User}}" maxlength="100" autocomplete="off"></label>
+      <label>{{$.T "Password"}} {{if .Access.HasSecret}}<small>{{$.T "empty: keep the saved one"}}</small>{{end}}<input type="password" name="secret" maxlength="500" autocomplete="new-password"></label>
+    </div>
+    {{if .Access.HasSecret}}<label class="check"><input type="checkbox" name="clear_secret" value="1">{{$.T "Remove the saved login"}}</label>{{end}}
+    <p class="small muted">{{$.T "A login that may change the device, not the read-only one of the backup. Leave it empty when each request brings its own. It is encrypted and never shown again. A new address of the device or a forgotten SSH host key switches network actions off."}}</p>
+    <div><button class="primary">{{$.T "Save"}}</button></div>
+  </form>
+  </details>
+  {{end}}
+</section>
+{{end}}{{end}}
 {{end}}
 <script src="/static/chart.js?v={{.Asset}}" defer></script>
 {{end}}

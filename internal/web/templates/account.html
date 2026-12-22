@@ -71,7 +71,7 @@
     <thead><tr><th>{{.T "Name"}}</th><th>{{.T "Role"}}</th><th class="hide-sm">{{.T "Created"}}</th><th>{{.T "Valid until"}}</th><th class="hide-sm">{{.T "Last used"}}</th><th></th></tr></thead>
     <tbody>{{range .Data.Tokens}}<tr>
       <td><b>{{.Name}}</b></td>
-      <td class="small">{{$.RoleName .Role}}</td>
+      <td class="small">{{$.RoleName .Role}}{{if .Ops}} <span class="badge warn">{{$.T "network actions"}}</span>{{end}}</td>
       <td class="hide-sm muted">{{$.Time .CreatedAt}}</td>
       <td class="small">{{if .ExpiresAt}}{{$.Time .ExpiresAt}}{{else}}{{$.T "no limit"}}{{end}}</td>
       <td class="hide-sm muted small">{{if .LastUsed}}{{$.Ago .LastUsed}}{{with .LastIP}} · <span class="mono">{{.}}</span>{{end}}{{else}}{{$.T "never"}}{{end}}</td>
@@ -85,6 +85,8 @@
       <label class="inline">{{.T "Role"}} <select name="role">{{range .Data.Roles}}<option value="{{.}}" {{if eq . "viewer"}}selected{{end}}>{{$.RoleName .}}</option>{{end}}</select></label>
       <label class="inline">{{.T "Valid for (days)"}} <input type="number" name="days" value="{{if lt .Data.MaxDays 365}}{{.Data.MaxDays}}{{else}}365{{end}}" min="{{if lt .Data.MaxDays 3650}}1{{else}}0{{end}}" max="{{.Data.MaxDays}}" class="num-sm"></label>
     </div>
+    {{if .User.CanWrite}}<label class="check"><input type="checkbox" name="ops" value="1">{{.T "May start network actions"}}</label>
+    <p class="small muted">{{.T "Switch ports off and on, restart and update network devices. Only with the operator or administrator role."}}</p>{{end}}
     <p class="small muted">{{.T "The token can do at most what its role allows, and never more than you can: if your role is lowered, your tokens are lowered too."}}{{if lt .Data.MaxDays 3650}} {{.T "Tokens of directory and single sign-on accounts are valid for at most 90 days."}}{{end}}</p>
     {{if eq .Data.Confirm "code"}}<label>{{.T "Code from the app"}}<input name="confirm" required inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" class="code"><small>{{.T "Confirm the new token with a current code from your authenticator app."}}</small></label>
     {{else if eq .Data.Confirm "password"}}<label>{{.T "Your password"}}<input type="password" name="confirm" required autocomplete="current-password"><small>{{.T "Confirm the new token with your password."}}</small></label>
@@ -103,7 +105,10 @@ GET  /api/v1/problems           ?view=history &amp;severity= &amp;device=
 POST /api/v1/problems/{id}/ack  {"note": "…"}
 GET  /api/v1/maintenance
 POST /api/v1/maintenance        {"name": "…", "starts_at": "…", "ends_at": "…", "device_ids": [1], "group_ids": []}
-POST /api/v1/maintenance/{id}/end  {{.T "end a running window now"}}</pre>
+POST /api/v1/maintenance/{id}/end  {{.T "end a running window now"}}
+POST /api/v1/devices/{id}/ops   {"op": "port.disable", "params": {"port": "ether5"}}
+GET  /api/v1/devices/{id}/ops
+GET  /api/v1/ops/{id}</pre>
   </details>
 </section>
 

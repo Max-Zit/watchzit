@@ -259,6 +259,10 @@ func run() error {
 		log.Warn("TEST MODE: two-factor sign-in is switched off (--dev-no-2fa); never use this on a production server")
 		_ = st.Audit(ctx, "-", "local", "settings.2fa.off", "server", "server started with --dev-no-2fa: sign-in with the password only")
 	}
+	// network actions a stopped server left behind
+	if err := srv.RecoverOps(ctx); err != nil {
+		return err
+	}
 	net0, err := srv.Network(ctx)
 	if err != nil {
 		return err
@@ -377,6 +381,7 @@ func run() error {
 			case <-t.C:
 				_ = st.PurgeSessions(ctx)
 				_ = st.PurgeIdempotency(ctx)
+				_ = st.PurgeNetOps(ctx)
 			}
 		}
 	}()

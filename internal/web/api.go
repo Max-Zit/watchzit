@@ -3,8 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -46,6 +44,7 @@ func (s *Server) apiHandler() http.Handler {
 	read("GET /api/v1/maintenance", s.apiMaintenance)
 	write("POST /api/v1/maintenance", s.apiMaintenanceCreate)
 	write("POST /api/v1/maintenance/{id}/end", s.apiMaintenanceEnd)
+	s.apiOpsRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { apiError(w, http.StatusNotFound, "unknown API path") })
 	return mux
 }
@@ -145,11 +144,10 @@ func (s *Server) idempotent(next http.HandlerFunc) http.HandlerFunc {
 			apiError(w, http.StatusRequestEntityTooLarge, "the body is too large")
 			return
 		}
+		defer clear(body) // it may hold a password
 		r.Body = io.NopCloser(bytes.NewReader(body))
-		h := sha256.New()
-		h.Write([]byte(r.Method + "\n" + r.URL.Path + "\n" + r.URL.RawQuery + "\n"))
-		h.Write(body)
-		hash := hex.EncodeToString(h.Sum(nil))
+		// keyed: a plain hash would let who reads the database try passwords
+		hash := s.store.KeyedHash([]byte(r.Method+"\n"+r.URL.Path+"\n"+r.URL.RawQuery+"\n"), body)
 		ctx := r.Context()
 		ans, err := s.store.BeginIdempotent(ctx, t.ID, key, hash)
 		switch {
@@ -504,16 +502,24 @@ func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 	if s.accountLocked(w, r) {
 		return
 	}
-	name, role, days := r.FormValue("name"), r.FormValue("role"), formInt(r, "days")
+	name, role, days, ops := r.FormValue("name"), r.FormValue("role"), formInt(r, "days"), r.FormValue("ops") == "1"
 	fail := func(msg string) { s.showAccount(w, r, http.StatusBadRequest, &accountData{}, msg) }
 	if err := s.store.CheckAPIToken(r.Context(), u.ID, name, role, days); err != nil {
 		fail(storeErr(err))
 		return
 	}
+	if ops && !store.CanOps(role) {
+		fail(store.ErrOpsRole.Error())
+		return
+	}
 	if !s.stepUp(w, r, "API token", r.FormValue("confirm"), fail) {
 		return
 	}
-	id, tok, err := s.store.CreateAPIToken(r.Context(), u.ID, name, role, days)
+	create, extra := s.store.CreateAPIToken, ""
+	if ops {
+		create, extra = s.store.CreateOpsToken, ", may start network actions"
+	}
+	id, tok, err := create(r.Context(), u.ID, name, role, days)
 	if err != nil {
 		fail(storeErr(err))
 		return
@@ -521,8 +527,8 @@ func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 	if role == "" {
 		role = store.RoleViewer
 	}
-	s.audit(r, "api.token.create", "user:"+strconv.FormatInt(u.ID, 10), "API token #%d %q created with role %s, valid %d days (0 = no limit), confirmed by %s",
-		id, name, role, days, stepKind(u))
+	s.audit(r, "api.token.create", "user:"+strconv.FormatInt(u.ID, 10), "API token #%d %q created with role %s%s, valid %d days (0 = no limit), confirmed by %s",
+		id, name, role, extra, days, stepKind(u))
 	s.showAccount(w, r, http.StatusOK, &accountData{NewToken: tok}, "")
 }
 

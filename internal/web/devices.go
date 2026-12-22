@@ -143,6 +143,7 @@ type deviceData struct {
 	Backup   *store.DeviceBackup
 	Versions []*store.ConfigVersion
 	Methods  []string
+	Ops      *deviceOps // network actions
 }
 
 // graphDef is one graph of the device page: the series of a check that
@@ -274,6 +275,10 @@ func (s *Server) showDevice(w http.ResponseWriter, r *http.Request, status int, 
 		data.Backup, _ = s.store.DeviceBackupOf(r.Context(), d.ID)
 		data.Versions, _ = s.store.ConfigVersions(r.Context(), d.ID)
 		data.Methods = cfgbackup.Methods
+		if data.Ops, err = s.deviceOpsOf(r, d, data.Backup); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
 	}
 	data.Now = s.now()
 	if a, err := s.store.DeviceAccess(r.Context(), d.ID); err == nil {
@@ -574,6 +579,7 @@ func (s *Server) handleDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 		s.showDeviceForm(w, r, http.StatusForbidden, d, msg)
 		return
 	}
+	ops, _ := s.store.DeviceOpsOf(r.Context(), dev.ID)
 	if err := s.store.UpdateDevice(r.Context(), dev.ID, d.In); err != nil {
 		s.showDeviceForm(w, r, http.StatusBadRequest, d, storeErr(err))
 		return
@@ -581,6 +587,9 @@ func (s *Server) handleDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.SetDeviceAccess(r.Context(), dev.ID, d.Access); err != nil {
 		s.serverError(w, r, err)
 		return
+	}
+	if !sameHost(d.In.Address, dev.Address) {
+		s.auditOpsOff(r, dev.ID, ops, "the address of the device changed")
 	}
 	if d.In.SNMP != 0 && d.In.SNMP != dev.SNMPProfile {
 		go s.poller.Refresh(context.WithoutCancel(r.Context()), dev.ID)

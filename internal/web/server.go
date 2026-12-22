@@ -343,6 +343,7 @@ func (s *Server) Handler() http.Handler {
 	write("POST /devices/{id}/graphs", s.handleDeviceGraphs)
 	write("POST /devices/{id}/backup", s.handleBackupSettings)
 	write("POST /devices/{id}/backup/run", s.handleBackupRun)
+	admin("POST /devices/{id}/ops", s.handleDeviceOpsSave) // a login that may change the device
 	write("GET /devices/{id}/configs/{v}", s.handleConfigVersion)
 	write("POST /devices/{id}/checks", s.handleCheckCreate)
 	write("GET /devices/{id}/discover", s.handleDiscover)
@@ -498,6 +499,7 @@ func (s *Server) Handler() http.Handler {
 	admin("POST /settings/security", s.handleSecuritySave)
 	admin("POST /settings/security/unblock", s.handleUnblock)
 	admin("POST /settings/security/trusted-api", s.handleTrustedAPISave)
+	admin("POST /settings/security/net-ops", s.handleNetOpsSave)
 	admin("GET /settings/data", s.handleRetention)
 	admin("POST /settings/data", s.handleRetentionSave)
 	admin("GET /settings/version", s.handleVersion)

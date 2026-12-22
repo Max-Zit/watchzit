@@ -29,6 +29,15 @@
     <div><button class="primary">{{.T "Save"}}</button></div>
   </form>
 </section>
+<section class="panel" id="net-ops">
+  <h2>{{.T "Network actions from the API"}}</h2>
+  <p class="muted">{{.T "Let API tokens made for it change network devices: switch ports off and on, restart devices and update RouterOS. Each device must allow it too, and every action is written to the audit log."}}</p>
+  <div class="flash warn">{{template "icon" "alert"}}<span>{{.T "A wrong action can cut off a part of the network. Allow this only when a system you trust needs it."}}</span></div>
+  <form method="post" action="/settings/security/net-ops" class="stack">
+    <label class="check"><input type="checkbox" name="enabled" value="1" {{if .Data.NetOps}}checked{{end}}>{{.T "Allow network actions from the API"}}</label>
+    <div><button class="primary">{{.T "Save"}}</button></div>
+  </form>
+</section>
 <section class="panel">
   <h2>{{.T "Blocked addresses"}}</h2>
   {{if .Data.Blocks}}

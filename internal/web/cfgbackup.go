@@ -148,11 +148,13 @@ func (s *Server) handleBackupSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	back := "/devices/" + strconv.FormatInt(id, 10) + "#backup"
 	if r.FormValue("do") == "delete" {
+		ops, _ := s.store.DeviceOpsOf(r.Context(), id)
 		if err := s.store.DeleteDeviceBackup(r.Context(), id); err != nil {
 			s.serverError(w, r, err)
 			return
 		}
 		s.audit(r, "backup.delete", "device:"+strconv.FormatInt(id, 10), "configuration backups switched off")
+		s.auditOpsOff(r, id, ops, "the configuration backup and its host key were removed")
 		s.redirect(w, r, back, "Saved.")
 		return
 	}
@@ -189,8 +191,10 @@ func (s *Server) handleBackupRun(w http.ResponseWriter, r *http.Request) {
 			s.redirectErr(w, r, back, errBackupAdmin)
 			return
 		}
+		ops, _ := s.store.DeviceOpsOf(r.Context(), id)
 		_ = s.store.ForgetHostKey(r.Context(), id)
 		s.audit(r, "backup.hostkey", "device:"+strconv.FormatInt(id, 10), "saved SSH host key forgotten")
+		s.auditOpsOff(r, id, ops, "the SSH host key was forgotten")
 		s.redirect(w, r, back, "The next backup saves the host key it sees.")
 		return
 	}
