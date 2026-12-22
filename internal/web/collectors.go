@@ -226,6 +226,7 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 			if gone { // it read another interface
 				r.Result.Status, r.Result.Text, r.Result.Values = store.StatusDown, poller.InterfaceNotFound(r.Name).Error(), map[string]float64{}
 				r.Samples, changed = nil, true
+				s.renumbered(ctx, r.Result.CheckID, r.IfAt)
 			}
 		}
 		res = append(res, r.Result)
@@ -254,7 +255,10 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 		if err != nil {
 			s.log.Warn("cannot save the new index of an interface or storage", "check", id, "err", err)
 		}
-		changed = changed || ok
+		if ok {
+			changed = true
+			s.renumbered(ctx, id, r.Name)
+		}
 	}
 	if changed {
 		go s.syncCollectors() // #nosec G118 -- own timeout, outlives this message
@@ -263,6 +267,14 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 		s.poller.OnChange(changes)
 	}
 	return nil
+}
+
+// renumbered has the interface table of a check's device read again: the
+// interface with this name is at the check's index now.
+func (s *Server) renumbered(ctx context.Context, check int64, name string) {
+	if c, err := s.store.CheckByID(ctx, check); err == nil && c.Type == store.CheckSNMPIf {
+		s.poller.Renumbered(ctx, c.DeviceID, name, c.Params.IfIndex)
+	}
 }
 
 // collectorOffline: the devices of a collector that lost its channel are

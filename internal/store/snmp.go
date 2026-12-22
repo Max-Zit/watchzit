@@ -328,7 +328,8 @@ func (i *Interface) Label() string {
 	return i.Descr
 }
 
-// SetInterfaces replaces the interface list of a device.
+// SetInterfaces replaces the interface list of a device. Links of maps
+// follow interfaces that have another index now.
 func (s *Store) SetInterfaces(ctx context.Context, deviceID int64, ifs []Interface) error {
 	return again(func() error { return s.setInterfaces(ctx, deviceID, ifs) })
 }
@@ -354,6 +355,9 @@ func (s *Store) setInterfaces(ctx context.Context, deviceID int64, ifs []Interfa
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, deviceID, i.Index, truncate(i.Name, 200), truncate(i.Alias, 200), truncate(i.Descr, 300), i.Type, i.Speed, i.MAC, i.AdminUp, i.OperUp, now); err != nil {
 			return err
 		}
+	}
+	if err := moveLinks(ctx, tx, deviceID, old, ifs); err != nil {
+		return err
 	}
 	if err := markTaken(ctx, tx, deviceID, old, ifs); err != nil {
 		return err

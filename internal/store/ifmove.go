@@ -18,8 +18,8 @@ func (p *CheckParams) IfNamed() bool {
 	return p.IfName != "" && p.IfName != "if"+strconv.Itoa(p.IfIndex)
 }
 
-// isCalled tells whether name is the saved name of an interface.
-func (i *Interface) isCalled(name string) bool {
+// IsCalled tells whether name is the saved name of an interface.
+func (i *Interface) IsCalled(name string) bool {
 	return CleanIfName(i.Label()) == name || CleanIfName(i.Descr) == name
 }
 
@@ -89,7 +89,7 @@ func markTaken(ctx context.Context, tx pgx.Tx, deviceID int64, old, now []Interf
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return err
 		}
-		if i := taken[p.IfIndex]; i != nil && p.IfNamed() && !i.isCalled(p.IfName) {
+		if i := taken[p.IfIndex]; i != nil && p.IfNamed() && !i.IsCalled(p.IfName) {
 			gone = append(gone, id)
 		}
 		return nil
@@ -99,4 +99,52 @@ func markTaken(ctx context.Context, tx pgx.Tx, deviceID int64, old, now []Interf
 	}
 	_, err = tx.Exec(ctx, markGoneSQL, gone, "")
 	return err
+}
+
+// moveLinks lets the links of the saved maps follow the interfaces of a
+// device that have another index in its new table. A link is only moved from
+// the index the name had in the old table; one a person set to another port
+// stays.
+func moveLinks(ctx context.Context, tx pgx.Tx, deviceID int64, old, now []Interface) error {
+	before, after := indexByName(old), indexByName(now)
+	var from, to []int
+	for name, i := range before {
+		if j := after[name]; i > 0 && j > 0 && i != j {
+			from, to = append(from, i), append(to, j)
+		}
+	}
+	if len(from) == 0 {
+		return nil
+	}
+	// the maps first, as saving a map does
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM maps WHERE id IN (SELECT map_id FROM map_nodes WHERE device_id=$1) ORDER BY id FOR UPDATE`, deviceID); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		`UPDATE map_links l SET a_if=m.t FROM map_nodes n, unnest($2::int[], $3::int[]) AS m(f, t) WHERE n.id=l.a_node AND n.device_id=$1 AND l.a_if=m.f`,
+		`UPDATE map_links l SET b_if=m.t FROM map_nodes n, unnest($2::int[], $3::int[]) AS m(f, t) WHERE n.id=l.b_node AND n.device_id=$1 AND l.b_if=m.f`,
+	} {
+		if _, err := tx.Exec(ctx, q, deviceID, from, to); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// indexByName maps the names of interfaces to their index (0: more than one
+// interface has the name).
+func indexByName(ifs []Interface) map[string]int {
+	out := map[string]int{}
+	for i := range ifs {
+		name := CleanIfName(ifs[i].Label())
+		if name == "" {
+			continue
+		}
+		if _, ok := out[name]; ok {
+			out[name] = 0
+			continue
+		}
+		out[name] = ifs[i].Index
+	}
+	return out
 }

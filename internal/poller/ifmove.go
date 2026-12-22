@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/max-zit/watchzit/internal/snmp"
@@ -68,6 +69,7 @@ func (p *Poller) followInterface(ctx context.Context, cl *snmp.Client, c *store.
 			p.log.Warn("poller: cannot compare the interfaces", "check", c.ID, "err", gerr)
 		} else if gone {
 			p.log.Info("poller: interface is gone, another one has its index", "check", c.ID, "device", c.Device, "name", c.Params.IfName, "index", c.Params.IfIndex, "other", r.IfAt)
+			p.Renumbered(ctx, c.DeviceID, r.IfAt, c.Params.IfIndex)
 			nc := *c
 			nc.Params.IfGone = true
 			p.swapCheck(c, &nc)
@@ -131,8 +133,43 @@ func (p *Poller) moveCheck(ctx context.Context, c *store.Check, np store.CheckPa
 		p.mu.Unlock()
 	} else if _, err := p.store.SetCheckIndex(ctx, c.ID, name, idx); err != nil {
 		p.log.Warn("poller: cannot save the new index of an interface or storage", "check", c.ID, "err", err)
+	} else if c.Type == store.CheckSNMPIf {
+		p.Renumbered(ctx, c.DeviceID, name, idx)
 	}
 	return &nc
+}
+
+// renumberedWait lets the other checks of the device and a device that is
+// still starting come along before its table is read.
+const renumberedWait = 10 * time.Second
+
+// Renumbered has the interface table of a device read again shortly, unless
+// it has the interface at its new index already. Maps, port tiles and the
+// links of maps go by the numbers in the table.
+func (p *Poller) Renumbered(ctx context.Context, deviceID int64, name string, index int) {
+	ifs, err := p.store.Interfaces(ctx, deviceID)
+	if err == nil && slices.ContainsFunc(ifs, func(i store.Interface) bool { return i.Index == index && i.IsCalled(name) }) {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, ok := p.renumbered[deviceID]; !ok {
+		p.renumbered[deviceID] = p.now().Add(renumberedWait)
+	}
+}
+
+// dueRenumbered takes the devices whose table is to be read now.
+func (p *Poller) dueRenumbered() []int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var ids []int64
+	for id, at := range p.renumbered {
+		if !p.now().Before(at) {
+			ids = append(ids, id)
+			delete(p.renumbered, id)
+		}
+	}
+	return ids
 }
 
 // swapCheck replaces a check until the next load, unless it was changed

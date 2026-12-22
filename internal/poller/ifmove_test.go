@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -341,5 +342,74 @@ func TestStorageMovedRemote(t *testing.T) {
 	}
 	if agent.Walks() != walks {
 		t.Fatal("the storage table is walked on every run")
+	}
+}
+
+// TestRenumberedRefresh: after a renumbering the interface table is read
+// again at once, and the links of the maps follow; a link on a port that
+// did not move stays.
+func TestRenumberedRefresh(t *testing.T) {
+	ctx := context.Background()
+	st, agent, p, dev := snmpEnv(t)
+	snmpmon.SetTestInterface(agent, 3, "ether3")
+	other, err := st.CreateDevice(ctx, store.DeviceInput{Name: "switch", Address: "127.0.0.2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetInterfaces(ctx, other, []store.Interface{{Index: 1, Name: "ether1"}, {Index: 2, Name: "ether2"}}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := st.CreateCheck(ctx, dev, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: 1, IfName: "ether1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p.Refresh(ctx, dev)
+	m, err := st.CreateMap(ctx, "net", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveMapLayout(ctx, m, &store.MapLayout{
+		Nodes: []store.MapNode{{ID: -1, Kind: store.NodeDevice, DeviceID: dev}, {ID: -2, Kind: store.NodeDevice, DeviceID: other}},
+		Links: []store.MapLink{{A: -1, B: -2, AIf: 1, BIf: 1}, {A: -2, B: -1, AIf: 2, BIf: 2}, {A: -1, B: -2, AIf: 3, BIf: 2}, {A: -1, B: -2}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t0 := time.Now()
+	p.now = func() time.Time { return t0 }
+	p.runCheck(ctx, p.entries[id].c)
+	if len(p.renumbered) != 0 {
+		t.Fatal("a refresh although nothing moved")
+	}
+	// ether1 and ether2 change places
+	snmpmon.SetTestInterface(agent, 1, "ether2")
+	snmpmon.SetTestInterface(agent, 2, "ether1")
+	p.runCheck(ctx, p.entries[id].c)
+	if ids := p.dueRenumbered(); len(ids) != 0 {
+		t.Fatal("refreshed before the device settled")
+	}
+	p.now = func() time.Time { return t0.Add(renumberedWait) }
+	ids := p.dueRenumbered()
+	if len(ids) != 1 || ids[0] != dev {
+		t.Fatalf("to refresh: %v", ids)
+	}
+	p.Refresh(ctx, ids[0])
+	ifs, _ := st.Interfaces(ctx, dev)
+	if len(ifs) != 3 || ifs[1].Name != "ether1" {
+		t.Fatalf("table after the refresh: %+v", ifs)
+	}
+	l, err := st.MapLayout(ctx, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][2]int
+	for _, k := range l.Links {
+		got = append(got, [2]int{k.AIf, k.BIf})
+	}
+	if want := [][2]int{{2, 1}, {2, 1}, {3, 2}, {0, 0}}; !slices.Equal(got, want) {
+		t.Fatalf("links %v, want %v", got, want)
 	}
 }

@@ -51,6 +51,7 @@ type Poller struct {
 	haLast     map[int64][2]string     // HA role and its source last stored per device
 	switchLast map[int64]*switchMem    // port security and access points of the last run per check
 	ifSearch   map[int64]ifSearched    // last search in vain for a renumbered interface per check
+	renumbered map[int64]time.Time     // devices with new interface numbers: when to read their table again
 
 	// a remote collector (no store): what the console sent, where results go
 	results func([]RemoteResult)
@@ -87,7 +88,7 @@ type entry struct {
 
 // New creates a poller.
 func New(st *store.Store, db *tsdb.DB, log *slog.Logger) *Poller {
-	return &Poller{store: st, db: db, log: log, now: time.Now, Workers: 64, entries: map[int64]*entry{}, reload: make(chan struct{}, 1), profiles: map[int64]*store.SNMPProfile{}, counters: map[int64]*counterState{}, vlanSync: map[int64]time.Time{}, hvSync: map[int64]time.Time{}, lastPath: map[int64][]string{}, haLast: map[int64][2]string{}, ifSearch: map[int64]ifSearched{}}
+	return &Poller{store: st, db: db, log: log, now: time.Now, Workers: 64, entries: map[int64]*entry{}, reload: make(chan struct{}, 1), profiles: map[int64]*store.SNMPProfile{}, counters: map[int64]*counterState{}, vlanSync: map[int64]time.Time{}, hvSync: map[int64]time.Time{}, lastPath: map[int64][]string{}, haLast: map[int64][2]string{}, ifSearch: map[int64]ifSearched{}, renumbered: map[int64]time.Time{}}
 }
 
 // Reload makes the poller read the checks again (after a change).
@@ -223,6 +224,10 @@ func (p *Poller) Run(ctx context.Context) {
 			}
 		case <-tick.C:
 			p.dispatch(ctx, jobs)
+			for _, id := range p.dueRenumbered() {
+				refreshing.Add(1)
+				go func() { defer refreshing.Done(); p.Refresh(ctx, id) }()
+			}
 		case <-topo.C:
 			refreshing.Add(1)
 			go func() { defer refreshing.Done(); p.Topology(ctx) }()
