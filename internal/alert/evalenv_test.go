@@ -32,6 +32,9 @@ func newEval(t *testing.T) *evalEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(st.Close)
+	if err := st.UseSecretKey(make([]byte, 32)); err != nil {
+		t.Fatal(err)
+	}
 	v := &evalEnv{t: t, st: st, now: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)}
 	st.SetClock(func() time.Time { return v.now })
 	v.restart()

@@ -527,10 +527,14 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 	return out
 }
 
-// freshValue is a check's value from a run that worked (ok false: none).
+// freshValue is a check's value from a run that read the device (ok false:
+// none). A port security check is down while a port is shut, with its
+// counts; a run that could not read the device stores none.
 func freshValue(c *store.AlertCheck, metric string) (v float64, ok bool) {
 	v, ok = c.Values[metric]
-	return v, ok && c.Status == store.StatusUp && !math.IsNaN(v)
+	read := c.Status == store.StatusUp ||
+		c.Status == store.StatusDown && (c.Type == store.CheckSNMPPortSec || c.Type == store.CheckPortSec)
+	return v, ok && read && !math.IsNaN(v)
 }
 
 // missing is since when an up check gives no value for an open problem, and
