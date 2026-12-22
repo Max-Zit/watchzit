@@ -138,6 +138,21 @@ ip nat outside source static 1.1.1.1 2.2.2.2
 	}
 }
 
+// TestPortForwardsKnownSecrets: a password of another line stands in the
+// comment or the interface name of a rule.
+func TestPortForwardsKnownSecrets(t *testing.T) {
+	for _, x := range []struct{ method, text, want string }{
+		{MikroTik, "/ip firewall nat add action=dst-nat chain=dstnat comment=\"guest Winter24\" dst-port=1 in-interface=wg-Winter24 to-addresses=10.0.0.1\n/ip firewall nat add action=dst-nat chain=dstnat comment=\"guest\" dst-port=2 in-interface=ether1 to-addresses=10.0.0.1\n/ppp secret add name=a password=Winter24\n",
+			"|[masked]|1 > 10.0.0.1|1 any true \"[masked]\"\n|ether1|2 > 10.0.0.1|2 any true \"guest\"\n"},
+		{FortiGate, "config firewall vip\nedit \"a\"\nset comment \"guest_Winter24\"\nset extip 1.1.1.1\nset mappedip \"10.0.0.1\"\nset extintf \"wan1\"\nnext\nend\nconfig x\nedit 1\nset passphrase \"Winter24\"\nnext\nend\n",
+			"1.1.1.1|wan1| > 10.0.0.1| any true \"[masked]\"\n"},
+	} {
+		if got := forwardList(x.method, x.text); got != x.want {
+			t.Errorf("%s:\n%s", x.method, got)
+		}
+	}
+}
+
 // FuzzPortForwards: any text gives only checked addresses and ports, and
 // texts on one line.
 func FuzzPortForwards(f *testing.F) {

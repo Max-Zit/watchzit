@@ -30,6 +30,7 @@ const maxForwards = 5000
 // PortForwards reads the rules of a configuration of a method MaskMethod gave.
 func PortForwards(method, text string) []PortForward {
 	var out []PortForward
+	var known *finder // the secrets of the configuration, read when there is a rule
 	add := func(p PortForward) {
 		if p.InternalIP == "" || len(out) >= maxForwards {
 			return
@@ -40,8 +41,14 @@ func PortForwards(method, text string) []PortForward {
 		if p.InternalPort == "" {
 			p.InternalPort = p.ExternalPort
 		}
+		if known == nil {
+			known = newFinder(maskConfig(method, text).secrets)
+		}
 		p.Comment = MaskText(oneLine(p.Comment))
-		if p.ExternalInterface = oneLine(p.ExternalInterface); looksSecret(p.ExternalInterface) {
+		if known.in(p.Comment) {
+			p.Comment = Masked
+		}
+		if p.ExternalInterface = oneLine(p.ExternalInterface); looksSecret(p.ExternalInterface) || known.in(p.ExternalInterface) {
 			p.ExternalInterface = Masked
 		}
 		out = append(out, p)
