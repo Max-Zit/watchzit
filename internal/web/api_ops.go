@@ -587,7 +587,18 @@ func (s *Server) doOp(ctx context.Context, op *store.NetOp, l *opLog, user strin
 			}
 			return s.portMayGoOff(ctx, q.d, q.b, op.Params.Port, &seen)
 		}}
-	return j.Run(ctx)
+	o := j.Run(ctx)
+	if o.Status != netops.Failed && s.poller != nil {
+		// the console shows the new version and port state at once
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			c, stop := context.WithTimeout(s.life, 2*time.Minute)
+			defer stop()
+			s.poller.Refresh(c, op.DeviceID)
+		}()
+	}
+	return o
 }
 
 // backupForOp backs up the whole configuration and ends when ctx ends.
