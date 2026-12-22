@@ -258,11 +258,11 @@ func (s *Server) portMayGoOff(ctx context.Context, d *store.Device, b *store.Dev
 		}
 	}
 
-	return s.portLeadsNowhere(ctx, d, p, ifs, topo, onPort, seen)
+	return s.portLeadsNowhere(ctx, d, p, topo, onPort, seen)
 }
 
 // portLeadsNowhere refuses ports that lead to other devices.
-func (s *Server) portLeadsNowhere(ctx context.Context, d *store.Device, p *store.Interface, ifs []store.Interface, topo *store.Topology, onPort map[string]bool, seen map[string][]int) error {
+func (s *Server) portLeadsNowhere(ctx context.Context, d *store.Device, p *store.Interface, topo *store.Topology, onPort map[string]bool, seen map[string][]int) error {
 	no := func(code, msg string) error { return refuse(http.StatusConflict, code, msg) }
 	for _, n := range topo.Neighbours {
 		if n.DeviceID != d.ID {
@@ -373,6 +373,9 @@ func (s *Server) portLeadsNowhere(ctx context.Context, d *store.Device, p *store
 		if l.ifx == 0 && l.other != 0 && !located[l.other] {
 			return no("link_unknown", "the device has a link to "+l.name+", but WatchZit does not know on which port; choose the port of that link on the map")
 		}
+	}
+	if p.OperUp && len(onPort) == 0 {
+		return no("port_unseen", "something is connected to the port, but WatchZit does not see what (no MAC address in the device's table)")
 	}
 	return nil
 }

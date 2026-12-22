@@ -76,7 +76,7 @@ func newOpsEnv(t *testing.T, vendor string, s *netopstest.Server, ports []string
 	}
 	var ifs []store.Interface
 	for i, p := range ports {
-		ifs = append(ifs, store.Interface{Index: i + 1, Name: p, Descr: p, Type: 6})
+		ifs = append(ifs, store.Interface{Index: i + 1, Name: p, Descr: p, Type: 6, OperUp: true})
 	}
 	ifs = append(ifs, store.Interface{Index: 90, Name: "bridge1", Type: 209}, store.Interface{Index: 91, Name: "bond1", Type: 161})
 	if err := e.st.SetInterfaces(ctx, e.dev, ifs); err != nil {
@@ -375,6 +375,8 @@ func TestOpsPortGuard(t *testing.T) {
 	e.topo(t, nil, store.TopoFDB{IfIndex: 3, MAC: macPrinter})
 	_ = e.st.SetInterfaces(ctx, printer, []store.Interface{{Index: 1, Name: "eth0", MAC: macPrinter, Type: 6}})
 	e.refused(t, "a monitored device", disable("ether3"), 409, "port_link")
+
+	e.refused(t, "a port with an unknown peer", disable("ether4"), 409, "port_unseen")
 
 	// neighbours
 	e.topo(t, []store.TopoNeighbour{{IfIndex: 4, LocalPort: "ether4", Name: "phone", Via: "LLDP"}}, store.TopoFDB{IfIndex: 3, MAC: macPrinter})
