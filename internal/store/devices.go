@@ -399,18 +399,29 @@ func (s *Store) seriesOf(ctx context.Context, q string, id int64) ([]int32, erro
 
 // RefreshDeviceStatus derives the device status from its checks: down when
 // every check is down, warning when some are, unknown before the first
-// result, paused when the device is paused.
+// result, paused when the device is paused. A device that was down stays
+// down until a check says up: checks without a result (their collector went
+// offline, one was added or unpaused) do not say that it is back.
 func (s *Store) RefreshDeviceStatus(ctx context.Context, id int64) error {
+	return s.refreshStatus(ctx, id, false)
+}
+
+// refreshStatus is RefreshDeviceStatus; downGone: a check that was down was
+// just deleted or paused. Then only another check that is down keeps the
+// device down, so it does not stay down for a check that is gone.
+func (s *Store) refreshStatus(ctx context.Context, id int64, downGone bool) error {
 	_, err := s.db.Exec(ctx, `UPDATE devices d SET status=x.st, status_since=CASE WHEN d.status=x.st THEN d.status_since ELSE $2 END
 		FROM (SELECT CASE
 			WHEN dd.paused THEN 'paused'
 			WHEN count(c.id) FILTER (WHERE NOT c.paused) = 0 THEN 'unknown'
 			WHEN count(c.id) FILTER (WHERE NOT c.paused AND c.status='down') = count(c.id) FILTER (WHERE NOT c.paused) THEN 'down'
+			WHEN dd.status='down' AND count(c.id) FILTER (WHERE NOT c.paused AND c.status='up') = 0
+				AND ($3 OR count(c.id) FILTER (WHERE NOT c.paused AND c.status='down') > 0) THEN 'down'
 			WHEN count(c.id) FILTER (WHERE NOT c.paused AND c.status='down') > 0 THEN 'warning'
 			WHEN count(c.id) FILTER (WHERE NOT c.paused AND c.status='unknown') > 0 THEN 'unknown'
 			ELSE 'up' END AS st
 			FROM devices dd LEFT JOIN checks c ON c.device_id=dd.id WHERE dd.id=$1 GROUP BY dd.id, dd.paused) x
-		WHERE d.id=$1`, id, s.now())
+		WHERE d.id=$1`, id, s.now(), !downGone)
 	return err
 }
 
@@ -889,7 +900,7 @@ func (s *Store) UpdateCheck(ctx context.Context, id int64, in CheckInput) error 
 		id, in.Name, raw, in.IntervalS, in.Paused, s.now()); err != nil {
 		return err
 	}
-	return s.RefreshDeviceStatus(ctx, c.DeviceID)
+	return s.refreshStatus(ctx, c.DeviceID, in.Paused && !c.Paused && c.Status == StatusDown)
 }
 
 // DeleteCheck removes a check; it returns its series for the sample store.
@@ -908,7 +919,7 @@ func (s *Store) DeleteCheck(ctx context.Context, id int64) ([]int32, error) {
 	if c.Type == CheckHypervisor {
 		_, _ = s.db.Exec(ctx, `DELETE FROM hv_inventory WHERE device_id=$1 AND source<>'hyperv' AND NOT EXISTS (SELECT 1 FROM checks WHERE device_id=$1 AND type=$2)`, c.DeviceID, CheckHypervisor)
 	}
-	return ids, s.RefreshDeviceStatus(ctx, c.DeviceID)
+	return ids, s.refreshStatus(ctx, c.DeviceID, !c.Paused && c.Status == StatusDown)
 }
 
 // CheckResult is the outcome of one run.

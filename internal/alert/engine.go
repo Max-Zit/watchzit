@@ -379,7 +379,11 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 	switch t.Kind {
 	case store.TriggerDeviceDown:
 		if d.Status == store.StatusDown && now.Sub(d.StatusSince) >= time.Duration(t.ForS)*time.Second {
-			out = append(out, &condition{trigger: t, device: d, detail: downDetail(cs)})
+			cond := &condition{trigger: t, device: d, detail: downDetail(cs)}
+			if p := open[cond.key()]; p != nil && cond.detail == "" {
+				cond.detail = p.Detail // no check tells right now (their collector is offline)
+			}
+			out = append(out, cond)
 		}
 	case store.TriggerCheckDown:
 		// the device-down problem says it all; problems already open stay
@@ -387,14 +391,24 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 		// they opened first: no "resolved" for checks that are still down)
 		quiet := downSpeaks(down, time.Duration(t.ForS)*time.Second, d, now)
 		for _, c := range cs {
-			if c.Paused || c.Status != store.StatusDown || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
+			if c.Paused || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
 				continue
 			}
-			if now.Sub(c.StatusSince) >= time.Duration(t.ForS)*time.Second {
-				cond := &condition{trigger: t, device: d, check: c, detail: c.Name + ": " + c.LastText}
-				if quiet && open[cond.key()] == nil {
-					continue
+			if c.Status == store.StatusUnknown {
+				// no result: only a real "up" says that it is over
+				cond := &condition{trigger: t, device: d, check: c}
+				if p := open[cond.key()]; p != nil {
+					cond.detail = p.Detail
+					out = append(out, cond)
 				}
+				continue
+			}
+			if c.Status != store.StatusDown {
+				continue
+			}
+			cond := &condition{trigger: t, device: d, check: c, detail: c.Name + ": " + c.LastText}
+			// still down (again): an open problem goes on, whatever the time
+			if open[cond.key()] != nil || !quiet && now.Sub(c.StatusSince) >= time.Duration(t.ForS)*time.Second {
 				out = append(out, cond)
 			}
 		}
