@@ -305,7 +305,15 @@ func (s *Store) UpdateDevice(ctx context.Context, id int64, in DeviceInput) erro
 	if err := s.checkParent(ctx, id, in.Parent); err != nil {
 		return err
 	}
-	tag, err := s.db.Exec(ctx, `UPDATE devices SET group_id=$2, name=$3, address=$4, kind=$5, web_url=$6, notes=$7, paused=$8, snmp_profile_id=$9, parent_id=$10, web_name=$11, web_links=$12 WHERE id=$1`,
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.pauseChecks(ctx, tx, []int64{id}, in.Paused); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE devices SET group_id=$2, name=$3, address=$4, kind=$5, web_url=$6, notes=$7, paused=$8, snmp_profile_id=$9, parent_id=$10, web_name=$11, web_links=$12 WHERE id=$1`,
 		id, nullID(in.GroupID), in.Name, in.Address, in.Kind, in.WebURL, in.Notes, in.Paused, nullID(in.SNMP), nullID(in.Parent), in.WebName, webLinksJSON(in.WebLinks))
 	if isUnique(err) {
 		return ErrConflict
@@ -317,8 +325,21 @@ func (s *Store) UpdateDevice(ctx context.Context, id int64, in DeviceInput) erro
 		return ErrNotFound
 	}
 	if err == nil {
+		err = tx.Commit(ctx)
+	}
+	if err == nil {
 		err = s.RefreshDeviceStatus(ctx, id)
 	}
+	return err
+}
+
+// pauseChecks clears the last results of the checks of devices that are
+// about to be paused or unpaused (devices already in that state are left
+// alone): what was true before the pause says nothing about now, and an old
+// result would look like a loss of data. The caller changes the devices.
+func (s *Store) pauseChecks(ctx context.Context, tx pgx.Tx, devices []int64, paused bool) error {
+	_, err := tx.Exec(ctx, `UPDATE checks c SET status='unknown', status_since=$2, last_run=NULL, last_text=''
+		FROM devices d WHERE d.id=c.device_id AND d.id = ANY($1) AND d.paused <> $3`, devices, s.now(), paused)
 	return err
 }
 
@@ -849,7 +870,11 @@ func (s *Store) UpdateCheck(ctx context.Context, id int64, in CheckInput) error 
 		in.Params.HostKey = c.Params.HostKey
 	}
 	raw, _ := json.Marshal(in.Params) // #nosec G117 -- Secret is sealed above
-	if _, err := s.db.Exec(ctx, `UPDATE checks SET name=$2, params=$3, interval_s=$4, paused=$5 WHERE id=$1`, id, in.Name, raw, in.IntervalS, in.Paused); err != nil {
+	// pausing and unpausing clear the last result (see pauseChecks)
+	if _, err := s.db.Exec(ctx, `UPDATE checks SET name=$2, params=$3, interval_s=$4, paused=$5,
+		status=CASE WHEN paused=$5 THEN status ELSE 'unknown' END, status_since=CASE WHEN paused=$5 THEN status_since ELSE $6 END,
+		last_run=CASE WHEN paused=$5 THEN last_run END, last_text=CASE WHEN paused=$5 THEN last_text ELSE '' END WHERE id=$1`,
+		id, in.Name, raw, in.IntervalS, in.Paused, s.now()); err != nil {
 		return err
 	}
 	return s.RefreshDeviceStatus(ctx, c.DeviceID)

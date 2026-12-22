@@ -48,6 +48,7 @@ type Engine struct {
 	HourlyHistory func(ctx context.Context, checkID int64, metric string, from, to time.Time) ([]Point, error)
 
 	mu        sync.Mutex // one evaluation at a time
+	started   time.Time  // the first evaluation of this run of the server
 	pending   map[string]time.Time
 	trends    map[string]trend
 	baselines map[string]*baseline
@@ -130,6 +131,9 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.now()
+	if e.started.IsZero() {
+		e.started = now
+	}
 	triggers, err := e.st.Triggers(ctx)
 	if err != nil {
 		return err
@@ -351,13 +355,18 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			// a check that runs less often than the trigger's time is not
 			// silent between two of its runs
 			wait := max(time.Duration(t.ForS)*time.Second, twoRuns(c))
-			if age := now.Sub(last); age >= wait {
-				cond := &condition{trigger: t, device: d, check: c, detail: fmt.Sprintf("%s: no new value for %d min", c.Name, int(age.Minutes()))}
-				if open[cond.key()] == nil && downSpeaks(down, wait, d, now) { // as for check-down
-					continue
-				}
-				out = append(out, cond)
+			cond := &condition{trigger: t, device: d, check: c, detail: fmt.Sprintf("%s: no new value for %d min", c.Name, int(now.Sub(last).Minutes()))}
+			isOpen := open[cond.key()] != nil
+			// while the server was away nothing could come in: the time
+			// counts from its start (an open problem stays open until a
+			// value comes, not "resolved" by a restart)
+			if !isOpen && last.Before(e.started) {
+				last = e.started
 			}
+			if now.Sub(last) < wait || !isOpen && downSpeaks(down, wait, d, now) { // as for check-down
+				continue
+			}
+			out = append(out, cond)
 		}
 	case store.TriggerMetric:
 		for _, c := range cs {

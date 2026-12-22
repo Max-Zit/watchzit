@@ -585,6 +585,9 @@ func (s *Server) handleDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 	if d.In.SNMP != 0 && d.In.SNMP != dev.SNMPProfile {
 		go s.poller.Refresh(context.WithoutCancel(r.Context()), dev.ID)
 	}
+	if dev.Paused && !d.In.Paused {
+		s.agentUnpaused(r.Context(), dev.ID)
+	}
 	s.poller.Reload()
 	s.audit(r, "device.update", "device:"+strconv.FormatInt(dev.ID, 10), "%s: address %s, kind %s, paused %v", d.In.Name, d.In.Address, d.In.Kind, d.In.Paused)
 	// edited from a map's side panel: back to the map
@@ -704,6 +707,9 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.UpdateCheck(r.Context(), c.ID, in); err != nil {
 		s.redirectErr(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), storeErr(err))
 		return
+	}
+	if c.Paused && !in.Paused {
+		s.agentUnpaused(r.Context(), c.DeviceID)
 	}
 	s.poller.Reload()
 	s.audit(r, "check.update", "device:"+strconv.FormatInt(c.DeviceID, 10), "check #%d %s: interval %ds, paused %v", c.ID, in.Name, in.IntervalS, in.Paused)

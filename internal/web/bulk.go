@@ -51,6 +51,9 @@ func (s *Server) handleDevicesBulk(w http.ResponseWriter, r *http.Request) {
 			v = 1
 		}
 		n, err = s.store.BulkUpdate(ctx, ids, store.BulkPause, v, "")
+		if err == nil && action == "resume" {
+			s.agentUnpaused(ctx, ids...)
+		}
 	case "collector", "backup":
 		// a collector gets the devices' passwords: administrators only
 		if !userFrom(r).IsAdmin() {

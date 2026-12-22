@@ -62,11 +62,24 @@ func (s *Store) BulkUpdate(ctx context.Context, ids []int64, field string, value
 	default:
 		return 0, errors.New("unknown change")
 	}
-	tag, err := s.db.Exec(ctx, q, ids, arg)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	if field == BulkPause {
+		if err := s.pauseChecks(ctx, tx, ids, value == 1); err != nil {
+			return 0, err
+		}
+	}
+	tag, err := tx.Exec(ctx, q, ids, arg)
 	if isFK(err) {
 		return 0, errors.New("the group, SNMP profile or parent device does not exist")
 	}
 	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
 	if field == BulkPause {

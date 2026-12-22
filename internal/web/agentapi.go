@@ -347,13 +347,30 @@ func (s *Server) agentOffline(deviceID int64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_ = s.store.AgentSeen(ctx, deviceID, "", "", "", false)
+	s.markAgentDown(ctx, deviceID, false)
+}
+
+// agentUnpaused: devices or a check are monitored again, which cleared the
+// last results. An agent that is away says nothing more, so its check is
+// marked down here instead of staying unknown until the agent is back.
+func (s *Server) agentUnpaused(ctx context.Context, deviceIDs ...int64) {
+	for _, id := range deviceIDs {
+		if s.hub.get(id) == nil {
+			s.markAgentDown(ctx, id, true)
+		}
+	}
+}
+
+// markAgentDown marks the agent check of a device (if it has one) down;
+// unknown: only one without a result.
+func (s *Server) markAgentDown(ctx context.Context, deviceID int64, unknown bool) {
 	cs, err := s.store.DeviceChecks(ctx, deviceID)
 	if err != nil {
 		return
 	}
 	var res []store.CheckResult
 	for _, c := range cs {
-		if c.Type == store.CheckAgent {
+		if c.Type == store.CheckAgent && (!unknown || c.Status == store.StatusUnknown) {
 			res = append(res, store.CheckResult{CheckID: c.ID, At: s.now(), Status: store.StatusDown, Text: "agent offline", Values: map[string]float64{}})
 		}
 	}
