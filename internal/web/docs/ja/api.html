@@ -47,7 +47,7 @@
 <p><code>GET /api/v1/devices/{id}/config-changes?after=</code> は、デバイスの保存済み<a href="/docs/devices#config-backup">設定バックアップ</a>の間の変更を古い順に返します: <code>id</code>、<code>at</code>、<code>lines_added</code>、<code>lines_removed</code>、<code>diff</code>。次回は <code>next_after</code> を <code>after</code> として渡してください。<code>more</code> は、まだ変更が残っていることを示します（<code>limit</code> は 1～50、省略時は 20）。</p>
 <ul>
   <li>変更された行には、オペレーターまたは管理者のロールを持つトークンが必要です。閲覧者のトークンでは <code>diff</code> は <code>null</code> で、行数だけが返されます。</li>
-  <li><b>秘密情報</b>は比較の前に <code>[masked]</code> に置き換えられます: パスワード、鍵、コミュニティ、証明書、スクリプト。WatchZit の知らない形で秘密情報を含む可能性のある行は、行全体が置き換えられます。<code>secrets_changed</code> は、隠された部分だけが異なる行があることを示します。何の手がかりもなくコメントや名前に書かれたパスワードは見分けられません。そこにはパスワードを書かないでください。</li>
+  <li><b>秘密情報</b>は比較の前に <code>[masked]</code> に置き換えられます: パスワード、鍵、コミュニティ、証明書、スクリプト。WatchZit が無害だと分からないものも隠されるため、まれなコマンドは秘密情報を含まなくても隠されることがあります。ウェブアドレスはサーバーだけが表示されます。<code>secrets_changed</code> は、隠された部分だけが異なる行があることを示します。何の手がかりもなくコメントや名前に書かれたパスワードは見分けられません。そこにはパスワードを書かないでください。</li>
   <li>独自のコマンドで読み取った設定と、前のバージョンがもう保存されていないバージョンでは、行数だけが返されます。<code>diff</code> は 64 KB で終わります（<code>diff_truncated</code>）。<code>note</code> が言葉で説明します。</li>
 </ul>
 

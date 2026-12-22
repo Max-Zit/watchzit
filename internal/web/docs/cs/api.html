@@ -47,7 +47,7 @@
 <p><code>GET /api/v1/devices/{id}/config-changes?after=</code> vypíše změny mezi uloženými <a href="/docs/devices#config-backup">zálohami konfigurace</a> zařízení, od nejstarší: <code>id</code>, <code>at</code>, <code>lines_added</code>, <code>lines_removed</code> a <code>diff</code>. Příště předejte <code>next_after</code> jako <code>after</code>; <code>more</code> říká, že čekají další změny (<code>limit</code> 1–50, bez něj 20).</p>
 <ul>
   <li>Změněné řádky vyžadují token s rolí operátora nebo správce; s tokenem pozorovatele je <code>diff</code> <code>null</code> a uvádějí se jen počty.</li>
-  <li><b>Tajné údaje</b> se před porovnáním nahradí textem <code>[masked]</code>: hesla, klíče, community, certifikáty, skripty. Řádek, který může obsahovat tajný údaj v podobě, kterou WatchZit nezná, se nahradí celý. <code>secrets_changed</code> říká, že se některé řádky liší jen v tom, co je skryto. Heslo zapsané v komentáři nebo názvu bez jakéhokoli náznaku nelze rozpoznat, proto tam hesla nepište.</li>
+  <li><b>Tajné údaje</b> se před porovnáním nahradí textem <code>[masked]</code>: hesla, klíče, community, certifikáty, skripty. Skryje se i vše, o čem WatchZit neví, že je neškodné, takže méně obvyklý příkaz může být skryt, i když žádný tajný údaj neobsahuje; z webových adres se ukazuje jen server. <code>secrets_changed</code> říká, že se některé řádky liší jen v tom, co je skryto. Heslo zapsané v komentáři nebo názvu bez jakéhokoli náznaku nelze rozpoznat, proto tam hesla nepište.</li>
   <li>U konfigurací čtených vlastním příkazem a u verzí, jejichž předchůdce už není uložen, se uvádějí jen počty. <code>diff</code> končí po 64 KB (<code>diff_truncated</code>); <code>note</code> to vysvětluje slovy.</li>
 </ul>
 

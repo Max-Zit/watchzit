@@ -279,6 +279,323 @@ end
 `
 )
 
+// ordinary configurations without a secret
+const (
+	ciOrdinary = `version 17.9
+service timestamps debug datetime msec
+service timestamps log datetime msec localtime show-timezone
+service password-encryption
+service sequence-numbers
+platform punt-keepalive disable-kernel-core
+hostname sw-access-1
+vrf definition Mgmt-vrf
+ address-family ipv4
+ exit-address-family
+logging buffered 64000 informational
+no logging console
+aaa new-model
+aaa group server radius NPS
+ server name nps1
+ ip radius source-interface Vlan10
+aaa authentication login default group tacacs+ local
+aaa authorization exec default group tacacs+ local
+aaa session-id common
+clock timezone CET 1 0
+clock summer-time CEST recurring last Sun Mar 2:00 last Sun Oct 3:00
+switch 1 provision c9300-24t
+ip routing
+no ip source-route
+ip domain name example.com
+ip name-server 10.0.0.2 10.0.0.3
+ip dhcp excluded-address 10.0.20.1 10.0.20.20
+ip dhcp pool Users
+ network 10.0.20.0 255.255.255.0
+ default-router 10.0.20.1
+ dns-server 10.0.0.2 10.0.0.3
+ domain-name example.com
+ lease 7
+ option 150 ip 10.0.0.9
+ip dhcp snooping vlan 20,30
+ip dhcp snooping
+vtp mode transparent
+spanning-tree mode rapid-pvst
+spanning-tree extend system-id
+spanning-tree vlan 1-4094 priority 24576
+crypto pki trustpoint TP-self-signed-1
+ enrollment selfsigned
+ revocation-check none
+ rsakeypair TP-self-signed-1
+crypto ikev2 proposal P1
+ encryption aes-cbc-256
+ integrity sha256
+ group 14
+crypto isakmp policy 10
+ encr aes 256
+ hash sha256
+ authentication pre-share
+ group 14
+crypto ipsec transform-set TS esp-aes 256 esp-sha256-hmac
+ mode tunnel
+crypto map VPN 10 ipsec-isakmp
+ set peer 198.51.100.7
+ set transform-set TS
+ match address VPN-ACL
+vlan 10
+ name Management
+vlan 20
+ name Users
+class-map match-any VOICE
+ match dscp ef
+policy-map UPLINK
+ class VOICE
+  priority percent 10
+ class class-default
+  fair-queue
+interface Port-channel1
+ description uplink to core
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20,30
+interface GigabitEthernet1/0/1
+ description desk 12, floor 2
+ switchport access vlan 20
+ switchport mode access
+ switchport voice vlan 30
+ switchport port-security maximum 2
+ switchport port-security violation restrict
+ ip dhcp snooping limit rate 20
+ storm-control broadcast level 1.00
+ authentication port-control auto
+ mab
+ dot1x pae authenticator
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ service-policy output UPLINK
+interface GigabitEthernet1/0/24
+ no switchport
+ ip address 10.0.1.1 255.255.255.252
+ ip ospf network point-to-point
+ channel-group 1 mode active
+ speed 1000
+ duplex full
+ shutdown
+interface Vlan20
+ ip address 10.0.20.1 255.255.255.0
+ ip helper-address 10.0.0.2
+ ip access-group USERS-IN in
+ ip nat inside
+ ipv6 address 2001:DB8:20::1/64
+ ipv6 ospf 1 area 0
+ standby version 2
+ standby 20 ip 10.0.20.254
+ standby 20 priority 110
+ standby 20 preempt
+ no ip redirects
+interface Tunnel1
+ ip mtu 1400
+ tunnel source GigabitEthernet1/0/24
+ tunnel destination 198.51.100.7
+ tunnel protection ipsec profile PROF
+router ospf 1
+ router-id 10.0.0.1
+ passive-interface default
+ no passive-interface Vlan10
+ network 10.0.0.0 0.0.255.255 area 0
+ area 1 stub no-summary
+ default-information originate
+router bgp 65000
+ bgp log-neighbor-changes
+ neighbor 10.0.1.2 remote-as 65001
+ neighbor 10.0.1.2 description core router
+ neighbor 10.0.1.2 update-source Loopback0
+ address-family ipv4
+  network 10.0.0.0 mask 255.255.0.0
+  neighbor 10.0.1.2 activate
+  neighbor 10.0.1.2 route-map OUT out
+ exit-address-family
+ip forward-protocol nd
+no ip http server
+ip http secure-server
+ip http authentication local
+ip ssh version 2
+ip nat inside source list 10 interface GigabitEthernet1/0/24 overload
+ip nat inside source static tcp 10.0.20.10 443 203.0.113.5 443 extendable
+ip route 0.0.0.0 0.0.0.0 10.0.1.2 name default
+ip access-list extended USERS-IN
+ remark users may not reach the servers
+ 10 deny ip 10.0.20.0 0.0.0.255 10.0.10.0 0.0.0.255 log
+ 20 permit tcp any host 10.0.0.80 eq 443
+ permit ip any any
+access-list 10 permit 10.0.20.0 0.0.0.255
+ip prefix-list DEF seq 5 permit 0.0.0.0/0
+route-map OUT permit 10
+ match ip address prefix-list DEF
+ set metric 100
+ set community 65000:100 additive
+logging source-interface Vlan10
+logging host 10.0.0.9
+logging host 10.0.0.9 transport udp port 1514
+snmp-server location Building A, floor 2
+snmp-server enable traps snmp linkdown linkup coldstart
+snmp-server trap-source Vlan10
+radius server nps1
+ address ipv4 10.0.0.6 auth-port 1812 acct-port 1813
+ip sla 1
+ icmp-echo 8.8.8.8 source-ip 10.0.1.1
+ frequency 30
+ip sla schedule 1 life forever start-time now
+track 1 ip sla 1 reachability
+line con 0
+ logging synchronous
+ stopbits 1
+line vty 0 4
+ access-class 10 in
+ exec-timeout 15 0
+ login authentication default
+ transport input ssh
+ntp source Vlan10
+ntp server 10.0.0.2 prefer
+ntp server 10.0.0.3
+end
+`
+	fgOrdinary = `#config-version=FGT60F-7.2.5-FW-build1517-230606:opmode=0:vdom=0:user=admin
+config system global
+    set admin-https-redirect enable
+    set admin-server-cert "Fortinet_Factory"
+    set alias "FortiGate-60F"
+    set hostname "fw-1"
+    set timezone 26
+    set admintimeout 30
+end
+config system interface
+    edit "wan1"
+        set vdom "root"
+        set mode static
+        set ip 203.0.113.2 255.255.255.0
+        set allowaccess ping https
+        set type physical
+        set description "ISP line, 500/500"
+        set role wan
+        set snmp-index 1
+    next
+    edit "users"
+        set vdom "root"
+        set ip 10.0.20.1 255.255.255.0
+        set interface "internal"
+        set vlanid 20
+    next
+end
+config system dns
+    set primary 1.1.1.1
+    set domain "example.com"
+end
+config system dhcp server
+    edit 1
+        set dns-service default
+        set default-gateway 10.0.20.1
+        set netmask 255.255.255.0
+        set interface "users"
+        config ip-range
+            edit 1
+                set start-ip 10.0.20.100
+                set end-ip 10.0.20.200
+            next
+        end
+    next
+end
+config firewall address
+    edit "srv-web"
+        set uuid 11111111-2222-3333-4444-555555555555
+        set type ipmask
+        set subnet 10.0.10.10 255.255.255.255
+        set associated-interface "dmz"
+    next
+    edit "update.example.com"
+        set type fqdn
+        set fqdn "update.example.com"
+    next
+end
+config firewall addrgrp
+    edit "servers"
+        set member "srv-web" "srv-mail"
+    next
+end
+config firewall service custom
+    edit "TCP-8443"
+        set category "Web Access"
+        set tcp-portrange 8443
+    next
+end
+config firewall schedule recurring
+    edit "office hours"
+        set start 08:00
+        set end 17:00
+        set day monday tuesday wednesday
+    next
+end
+config firewall vip
+    edit "web"
+        set extip 203.0.113.5
+        set mappedip "10.0.10.10"
+        set extintf "wan1"
+        set portforward enable
+        set extport 443
+        set mappedport 8443
+    next
+end
+config vpn ipsec phase1-interface
+    edit "branch"
+        set interface "wan1"
+        set ike-version 2
+        set keylife 28800
+        set peertype any
+        set proposal aes256-sha256 aes256gcm-prfsha384
+        set dhgrp 14
+        set remote-gw 198.51.100.7
+    next
+end
+config vpn ipsec phase2-interface
+    edit "branch"
+        set phase1name "branch"
+        set src-subnet 10.0.0.0 255.255.0.0
+        set dst-subnet 10.1.0.0 255.255.0.0
+    next
+end
+config firewall policy
+    edit 1
+        set name "users to internet"
+        set uuid 11111111-2222-3333-4444-555555555556
+        set srcintf "users"
+        set dstintf "wan1"
+        set action accept
+        set srcaddr "all"
+        set dstaddr "all"
+        set schedule "always"
+        set service "HTTP" "HTTPS" "DNS"
+        set utm-status enable
+        set ssl-ssh-profile "certificate-inspection"
+        set av-profile "default"
+        set ips-sensor "default"
+        set logtraffic all
+        set nat enable
+        set groups "staff"
+        set comments "agreed with Ana, ticket 4711"
+    next
+end
+config router static
+    edit 1
+        set gateway 203.0.113.1
+        set device "wan1"
+        set comment "default route"
+    next
+end
+config log syslogd setting
+    set status enable
+    set server "10.0.0.9"
+    set port 1514
+end
+`
+)
+
 // noSecret fails when a planted secret is left.
 func noSecret(t *testing.T, what, text string) {
 	t.Helper()
@@ -549,6 +866,78 @@ func TestMaskKnownSecrets(t *testing.T) {
 	}
 }
 
+// TestMaskUnknownForms: forms that name no secret with a word the masking
+// looks for. Only what is known to be harmless is shown.
+func TestMaskUnknownForms(t *testing.T) {
+	for _, l := range []string{
+		"interface Gi1/0/1\n mab request format attribute 2 7 SeCr", "interface Gi1/0/1\n cts manual\n  sap pmk SeCr mode-list gcm-encrypt", "interface Gi1/0/1\n sap pmk SeCr key x",
+		"interface Cellular0\n lte sim authenticate 7 SeCr slot 0", "controller Cellular 0\n lte sim authenticate 7 SeCr slot 0",
+		"interface Gi1\n ospfv3 encryption ipsec spi 1001 esp des SeCr1 sha1 SeCr2", "interface Gi1\n ipv6 ospf encryption ipsec spi 1001 esp des SeCr1 sha1 SeCr2", "interface Gi1\n ipv6 ospf 1 area 0 encryption SeCr",
+		"ipv6 router ospf 1\n area 0 encryption ipsec spi 1001 esp des SeCr1 sha1 SeCr2", "ipv6 router ospf 1\n area 0 virtual-link 1.1.1.1 encryption ipsec spi 1 SeCr",
+		"radius-server local\n user bob nthash 7 SeCr", "chat-script login \"ogin:\" bob \"ssword:\" SeCr",
+		"event manager applet A\n action 1.1 cli command \"SeCr\"\n action 2.0 mail server \"bob:SeCr@smtp.example.com\" to \"a@b.c\"", "event manager applet A\n action 1.0 cli command \"username x secret SeCr\"",
+		"call-home\n mail-server bob:SeCr@smtp.example.com priority 1", "ip ddns update method m\n HTTP\n  add http://members.example.com/nic/update.php?SeCr", "telephony-service\n after-hours override-code SeCr",
+		"some-new-command SeCr", "interface Gi1\n some-new-command SeCr", "ip some-new-command SeCr", "ip route 0.0.0.0 0.0.0.0 \"SeCr\"", "ntp server 1.1.1.1 SeCr", "line vty 0 4\n login SeCr", "ip sla 1\n http raw SeCr",
+	} {
+		out, ok := Mask(Cisco, "hostname a\n"+l+"\nend\n")
+		if noSecret(t, l, out); !ok || !strings.Contains(out, Masked) {
+			t.Errorf("%s:\n%s", l, out)
+		}
+		// and a change of it is told
+		if _, hidden, ok := MaskedDiff(context.Background(), Cisco, "hostname a\n"+l+"\nend\n", Cisco, "hostname a\n"+strings.ReplaceAll(l, "SeCr", "SeCrNEW")+"\nend\n"); !ok || !hidden {
+			t.Errorf("%s: change not told", l)
+		}
+	}
+	for _, l := range []string{
+		"config switch-controller snmp-community\nedit 1\nset name \"SeCr\"\nnext\nend", "config switch-controller managed-switch\nedit \"S1\"\nconfig snmp-community\nedit 1\nset name \"SeCr\"\nnext\nend\nnext\nend",
+		"config wireless-controller snmp\nconfig community\nedit 1\nset name \"SeCr\"\nnext\nend\nend", "config system snmp community\nedit \"SeCr\"\nnext\nend",
+		"config router rip\nconfig interface\nedit \"port1\"\nset auth-string \"SeCr\"\nnext\nend\nend", "config router rip\nset auth-string SeCr\nend",
+		"config switch-controller custom-command\nedit \"x\"\nset command \"SeCr\"\nnext\nend", "config web-proxy profile\nedit \"p\"\nconfig headers\nedit 1\nset name \"X-Auth\"\nset content \"SeCr\"\nnext\nend\nnext\nend",
+		"config system modem\nset pin-init \"SeCr\"\nend", "config a\nset some-new-key \"SeCr\"\nend", "config a\nset some-new-key SeCr!x\nend", "config a\nset name \"bob:SeCr@h.example.com\"\nend", "config a\nset server \"a\" \"SeCr=x\"\nset other \"a\" \"SeCr\"\nend",
+	} {
+		if strings.Contains(l, "SeCr=x") {
+			l = strings.ReplaceAll(l, "SeCr=x", "x")
+		}
+		out, ok := Mask(FortiGate, l+"\n")
+		if noSecret(t, l, out); !ok || !strings.Contains(out, " "+Masked) {
+			t.Errorf("%s:\n%s", l, out)
+		}
+		if _, hidden, ok := MaskedDiff(context.Background(), FortiGate, l+"\n", FortiGate, strings.ReplaceAll(l, "SeCr", "SeCrNEW")+"\n"); !ok || !hidden {
+			t.Errorf("%s: change not told", l)
+		}
+	}
+	for _, s := range []string{"bob:SeCr@smtp.example.com", "to bob:SeCr@10.0.0.1 now"} {
+		if MaskText(s) != Masked {
+			t.Errorf("%s shown", s)
+		}
+	}
+	if s := "mail noc@example.com, 10:30"; MaskText(s) != s {
+		t.Errorf("%s hidden", s)
+	}
+	if out, _ := Mask(MikroTik, "/ip proxy set parent=bob:SeCr@proxy.example.com\n"); strings.Contains(out, "SeCr") {
+		t.Error(out)
+	}
+}
+
+// TestMaskReadable: ordinary configurations without secrets stay as they are.
+func TestMaskReadable(t *testing.T) {
+	for method, text := range map[string]string{Cisco: ciOrdinary, FortiGate: fgOrdinary} {
+		out, ok := Mask(method, text)
+		if !ok {
+			t.Fatal(method)
+		}
+		a, b := strings.Split(text, "\n"), strings.Split(out, "\n")
+		if len(a) != len(b) {
+			t.Fatalf("%s: %d lines, want %d", method, len(b), len(a))
+		}
+		for i := range a {
+			if a[i] != b[i] {
+				t.Errorf("%s: %q became %q", method, a[i], b[i])
+			}
+		}
+	}
+}
+
 // TestMaskCiscoTexts: any command can open a text with ^C; its lines are no
 // commands.
 func TestMaskCiscoTexts(t *testing.T) {
@@ -625,6 +1014,8 @@ func FuzzMask(f *testing.F) {
 		{FortiGate, "config system global\nend\n", `set passphrase "@"`, "\nend\n"},
 		{Cisco, "hostname a\n", "snmp-server community @ RO", "\n!\nend\n"},
 		{Cisco, "hostname a\n", " key-string 7 @", "\n!\nend\n"},
+		{Cisco, "hostname a\n", " mab request format attribute 2 7 @", "\n!\nend\n"},
+		{FortiGate, "config system global\nend\n", `set some-new-key "@"`, "\nend\n"},
 	}
 	f.Fuzz(func(t *testing.T, before, after string, n uint8) {
 		const planted = "Zq7SeCrZq7"

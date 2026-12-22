@@ -47,7 +47,7 @@
 <p><code>GET /api/v1/devices/{id}/config-changes?after=</code> 按从旧到新的顺序列出设备已保存的<a href="/docs/devices#config-backup">配置备份</a>之间的变化：<code>id</code>、<code>at</code>、<code>lines_added</code>、<code>lines_removed</code> 和 <code>diff</code>。下一次请把 <code>next_after</code> 作为 <code>after</code> 传入；<code>more</code> 表示还有更多变化（<code>limit</code> 为 1–50，省略时为 20）。</p>
 <ul>
   <li>读取变化的行需要具有操作员或管理员角色的令牌；使用查看者令牌时 <code>diff</code> 为 <code>null</code>，只给出行数。</li>
-  <li><b>机密</b>在比较之前会被替换为 <code>[masked]</code>：密码、密钥、团体名、证书、脚本。如果某一行可能以 WatchZit 不认识的形式包含机密，则整行都会被替换。<code>secrets_changed</code> 表示有些行只在被隐藏的部分有所不同。写在注释或名称中而没有任何迹象的密码无法识别，因此请不要在那里写密码。</li>
+  <li><b>机密</b>在比较之前会被替换为 <code>[masked]</code>：密码、密钥、团体名、证书、脚本。凡是 WatchZit 不确定无害的内容也会被隐藏，因此少见的命令即使不含机密也可能被隐藏；网址只显示服务器。<code>secrets_changed</code> 表示有些行只在被隐藏的部分有所不同。写在注释或名称中而没有任何迹象的密码无法识别，因此请不要在那里写密码。</li>
   <li>对于用自定义命令读取的配置，以及前一个版本已不再保留的版本，只给出行数。<code>diff</code> 在 64 KB 之后结束（<code>diff_truncated</code>）；<code>note</code> 用文字加以说明。</li>
 </ul>
 

@@ -16,8 +16,9 @@ import (
 // The rule is to fail closed. Each configuration is masked whole, never a
 // piece of a comparison, because a secret can span lines. A line is shown
 // only when its form is understood: known secrets are replaced by [masked],
-// and a line that names a secret in a way not known here, or that cannot be
-// read (an open quotation mark, an unknown command form), is replaced whole.
+// and a line that cannot be read, names a secret in a way not known here, or
+// (Cisco, FortiGate) is not on the list of harmless forms in maskrules.go is
+// hidden. An unknown command hides too much, never too little.
 // Only the three known methods can be masked; see MaskMethod.
 
 // Masked stands where something was taken out.
@@ -258,7 +259,7 @@ var (
 	// the same words with a value
 	reSecretValue = regexp.MustCompile(`(?i)(pass[a-z]*|pwd|secret|key|token|psk|pin|authorization)["']?\s*[:=]\s*["']?\S`)
 	// forms of secrets: a password in a URL, a hash, a PEM block, a token
-	reSecretForm = regexp.MustCompile(`(?i)://[^\s/]*@|://[^\s/@]*:[^\s@]*@|://[^\s/:@\[]+:\d*[^\d\s/"'\]),;?]|\$[0-9a-z]{1,8}\$\S|-----BEGIN|\bbearer\s+\S|\bENC\s+\S`)
+	reSecretForm = regexp.MustCompile(`(?i)://[^\s/]*@|://[^\s/@]*:[^\s@]*@|://[^\s/:@\[]+:\d*[^\d\s/"'\]),;?]|[^\s:@/"']+:[^\s@"']+@[\w\[]|\$[0-9a-z]{1,8}\$\S|-----BEGIN|\bbearer\s+\S|\bENC\s+\S`)
 	// what a URL asks for on its host is often the secret itself
 	reURL       = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://[^\s/"'?#\\]*)([/?#\\][^\s"']*)`)
 	reLongToken = regexp.MustCompile(`[A-Za-z0-9+/_=]{32,}|[A-Za-z0-9+/_=-]{40,}`)
@@ -434,7 +435,7 @@ var (
 func mtIsSecret(path, key string) bool {
 	k := strings.ToLower(strings.TrimPrefix(key, "!"))
 	last := k[strings.LastIndexByte(k, '.')+1:]
-	if mtOpen[last] {
+	if mtOpen[last] || last == "description" { // it holds "script"
 		return false
 	}
 	return containsAny(k, mtSecret) || mtSecretExact[last] || strings.HasPrefix(last, "on-") || strings.HasSuffix(last, "-pin") ||
@@ -551,7 +552,7 @@ var (
 	fgName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 
 	fgSecret = []string{"pass", "pwd", "secret", "key", "psk", "token", "cred", "community", "private", "seed", "script", "header", "body", "buffer",
-		"value", "hash", "cookie", "otp", "license", "webhook", "auth-code", "activation"}
+		"value", "hash", "cookie", "otp", "license", "webhook", "auth-code", "activation", "auth-string", "init", "command", "content"}
 	fgOpen = regexp.MustCompile(`^(keylife(seconds|kbs)?|passive(-interface)?|passive-mode)$`)
 	fgFree = regexp.MustCompile(`^(comments?|description|alias|location|contact(-info)?|message|subject|name|label|caption)$`)
 )
@@ -578,7 +579,7 @@ type fgBlocks struct {
 
 // community tells whether a name may be an SNMP community.
 func (b *fgBlocks) community() bool {
-	return b.lost || len(b.open) == 0 || b.open[len(b.open)-1] == "system snmp community"
+	return b.lost || len(b.open) == 0 || strings.Contains(b.open[len(b.open)-1], "communit")
 }
 
 func (m *masker) fgLine(line string, complete bool, blocks *fgBlocks) string {
@@ -619,7 +620,7 @@ func (m *masker) fgLine(line string, complete bool, blocks *fgBlocks) string {
 		return line
 	case "edit":
 		w, more, ok := word(rest)
-		if !complete || !ok || more != "" || strings.Contains(w, "\n") || looksSecret(w) {
+		if !complete || !ok || w == "" || more != "" || strings.Contains(w, "\n") || quotedSecret(w, false) || w[0] == '"' && blocks.community() {
 			return "edit " + Masked
 		}
 		return line
@@ -637,7 +638,7 @@ func (m *masker) fgLine(line string, complete bool, blocks *fgBlocks) string {
 		return cmd + " " + key
 	}
 	k := strings.ToLower(key)
-	secret := !complete || strings.Contains(value, "\n") || !fgOpen.MatchString(k) && containsAny(k, fgSecret) || k == "pin" || k == "uri" || strings.HasSuffix(k, "-pin") || strings.HasSuffix(k, "-uri") ||
+	secret := !complete || strings.Contains(value, "\n") || !fgOpen.MatchString(k) && !fgFree.MatchString(k) && containsAny(k, fgSecret) || k == "pin" || k == "uri" || strings.HasSuffix(k, "-pin") || strings.HasSuffix(k, "-uri") ||
 		k == "name" && blocks.community()
 	if !secret {
 		if v := openURLs(value, m.secret); v != value {
@@ -645,7 +646,7 @@ func (m *masker) fgLine(line string, complete bool, blocks *fgBlocks) string {
 			line = cmd + " " + key + " " + value
 		}
 	}
-	enc := false
+	enc, unknown := false, false
 	for v := value; v != "" && !secret; {
 		w, more, ok := word(v)
 		if !ok {
@@ -654,9 +655,17 @@ func (m *masker) fgLine(line string, complete bool, blocks *fgBlocks) string {
 		}
 		enc = enc || w == "ENC"
 		secret = enc || quotedSecret(w, fgFree.MatchString(k))
+		if w[0] == '"' {
+			unknown = unknown || w != `""` && !fgHarmless.MatchString(k) && !fgURL.MatchString(w)
+		} else {
+			unknown = unknown || !fgPlain.MatchString(w)
+		}
 		v = more
 	}
 	if !secret {
+		if unknown { // not remembered: most are no secrets
+			return cmd + " " + key + " " + Masked
+		}
 		return line
 	}
 	for v := value; v != ""; {
@@ -724,7 +733,7 @@ var (
 	reCiBanner    = regexp.MustCompile(`^(banner [a-z-]+) (\S.*)$`)
 	reCiCert      = regexp.MustCompile(`^certificate(?: [a-z-]+)* [0-9A-Fa-f]+$`)
 	reCiHex       = regexp.MustCompile(`^(?:[0-9A-Fa-f]{8}(?: [0-9A-Fa-f]{2,8})+|[0-9A-Fa-f]{16,})$`)
-	reCiText      = regexp.MustCompile(`^(?:description|remark|snmp-server (?:location|contact|chassis-id)|name|title|!)\b|^!|^access-list \S+ remark`)
+	reCiText      = regexp.MustCompile(`^(?:(?:\d+ )?(?:description|remark)|snmp-server (?:location|contact|chassis-id)|neighbor \S+ description)\b|^!|^access-list \S+ remark`)
 	reCiKeyID     = regexp.MustCompile(`^key \d+$`)
 )
 
@@ -799,7 +808,11 @@ func (m *masker) cisco(text string) {
 			m.add(strings.Join(lines[from:i+1], "\n"), indent+t+" "+Masked)
 			continue
 		}
-		if out := m.ciLine(t, top); out != Masked {
+		in := top // the block the line stands in
+		if indent == "" {
+			in = ""
+		}
+		if out := m.ciLine(t, in); out != Masked {
 			m.add(l, indent+out)
 		} else {
 			m.add(l, Masked)
@@ -845,7 +858,7 @@ func (m *masker) ciLine(t, top string) string {
 	switch {
 	case reCiHex.MatchString(t):
 		return Masked
-	case reCiText.MatchString(t):
+	case reCiText.MatchString(t), strings.HasPrefix(t, "name ") && strings.HasPrefix(top, "vlan "):
 		return MaskText(t)
 	case reCiSafe.MatchString(t):
 		if looksSecret(t) {
@@ -855,7 +868,7 @@ func (m *masker) ciLine(t, top string) string {
 	case reCiKeyID.MatchString(t) && strings.HasPrefix(top, "key chain "):
 		return t
 	case !reCiKeyword.MatchString(t):
-		if looksSecret(t) {
+		if looksSecret(t) || !ciKnown(t, top) {
 			return Masked
 		}
 		return t
@@ -865,7 +878,7 @@ func (m *masker) ciLine(t, top string) string {
 	for i, w := range f {
 		if ciWords[strings.ToLower(w)] && i+1 < len(f) {
 			keep := strings.Join(f[:i], " ")
-			if reCiKeyword.MatchString(keep) || looksSecret(keep) {
+			if !reCiKeep.MatchString(keep) || looksSecret(keep) {
 				return Masked
 			}
 			return hide(keep+" "+w, strings.Join(f[i+1:], " "), "")
