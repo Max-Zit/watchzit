@@ -87,11 +87,12 @@ func (e *Engine) matchForecast(ctx context.Context, t *store.Trigger, d *store.A
 	}
 	var out []*condition
 	for _, c := range cs {
-		if c.Paused || c.Status != store.StatusUp || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
+		if c.Paused || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
 			continue
 		}
-		v, ok := c.Values[t.Metric]
-		if !ok || math.IsNaN(v) {
+		v, ok := freshValue(c, t.Metric)
+		if !ok {
+			out = append(out, keepOpen(t, d, c, now, open)...)
 			continue
 		}
 		s, ok := e.trendOf(ctx, c.ID, t.Metric, now)

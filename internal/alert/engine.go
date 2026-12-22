@@ -370,11 +370,12 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 		}
 	case store.TriggerMetric:
 		for _, c := range cs {
-			if c.Paused || c.Status != store.StatusUp || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
+			if c.Paused || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
 				continue
 			}
-			v, ok := c.Values[t.Metric]
-			if !ok || math.IsNaN(v) {
+			v, ok := freshValue(c, t.Metric)
+			if !ok {
+				out = append(out, keepOpen(t, d, c, now, open)...)
 				continue
 			}
 			if !(t.Op == ">" && v > t.Threshold || t.Op == "<" && v < t.Threshold) {
@@ -399,6 +400,31 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 		}
 	}
 	return out
+}
+
+// freshValue is a check's value from a run that worked (ok false: none).
+func freshValue(c *store.AlertCheck, metric string) (v float64, ok bool) {
+	v, ok = c.Values[metric]
+	return v, ok && c.Status == store.StatusUp && !math.IsNaN(v)
+}
+
+// keepOpen keeps an open problem about a value as it is while its check has
+// no fresh one (the check is down or unknown, or up again but still without
+// the value: a rate needs two runs): only a real value inside the limits
+// resolves it. A value the check does not have, or stopped giving while it
+// is up, ends the problem, so it cannot stay open forever; so do pausing or
+// deleting the check, its device or the trigger (never matched then).
+func keepOpen(t *store.Trigger, d *store.AlertDevice, c *store.AlertCheck, now time.Time, open map[string]*store.Problem) []*condition {
+	cond := &condition{trigger: t, device: d, check: c}
+	p := open[cond.key()]
+	if p == nil || !store.HasMetric(c.Type, t.Metric, c.Params) {
+		return nil
+	}
+	if c.Status == store.StatusUp && now.Sub(c.StatusSince) >= twoRuns(c) {
+		return nil
+	}
+	cond.detail = p.Detail
+	return []*condition{cond}
 }
 
 // twoRuns is the time in which a check has run twice (with some slack for

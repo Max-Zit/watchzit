@@ -123,6 +123,11 @@ func MetricUnit(typ, metric string, p CheckParams) string {
 	return ""
 }
 
+// HasMetric reports whether checks of a type have a metric.
+func HasMetric(typ, metric string, p CheckParams) bool {
+	return slices.ContainsFunc(metricsOf(typ, p), func(m Series) bool { return m.Metric == metric })
+}
+
 func (in *TriggerInput) clean() error {
 	var err error
 	if in.Name, err = cleanName(in.Name); err != nil {
@@ -979,7 +984,7 @@ func (s *Store) triggerCheck(ctx context.Context, in *TriggerInput) error {
 	}
 	in.DeviceID, in.CheckTypes = c.DeviceID, []string{c.Type}
 	if in.Kind == TriggerMetric || in.Kind == TriggerForecast || in.Kind == TriggerAnomaly {
-		if !slices.ContainsFunc(metricsOf(c.Type, c.Params), func(m Series) bool { return m.Metric == in.Metric }) {
+		if !HasMetric(c.Type, in.Metric, c.Params) {
 			return errors.New("the check has no such value")
 		}
 	}
