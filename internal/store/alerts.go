@@ -459,10 +459,15 @@ func (s *Store) Problems(ctx context.Context, f ProblemFilter) ([]*Problem, erro
 	if f.Limit <= 0 || f.Limit > 1000 {
 		f.Limit = 500
 	}
+	return s.problems(ctx, f)
+}
+
+// problems is Problems without the page limit (Limit 0: all).
+func (s *Store) problems(ctx context.Context, f ProblemFilter) ([]*Problem, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+problemCols+` FROM problems p JOIN devices d ON d.id=p.device_id LEFT JOIN checks c ON c.id=p.check_id
 		WHERE (p.resolved_at IS NULL) = $1 AND ($2 OR p.resolved_at IS NOT NULL OR p.suppressed='') AND ($3::bigint = 0 OR p.device_id=$3)
 		AND ($4 = '' OR p.severity=$4) AND (p.resolved_at IS NULL OR p.started_at >= $5)
-		ORDER BY CASE WHEN p.resolved_at IS NULL THEN array_position(ARRAY['critical','warning','info'], p.severity) ELSE 0 END, p.started_at DESC LIMIT $6`,
+		ORDER BY CASE WHEN p.resolved_at IS NULL THEN array_position(ARRAY['critical','warning','info'], p.severity) ELSE 0 END, p.started_at DESC LIMIT NULLIF($6::bigint, 0)`,
 		f.Open, f.Suppressed, f.DeviceID, f.Severity, f.Since, f.Limit)
 	if err != nil {
 		return nil, err
@@ -504,9 +509,10 @@ func (s *Store) ProblemCounts(ctx context.Context) (map[string]int, error) {
 	return out, rows.Err()
 }
 
-// OpenProblems returns every open problem (for the alert engine).
+// OpenProblems returns every open problem, also suppressed ones, without
+// the limit of a page (for the alert engine and escalation).
 func (s *Store) OpenProblems(ctx context.Context) ([]*Problem, error) {
-	return s.Problems(ctx, ProblemFilter{Open: true, Suppressed: true, Limit: 1000000})
+	return s.problems(ctx, ProblemFilter{Open: true, Suppressed: true})
 }
 
 // NewProblem is a problem the engine opens.

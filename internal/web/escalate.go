@@ -43,7 +43,7 @@ func (s *Server) Escalate(ctx context.Context) error {
 	if len(esc) == 0 {
 		return nil
 	}
-	open, err := s.store.Problems(ctx, store.ProblemFilter{Open: true})
+	open, err := s.store.OpenProblems(ctx) // all of them, not a page
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (s *Server) Escalate(ctx context.Context) error {
 		}
 		var list []notifyEvent
 		for _, p := range open {
-			if store.SeverityRank(p.Severity) < store.SeverityRank(c.MinSeverity) || (c.SkipAcked && p.AckAt != nil) {
+			if p.Suppressed != "" || store.SeverityRank(p.Severity) < store.SeverityRank(c.MinSeverity) || (c.SkipAcked && p.AckAt != nil) {
 				continue
 			}
 			if now.Sub(p.StartedAt) < time.Duration(c.DelayMin)*time.Minute {

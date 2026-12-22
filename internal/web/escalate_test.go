@@ -98,3 +98,49 @@ func TestEscalation(t *testing.T) {
 	step(time.Second)
 	expect("resolved", 1, 1, 0)
 }
+
+// TestEscalationManyProblems: escalation reads every open problem, not only
+// the first page of 500, and leaves suppressed ones out; the alert engine
+// resolves those past the first page too.
+func TestEscalationManyProblems(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c, _ := e.setupAdmin("192.168.1.10")
+	c.post("/devices/new", "name", "router", "address", "10.0.0.1", "ping", "1")
+	hs := httptest.NewServer(&hookServer{})
+	defer hs.Close()
+	if r := c.post("/settings/notifications/channels", "name", "second", "kind", "webhook", "target", hs.URL, "secret", "hook-key", "min_severity", "info", "delay_min", "15"); r.code != 303 {
+		t.Fatalf("channel: %d", r.code)
+	}
+	var quiet int64
+	for i := range 520 {
+		n := store.NewProblem{Key: "x" + strconv.Itoa(i), DeviceID: 1, Severity: store.SeverityWarning, Title: "x", At: e.now.Add(-time.Duration(i+20) * time.Minute)}
+		if i == 519 {
+			n.Suppressed = "maintenance"
+		}
+		id, err := e.st.OpenProblem(ctx, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		quiet = id
+	}
+	if err := e.srv.Escalate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.WaitNotifications()
+	sent, err := e.st.Sent(ctx, e.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, told := sent[1][quiet]; len(sent[1]) != 519 || told {
+		t.Fatalf("told about %d problems, want 519 (suppressed one told: %v)", len(sent[1]), told)
+	}
+	eng := alert.New(e.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	eng.SetClock(func() time.Time { return e.now })
+	if err := eng.Evaluate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ps, _ := e.st.OpenProblems(ctx); len(ps) != 0 {
+		t.Fatalf("%d problems without a trigger still open", len(ps))
+	}
+}
