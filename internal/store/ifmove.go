@@ -42,7 +42,7 @@ func knownElsewhere(ifs []Interface, name string, index int) bool {
 // InterfaceTaken tells whether the interface of a check is gone and another
 // one took its index: at, the name the device has at the index now, was
 // known at a different one before. It is remembered with the check until
-// its interface is found again (SetCheckInterface). A name not known before
+// its interface is found again (SetCheckIndex). A name not known before
 // is the same interface renamed.
 func (s *Store) InterfaceTaken(ctx context.Context, id int64, name, at string) (bool, error) {
 	c, err := s.CheckByID(ctx, id)

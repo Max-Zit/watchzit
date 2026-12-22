@@ -45,6 +45,11 @@ func TestRemoteInterfaceRenumbered(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	snmpmon.MoveTestDisk(dev, 131072, 7)
+	disk, err := e.st.CreateCheck(ctx, id, store.CheckInput{Type: store.CheckSNMPStor, Params: store.CheckParams{Index: 131072, Descr: "system disk"}, IntervalS: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
 	gone, err := e.st.CreateCheck(ctx, id, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: 2, IfName: "sfp9"}, IntervalS: 10})
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +87,10 @@ func TestRemoteInterfaceRenumbered(t *testing.T) {
 	waitFor(t, "the new index from the collector", func() bool {
 		x, err := e.st.CheckByID(ctx, check)
 		return err == nil && x.Status == store.StatusUp && x.Params.IfIndex == 9 && x.Params.IfName == "ether1"
+	})
+	waitFor(t, "the new row of the disk", func() bool {
+		x, err := e.st.CheckByID(ctx, disk)
+		return err == nil && x.Status == store.StatusUp && x.Params.Index == 7 && x.Params.IfIndex == 0
 	})
 	// the other one is gone: what the collector read is another interface
 	waitFor(t, "the interface that is gone", func() bool {

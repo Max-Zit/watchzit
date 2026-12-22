@@ -70,3 +70,20 @@ func SetTestErrors(a *snmp.TestAgent, idx uint32, in, out uint64) {
 	a.Set(snmp.Variable{OID: ifInErrors.Append(idx), Kind: snmp.KindCounter32, Uint: in})
 	a.Set(snmp.Variable{OID: ifOutErrors.Append(idx), Kind: snmp.KindCounter32, Uint: out})
 }
+
+// MoveTestDisk gives the disk of a test device another row.
+func MoveTestDisk(a *snmp.TestAgent, from, to uint32) {
+	for _, v := range []snmp.Variable{
+		{OID: hrStorageType, Kind: snmp.KindOID, Obj: hrStorageFixedDisk},
+		{OID: hrStorageDescr, Kind: snmp.KindOctetString, Bytes: []byte("system disk")},
+		{OID: hrStorageUnits, Kind: snmp.KindInteger, Int: 4096},
+		{OID: hrStorageSize, Kind: snmp.KindInteger, Int: 25000},
+		{OID: hrStorageUsed, Kind: snmp.KindInteger, Int: 5000},
+	} {
+		col := v.OID
+		a.Delete(col.Append(from))
+		v.OID = col.Append(to)
+		a.Set(v)
+	}
+	a.Set(snmp.Variable{OID: hrStorageDescr.Append(from), Kind: snmp.KindOctetString, Bytes: []byte("other")})
+}

@@ -28,7 +28,6 @@ type ifSearched struct {
 // either the same one renamed (its reading counts, with the new name) or
 // another one that took the index (an error: ours is gone).
 func (p *Poller) followInterface(ctx context.Context, cl *snmp.Client, c *store.Check, r snmpmon.Reading, err error, o *outcome) (*store.Check, snmpmon.Reading, error) {
-	defer func() { p.tellMoved(c, o) }()
 	if !r.OtherIf {
 		if err != nil {
 			return c, r, err
@@ -42,7 +41,9 @@ func (p *Poller) followInterface(ctx context.Context, cl *snmp.Client, c *store.
 		if r.IfAt == "" { // names not read this time
 			return c, r, InterfaceNotFound(c.Params.IfName)
 		}
-		return p.moveCheck(ctx, c, c.Params.IfIndex), r, nil // back at its index
+		np := c.Params
+		np.IfGone = false
+		return p.moveCheck(ctx, c, np), r, nil // back at its index
 	}
 	p.mu.Lock()
 	last, searched := p.ifSearch[c.ID]
@@ -62,7 +63,7 @@ func (p *Poller) followInterface(ctx context.Context, cl *snmp.Client, c *store.
 	}
 	if due && !c.Params.IfGone {
 		if p.store == nil {
-			o.ifAt, o.ifName = r.IfAt, c.Params.IfName // the console has the interface table
+			o.ifAt, o.name = r.IfAt, c.Params.IfName // the console has the interface table
 		} else if gone, gerr := p.store.InterfaceTaken(ctx, c.ID, c.Params.IfName, r.IfAt); gerr != nil {
 			p.log.Warn("poller: cannot compare the interfaces", "check", c.ID, "err", gerr)
 		} else if gone {
@@ -94,7 +95,7 @@ func (p *Poller) findMoved(ctx context.Context, cl *snmp.Client, c *store.Check)
 		return nil, snmpmon.Reading{}
 	}
 	nc := *c
-	nc.Params.IfIndex = idx
+	nc.Params.IfIndex, nc.Params.IfGone = idx, false
 	r, err := snmpmon.Poll(ctx, cl, &nc)
 	if err != nil || r.OtherIf {
 		return nil, r // the next search sees it settled
@@ -103,23 +104,33 @@ func (p *Poller) findMoved(ctx context.Context, cl *snmp.Client, c *store.Check)
 	p.mu.Lock()
 	delete(p.ifSearch, c.ID)
 	p.mu.Unlock()
-	return p.moveCheck(ctx, c, idx), r
+	return p.moveCheck(ctx, c, nc.Params), r
 }
 
-// moveCheck returns the check with the index its interface has now, and
-// saves it; a collector tells the console (tellMoved).
-func (p *Poller) moveCheck(ctx context.Context, c *store.Check, idx int) *store.Check {
+// indexOf is the name and the index of what an interface or storage check
+// watches.
+func indexOf(c *store.Check) (string, int) {
+	if c.Type == store.CheckSNMPStor {
+		return c.Params.Descr, c.Params.Index
+	}
+	return c.Params.IfName, c.Params.IfIndex
+}
+
+// moveCheck returns the check with the index its interface or storage has
+// now, and saves it; a collector tells the console (tellMoved).
+func (p *Poller) moveCheck(ctx context.Context, c *store.Check, np store.CheckParams) *store.Check {
 	nc := *c
-	nc.Params.IfIndex, nc.Params.IfGone = idx, false
+	nc.Params = np
+	name, idx := indexOf(&nc)
 	p.swapCheck(c, &nc)
 	if p.store == nil {
 		p.mu.Lock()
 		if e := p.entries[c.ID]; e != nil && e.c == &nc {
-			e.ifIndex = idx
+			e.index = idx
 		}
 		p.mu.Unlock()
-	} else if _, err := p.store.SetCheckInterface(ctx, c.ID, c.Params.IfName, idx); err != nil {
-		p.log.Warn("poller: cannot save the new index of an interface", "check", c.ID, "err", err)
+	} else if _, err := p.store.SetCheckIndex(ctx, c.ID, name, idx); err != nil {
+		p.log.Warn("poller: cannot save the new index of an interface or storage", "check", c.ID, "err", err)
 	}
 	return &nc
 }
@@ -134,12 +145,13 @@ func (p *Poller) swapCheck(c, nc *store.Check) {
 	}
 }
 
-// tellMoved adds the index a collector found for a check's interface to its
-// result, until the console has sent it back.
+// tellMoved adds the index a collector found for a check's interface or
+// storage to its result, until the console has sent it back.
 func (p *Poller) tellMoved(c *store.Check, o *outcome) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if e := p.entries[c.ID]; e != nil && e.ifIndex != 0 {
-		o.ifIndex, o.ifName = e.ifIndex, c.Params.IfName
+	if e := p.entries[c.ID]; e != nil && e.index != 0 {
+		o.name, _ = indexOf(c)
+		o.index = e.index
 	}
 }

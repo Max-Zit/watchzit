@@ -82,7 +82,7 @@ type entry struct {
 	c       *store.Check
 	next    time.Time
 	running bool
-	ifIndex int // a collector: where the interface is now, until the console sends it
+	index   int // a collector: where the interface or storage is now, until the console sends it
 }
 
 // New creates a poller.
@@ -259,10 +259,10 @@ func (p *Poller) dispatch(ctx context.Context, jobs chan<- *store.Check) {
 type outcome struct {
 	res     store.CheckResult
 	samples []tsdb.Sample
-	// a collector: the interface with this name moved to this index
-	ifIndex int
-	ifName  string
-	ifAt    string // or its index has this other name now: is it a renamed one?
+	// a collector: the interface or storage with this name moved to this index
+	index int
+	name  string
+	ifAt  string // or its index has this other name now: is it a renamed one?
 }
 
 func (p *Poller) done(id int64) {
@@ -429,6 +429,7 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 	if c.Type == store.CheckSNMPIf {
 		c, r, err = p.followInterface(ctx, cl, c, r, err, o)
 	}
+	defer func() { p.tellMoved(c, o) }()
 	if err != nil {
 		o.res.Text = err.Error()
 		return
@@ -439,7 +440,9 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 			p.haState(ctx, c.DeviceID, st, "vrrp")
 		}
 	}
-	if r.Params != nil && p.store != nil {
+	if r.Params != nil && c.Type == store.CheckSNMPStor {
+		c = p.moveCheck(ctx, c, *r.Params)
+	} else if r.Params != nil && p.store != nil {
 		if err := p.store.UpdateCheckParams(ctx, c.ID, *r.Params); err != nil {
 			p.log.Warn("poller: cannot save check parameters", "check", c.ID, "err", err)
 		}

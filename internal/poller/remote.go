@@ -39,11 +39,11 @@ type RemoteCheck struct {
 type RemoteResult struct {
 	Result  store.CheckResult `json:"result"`
 	Samples []tsdb.Sample     `json:"samples,omitempty"`
-	// an interface check whose interface has another index now
-	IfIndex int    `json:"if_index,omitempty"`
-	IfName  string `json:"if_name,omitempty"`
-	// or the index has another name now: the console knows whether that is
-	// another interface (store.InterfaceTaken)
+	// a check whose interface or storage (by name) has another index now
+	Index int    `json:"index,omitempty"`
+	Name  string `json:"name,omitempty"`
+	// or the index of the interface has another name now: the console knows
+	// whether that is another interface (store.InterfaceTaken)
 	IfAt string `json:"if_at,omitempty"`
 }
 
@@ -92,7 +92,7 @@ func (p *Poller) SetRemote(cfg RemoteConfig) {
 			if e.c.IntervalS != c.IntervalS {
 				e.next = now
 			}
-			e.c, e.ifIndex = c, 0
+			e.c, e.index = c, 0
 			continue
 		}
 		delay := time.Duration(rand.Int64N(int64(min(c.IntervalS, 5)) * int64(time.Second))) // #nosec G404 -- jitter
@@ -132,7 +132,7 @@ func (p *Poller) sendLoop(ctx context.Context, results <-chan outcome) {
 				flush()
 				return
 			}
-			batch = append(batch, RemoteResult{Result: o.res, Samples: o.samples, IfIndex: o.ifIndex, IfName: o.ifName, IfAt: o.ifAt})
+			batch = append(batch, RemoteResult{Result: o.res, Samples: o.samples, Index: o.index, Name: o.name, IfAt: o.ifAt})
 			p.done(o.res.CheckID)
 			if len(batch) >= 200 {
 				flush()
