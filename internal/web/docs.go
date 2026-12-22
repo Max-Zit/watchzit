@@ -11,6 +11,8 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // The user guide in the console (/docs). Every page is a plain HTML
@@ -99,10 +101,7 @@ func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDocsSearch(w http.ResponseWriter, r *http.Request) {
-	q := strings.TrimSpace(r.FormValue("q"))
-	if len(q) > 200 {
-		q = q[:200]
-	}
+	q := textcut.Cut(strings.TrimSpace(r.FormValue("q")), 200)
 	lang := s.lang(r, userFrom(r))
 	s.render(w, r, http.StatusOK, "docsearch", &Page{Title: "Search the guide", Nav: "docs", Lang: lang,
 		Data: &docsData{Pages: DocPages, Q: q, Hits: searchDocs(lang, q)}})

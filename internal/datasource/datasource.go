@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Kinds of data sources.
@@ -316,10 +318,7 @@ func getJSON(ctx context.Context, c Config, path string, hdr map[string]string) 
 		return nil, errors.New("the answer is too large")
 	}
 	if resp.StatusCode/100 != 2 {
-		msg := strings.TrimSpace(string(body))
-		if len(msg) > 300 {
-			msg = msg[:300]
-		}
+		msg := textcut.Cut(strings.TrimSpace(string(body)), 300)
 		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, msg)
 	}
 	return body, nil

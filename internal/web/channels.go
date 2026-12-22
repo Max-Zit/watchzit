@@ -15,6 +15,7 @@ import (
 
 	"github.com/max-zit/watchzit/internal/alert"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // More notification channels: Discord, Telegram, ntfy, PagerDuty, SMS
@@ -151,10 +152,7 @@ func (s *Server) post(req *http.Request) error {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		msg := strings.TrimSpace(string(body))
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
+		msg := textcut.Cut(strings.TrimSpace(string(body)), 200)
 		return fmt.Errorf("the channel answered %s %s", resp.Status, msg)
 	}
 	return nil

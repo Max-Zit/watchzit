@@ -15,6 +15,7 @@ import (
 	"github.com/max-zit/watchzit/internal/cfgbackup"
 	"github.com/max-zit/watchzit/internal/launch"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // ---- overview
@@ -72,9 +73,7 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	d := &devicesData{Q: strings.TrimSpace(r.FormValue("q")), Status: r.FormValue("status")}
 	d.GroupID, _ = strconv.ParseInt(r.FormValue("group"), 10, 64)
-	if len(d.Q) > 100 {
-		d.Q = d.Q[:100]
-	}
+	d.Q = textcut.Cut(d.Q, 100)
 	switch d.Status {
 	case store.StatusUp, store.StatusDown, store.StatusWarning, store.StatusUnknown, store.StatusPaused:
 	default:

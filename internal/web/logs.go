@@ -9,6 +9,7 @@ import (
 
 	"github.com/max-zit/watchzit/internal/logrecv"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Syslog messages and SNMP traps: the receiver's settings and the list.
@@ -96,9 +97,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	if f.Kind != store.LogSyslog && f.Kind != store.LogTrap && f.Kind != store.LogAgent {
 		f.Kind = ""
 	}
-	if len(f.Text) > 200 {
-		f.Text = f.Text[:200]
-	}
+	f.Text = textcut.Cut(f.Text, 200)
 	logs, err := s.store.Logs(r.Context(), f)
 	if err != nil {
 		s.serverError(w, r, err)

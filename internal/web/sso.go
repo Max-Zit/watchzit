@@ -28,6 +28,7 @@ import (
 
 	"github.com/max-zit/watchzit/internal/auth"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Single sign-on (Settings → Single sign-on): OpenID Connect (Microsoft
@@ -558,12 +559,7 @@ func claimStrings(v any) []string {
 	return nil
 }
 
-func clipText(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
-}
+func clipText(s string, n int) string { return textcut.Cut(s, n) }
 
 func xmlMarshal(v any) ([]byte, error) {
 	b, err := xml.MarshalIndent(v, "", "  ")

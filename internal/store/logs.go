@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // ---- syslog messages and SNMP traps
@@ -65,13 +66,7 @@ func (s *Store) AddLogs(ctx context.Context, ms []LogMessage) error {
 	return err
 }
 
-func cutText(s string, n int) string {
-	s = strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "?")
-	if len(s) > n {
-		s = strings.ToValidUTF8(s[:n], "")
-	}
-	return s
-}
+func cutText(s string, n int) string { return textcut.Cut(s, n) }
 
 // LogFilter selects messages.
 type LogFilter struct {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Event kinds.
@@ -252,8 +253,11 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 	for _, p := range open {
 		c := active[p.Key]
 		if c == nil {
-			if err := e.st.ResolveProblem(ctx, p.ID, now); err != nil {
-				return err
+			if err := e.oneFailed("resolve", p.Key, e.st.ResolveProblem(ctx, p.ID, now)); err != nil {
+				if !store.RefusedOne(err) {
+					return err
+				}
+				continue // tried again next time
 			}
 			if p.NotifiedAt != nil {
 				r := *p
@@ -264,7 +268,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 		}
 		detail := store.ProblemDetail(c.detail) // as stored, so a long one is not written again every time
 		if c.trigger.Severity != p.Severity || c.trigger.Name != p.Title || detail != p.Detail || c.suppress != p.Suppressed {
-			if err := e.st.UpdateProblem(ctx, p.ID, c.trigger.Severity, c.trigger.Name, detail, c.suppress); err != nil {
+			if err := e.oneFailed("update", p.Key, e.st.UpdateProblem(ctx, p.ID, c.trigger.Severity, c.trigger.Name, detail, c.suppress)); err != nil && !store.RefusedOne(err) {
 				return err
 			}
 			p.Severity, p.Title, p.Detail, p.Suppressed = c.trigger.Severity, c.trigger.Name, detail, c.suppress
@@ -293,7 +297,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 			n.CheckID = c.check.ID
 		}
 		id, err := e.st.OpenProblem(ctx, n)
-		if err != nil {
+		if e.oneFailed("open", k, err) != nil && !store.RefusedOne(err) {
 			return err
 		}
 		if id == 0 {
@@ -317,6 +321,15 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 		e.Notify(ctx, events)
 	}
 	return nil
+}
+
+// oneFailed logs a problem the database refused to write and returns the
+// error: one of them must not stop the others and their notifications.
+func (e *Engine) oneFailed(what, key string, err error) error {
+	if store.RefusedOne(err) {
+		e.log.Error("alerts: cannot "+what+" a problem", "key", key, "err", err)
+	}
+	return err
 }
 
 // match returns the conditions of one trigger on one device.
@@ -665,11 +678,7 @@ func matchLog(t *store.Trigger, d *store.AlertDevice, ms []*store.LogMessage, no
 		}
 		text := m.Tag + " " + m.Message
 		if re != nil && re.MatchString(text) || re == nil && strings.Contains(strings.ToLower(text), strings.ToLower(t.Metric)) {
-			detail := m.Message
-			if len(detail) > 300 {
-				detail = detail[:300] + "…"
-			}
-			return &condition{trigger: t, device: d, detail: detail, log: true}
+			return &condition{trigger: t, device: d, detail: textcut.Short(m.Message, 300), log: true}
 		}
 	}
 	return nil

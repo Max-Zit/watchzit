@@ -7,6 +7,7 @@ import (
 
 	"github.com/max-zit/watchzit/internal/netacl"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 	"github.com/max-zit/watchzit/internal/tsdb"
 )
 
@@ -179,10 +180,7 @@ type auditData struct {
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	before, _ := strconv.ParseInt(r.FormValue("before"), 10, 64)
-	q := strings.TrimSpace(r.FormValue("q"))
-	if len(q) > 200 {
-		q = q[:200]
-	}
+	q := textcut.Cut(strings.TrimSpace(r.FormValue("q")), 200)
 	list, err := s.store.AuditEntries(r.Context(), store.AuditFilter{Query: q, Before: before, Limit: 100})
 	if err != nil {
 		s.serverError(w, r, err)

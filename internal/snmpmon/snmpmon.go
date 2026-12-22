@@ -15,6 +15,7 @@ import (
 
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // OIDs used here.
@@ -562,9 +563,4 @@ func storageRow(ctx context.Context, c *snmp.Client, idx int) ([]snmp.Variable, 
 	return c.Get(ctx, hrStorageDescr.Append(i), hrStorageUnits.Append(i), hrStorageSize.Append(i), hrStorageUsed.Append(i))
 }
 
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
-}
+func truncate(s string, n int) string { return textcut.Short(s, n) }

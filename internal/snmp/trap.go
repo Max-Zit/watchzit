@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/netip"
 	"strings"
+
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Traps and informs that devices send to WatchZit (UDP 162): SNMPv1 traps,
@@ -188,11 +190,7 @@ func (t *Trap) Text() string {
 			break
 		}
 	}
-	s := b.String()
-	if len(s) > 2000 {
-		s = s[:2000]
-	}
-	return s
+	return textcut.Cut(b.String(), 2000)
 }
 
 // EncodeTrapV2 builds a v2c trap (tests and tools).

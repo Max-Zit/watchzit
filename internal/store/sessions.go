@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/max-zit/watchzit/internal/auth"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Session stages.
@@ -32,9 +33,7 @@ type Session struct {
 func (s *Store) CreateSession(ctx context.Context, userID int64, stage string, life time.Duration, ip, ua string) (string, *Session, error) {
 	tok := auth.RandomToken(32)
 	now := s.now()
-	if len(ua) > 300 {
-		ua = ua[:300]
-	}
+	ua = textcut.Cut(ua, 300)
 	x := &Session{Hash: auth.HashToken("session", tok), UserID: userID, Stage: stage, CreatedAt: now, LastSeen: now, ExpiresAt: now.Add(life), IP: ip, UserAgent: ua}
 	_, err := s.db.Exec(ctx, `INSERT INTO sessions(token_hash, user_id, stage, created_at, last_seen, expires_at, ip, user_agent) VALUES($1,$2,$3,$4,$4,$5,$6,$7)`,
 		x.Hash, userID, stage, now, x.ExpiresAt, ip, ua)

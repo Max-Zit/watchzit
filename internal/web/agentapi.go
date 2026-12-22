@@ -22,6 +22,7 @@ import (
 	"github.com/max-zit/watchzit/internal/proto"
 	"github.com/max-zit/watchzit/internal/snmpmon"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 	"github.com/max-zit/watchzit/internal/tsdb"
 )
 
@@ -666,12 +667,7 @@ func (s *Server) storeGuests(ctx context.Context, c *agentConn, r *proto.Report)
 	return nil
 }
 
-func cutName(s string) string {
-	if len(s) > 200 {
-		return s[:200]
-	}
-	return s
-}
+func cutName(s string) string { return textcut.Cut(s, 200) }
 
 // maxAgentEvents limits the messages of one report.
 const maxAgentEvents = 100

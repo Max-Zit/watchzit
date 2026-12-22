@@ -59,7 +59,10 @@ func URL(t testing.TB) string {
 	}
 	defer c.Close(ctx)
 	name := fmt.Sprintf("t%d_%d", os.Getpid(), seq.Add(1))
-	if _, err := c.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+	// UTF-8 as in production, whatever the system's own encoding is (on
+	// Windows a database is WIN1252 by default and takes text that UTF-8
+	// refuses); the built-in locale is the same on every system
+	if _, err := c.Exec(ctx, "CREATE DATABASE "+name+" TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8'"); err != nil {
 		t.Fatal(err)
 	}
 	return fmt.Sprintf("postgres://postgres:postgres@127.0.0.1:%d/%s?sslmode=disable", port, name)

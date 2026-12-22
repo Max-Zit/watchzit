@@ -18,6 +18,7 @@ import (
 	"github.com/max-zit/watchzit/internal/helper"
 	"github.com/max-zit/watchzit/internal/logfile"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Settings → Diagnostics: where the logs are, their newest lines, and a
@@ -134,9 +135,7 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	d := &diagData{ServerLog: s.serverLog(), HelperLog: HelperLog, DataDir: s.DataDir, Level: r.FormValue("level"), Q: strings.TrimSpace(r.FormValue("q")),
 		AgentWin: `C:\ProgramData\WatchZit Agent`, AgentLin: "/var/lib/watchzit-agent",
 		Version: s.Version, GoVersion: runtime.Version(), OS: runtime.GOOS + "/" + runtime.GOARCH}
-	if len(d.Q) > 100 {
-		d.Q = d.Q[:100]
-	}
+	d.Q = textcut.Cut(d.Q, 100)
 	if d.ServerLog != "" {
 		if b, err := logfile.Tail(d.ServerLog, 1, 512<<10); err == nil {
 			d.Lines = logLines(b, d.Level, d.Q, 300)

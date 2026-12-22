@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -165,6 +166,22 @@ func notFound(err error) error {
 // isUnique reports a unique-constraint violation.
 func isUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "SQLSTATE 23505")
+}
+
+// RefusedOne reports an error about the data of one statement (a text or
+// value the database does not take, a constraint): the database itself
+// works and other statements can go on. A lost connection, a server that
+// stops, a full disk and the like are not of this kind.
+func RefusedOne(err error) bool {
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) || len(pe.Code) != 5 {
+		return false
+	}
+	switch pe.Code[:2] {
+	case "08", "25", "28", "53", "57", "58", "F0", "XX":
+		return false
+	}
+	return true
 }
 
 // isFK reports a foreign-key violation.

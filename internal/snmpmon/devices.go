@@ -8,6 +8,7 @@ import (
 
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Printers, UPSs and MikroTik health sensors.
@@ -64,11 +65,7 @@ func Supplies(ctx context.Context, c *snmp.Client) ([]Supply, error) {
 
 // cleanLabel trims what printers put around a supply's name.
 func cleanLabel(s string) string {
-	s = strings.TrimRight(strings.TrimSpace(s), "\x00")
-	if len(s) > 80 {
-		s = s[:80]
-	}
-	return s
+	return textcut.Cut(strings.TrimRight(strings.TrimSpace(s), "\x00"), 80)
 }
 
 // supplyLevel turns the Printer-MIB level into percent; ok false when the

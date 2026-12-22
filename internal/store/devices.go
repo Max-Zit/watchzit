@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/max-zit/watchzit/internal/snmp"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Device and check states, from best to worst (Worst picks the last).
@@ -993,12 +994,9 @@ type StatusChange struct {
 	Text              string
 }
 
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return strings.ToValidUTF8(s[:n], "") + "…"
-}
+// truncate limits a text for the database: valid UTF-8 without NUL, also
+// when it is short.
+func truncate(s string, n int) string { return textcut.Short(s, n) }
 
 // SeriesUnit returns the unit of a series (and whether it exists).
 func (s *Store) SeriesUnit(ctx context.Context, id int32) (string, error) {

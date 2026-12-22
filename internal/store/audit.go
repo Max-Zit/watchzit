@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // The audit log is append-only and hash-chained: every entry stores the
@@ -42,10 +44,7 @@ const maxDetail = 16 << 10
 
 // Audit appends an entry.
 func (s *Store) Audit(ctx context.Context, username, ip, action, target, detail string) error {
-	if len(detail) > maxDetail {
-		detail = detail[:maxDetail] + " …"
-	}
-	detail = strings.ToValidUTF8(detail, "?")
+	username, target, detail = textcut.Clean(username), textcut.Clean(target), textcut.Short(detail, maxDetail)
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
