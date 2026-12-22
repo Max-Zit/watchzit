@@ -16,6 +16,8 @@ type TestAgent struct {
 	mu        sync.Mutex
 	mib       []Variable
 	vlans     map[string]*TestAgent // community@vlan contexts (Cisco per-VLAN tables)
+	refused   []OID
+	walks     int
 }
 
 // NewTestAgent starts an agent answering to community; Close stops it.
@@ -60,6 +62,21 @@ func (a *TestAgent) InVLAN(vlan int) *TestAgent {
 		a.vlans[key] = &TestAgent{community: key}
 	}
 	return a.vlans[key]
+}
+
+// Refuse makes the agent fail every request for values under o (genErr), as
+// some devices do for tables they do not know.
+func (a *TestAgent) Refuse(o OID) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.refused = append(a.refused, o)
+}
+
+// Walks counts the walk requests (GETNEXT, GETBULK) answered so far.
+func (a *TestAgent) Walks() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.walks
 }
 
 // Delete removes a value.
@@ -109,6 +126,14 @@ func (a *TestAgent) answer(p *pdu) []byte {
 			}
 		}
 		return Variable{OID: o, Kind: KindEndOfMibView}
+	}
+	for i, q := range p.vars {
+		if slices.ContainsFunc(a.refused, q.OID.HasPrefix) {
+			return tlv(pduResponse, encInt(tagInteger, int64(p.reqID)), encInt(tagInteger, 5), encInt(tagInteger, int64(i+1)), tlv(tagSequence))
+		}
+	}
+	if p.typ != pduGet {
+		a.walks++
 	}
 	var out []Variable
 	switch p.typ {

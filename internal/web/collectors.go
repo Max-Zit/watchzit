@@ -192,6 +192,7 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 	now := s.now()
 	var res []store.CheckResult
 	var samples []tsdb.Sample
+	moved := map[int64]poller.RemoteResult{} // interface checks whose interface has another index now
 	for _, r := range rr.Results {
 		series, ok := allowed[r.Result.CheckID]
 		if !ok || (r.Result.Status != store.StatusUp && r.Result.Status != store.StatusDown) {
@@ -217,6 +218,9 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 			r.Result.Path = store.CleanPath(r.Result.Path)
 		}
 		res = append(res, r.Result)
+		if r.IfIndex != 0 {
+			moved[r.Result.CheckID] = r
+		}
 		for _, x := range r.Samples {
 			if series[x.Series] {
 				x.T = r.Result.At
@@ -233,6 +237,17 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 	}
 	if s.tsdb != nil {
 		s.tsdb.Add(samples...)
+	}
+	changed := false
+	for id, r := range moved {
+		ok, err := s.store.SetCheckInterface(ctx, id, r.IfName, r.IfIndex)
+		if err != nil {
+			s.log.Warn("cannot save the new index of an interface", "check", id, "err", err)
+		}
+		changed = changed || ok
+	}
+	if changed {
+		go s.syncCollectors() // #nosec G118 -- own timeout, outlives this message
 	}
 	if len(changes) > 0 && s.poller != nil && s.poller.OnChange != nil {
 		s.poller.OnChange(changes)

@@ -1,0 +1,76 @@
+package web_test
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"regexp"
+	"testing"
+	"time"
+
+	"github.com/max-zit/watchzit/internal/agent"
+	"github.com/max-zit/watchzit/internal/proto"
+	"github.com/max-zit/watchzit/internal/snmp"
+	"github.com/max-zit/watchzit/internal/snmpmon"
+	"github.com/max-zit/watchzit/internal/store"
+)
+
+// TestRemoteInterfaceRenumbered: a remote collector finds the interface of
+// a check at a new index and the console saves it.
+func TestRemoteInterfaceRenumbered(t *testing.T) {
+	agent.ProtectDir = func(string) error { return nil }
+	e := newEnv(t)
+	ctx := context.Background()
+	c, _ := e.setupAdmin("192.168.1.10")
+	dev, err := snmp.NewTestAgent("pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dev.Close()
+	snmpmon.LoadTestDevice(dev)
+	snmpmon.SetTestInterface(dev, 1, "sfp1")
+	snmpmon.SetTestInterface(dev, 9, "ether1") // was 1
+	prof, err := e.st.CreateSNMPProfile(ctx, store.SNMPProfileInput{Name: "site", Version: 2, Port: int(dev.Addr().Port()), Community: "pub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := e.st.CreateDevice(ctx, store.DeviceInput{Name: "site-router", Address: "127.0.0.1", SNMP: prof})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check, err := e.st.CreateCheck(ctx, id, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: 1, IfName: "ether1"}, IntervalS: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	url, fp := agentServer(t, e)
+	e.srv.AgentFingerprint = fp
+	r := c.post("/agents/tokens", "name", "Site", "days", "1", "max_uses", "1")
+	d, err := agent.ParseEnrollCode(regexp.MustCompile(`WZ1-[A-Za-z0-9_-]+`).FindString(r.body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Server = url
+	dir := t.TempDir()
+	cfg, err := enrollWithAddresses(ctx, dir, d, []string{"10.20.0.5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	coll := itoa64(cfg.DeviceID)
+	c.post("/devices/"+coll+"/collector", "role", "on")
+	c.post("/devices/"+itoa64(id)+"/collector", "collector", coll)
+	a := &agent.Agent{Dir: dir, Cfg: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sample: func(context.Context, []string) *proto.Report {
+			return &proto.Report{Time: time.Now().UTC(), CPU: 1, MemTotal: 1 << 30}
+		},
+		Collect: func(context.Context) *proto.Inventory { return &proto.Inventory{Hostname: "probe1"} }}
+	actx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { _ = a.Run(actx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	waitFor(t, "the new index from the collector", func() bool {
+		x, err := e.st.CheckByID(ctx, check)
+		return err == nil && x.Status == store.StatusUp && x.Params.IfIndex == 9 && x.Params.IfName == "ether1"
+	})
+}

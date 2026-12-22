@@ -16,16 +16,8 @@ func LoadTestDevice(a *snmp.TestAgent) {
 	str(sysLocation, "Lab")
 	for i, name := range []string{"ether1", "ether2"} {
 		idx := uint32(i + 1)
-		str(ifDescr.Append(idx), name)
-		str(ifName.Append(idx), name)
-		integer(ifType.Append(idx), 6)
-		num(ifHighSpeed.Append(idx), snmp.KindGauge32, 1000)
-		integer(ifAdminStatus.Append(idx), 1)
+		SetTestInterface(a, idx, name)
 		integer(ifOperStatus.Append(idx), int64(i+1)) // ether1 up, ether2 down
-		num(ifHCInOctets.Append(idx), snmp.KindCounter64, 0)
-		num(ifHCOutOctets.Append(idx), snmp.KindCounter64, 0)
-		num(ifInErrors.Append(idx), snmp.KindCounter32, 0)
-		num(ifOutErrors.Append(idx), snmp.KindCounter32, 0)
 	}
 	str(ifAlias.Append(1), "uplink")
 	integer(hrProcLoad.Append(1), 12)
@@ -40,6 +32,30 @@ func LoadTestDevice(a *snmp.TestAgent) {
 		integer(hrStorageUnits.Append(s.idx), int64(s.units)) // #nosec G115 -- small test values
 		integer(hrStorageSize.Append(s.idx), int64(s.size))   // #nosec G115 -- small test values
 		integer(hrStorageUsed.Append(s.idx), int64(s.use))    // #nosec G115 -- small test values
+	}
+}
+
+// SetTestInterface puts an interface (up, no traffic yet) at an index of a
+// test device; an empty name removes the one there.
+func SetTestInterface(a *snmp.TestAgent, idx uint32, name string) {
+	for _, v := range []snmp.Variable{
+		{OID: ifDescr, Kind: snmp.KindOctetString, Bytes: []byte(name)},
+		{OID: ifName, Kind: snmp.KindOctetString, Bytes: []byte(name)},
+		{OID: ifType, Kind: snmp.KindInteger, Int: 6},
+		{OID: ifHighSpeed, Kind: snmp.KindGauge32, Uint: 1000},
+		{OID: ifAdminStatus, Kind: snmp.KindInteger, Int: 1},
+		{OID: ifOperStatus, Kind: snmp.KindInteger, Int: 1},
+		{OID: ifHCInOctets, Kind: snmp.KindCounter64},
+		{OID: ifHCOutOctets, Kind: snmp.KindCounter64},
+		{OID: ifInErrors, Kind: snmp.KindCounter32},
+		{OID: ifOutErrors, Kind: snmp.KindCounter32},
+	} {
+		v.OID = v.OID.Append(idx)
+		if name == "" {
+			a.Delete(v.OID)
+			continue
+		}
+		a.Set(v)
 	}
 }
 

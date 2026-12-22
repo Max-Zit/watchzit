@@ -39,6 +39,9 @@ type RemoteCheck struct {
 type RemoteResult struct {
 	Result  store.CheckResult `json:"result"`
 	Samples []tsdb.Sample     `json:"samples,omitempty"`
+	// an interface check whose interface has another index now
+	IfIndex int    `json:"if_index,omitempty"`
+	IfName  string `json:"if_name,omitempty"`
 }
 
 // RemoteResults is a batch of runs.
@@ -86,7 +89,7 @@ func (p *Poller) SetRemote(cfg RemoteConfig) {
 			if e.c.IntervalS != c.IntervalS {
 				e.next = now
 			}
-			e.c = c
+			e.c, e.ifIndex = c, 0
 			continue
 		}
 		delay := time.Duration(rand.Int64N(int64(min(c.IntervalS, 5)) * int64(time.Second))) // #nosec G404 -- jitter
@@ -96,6 +99,7 @@ func (p *Poller) SetRemote(cfg RemoteConfig) {
 		if !seen[id] {
 			delete(p.entries, id)
 			delete(p.counters, id)
+			delete(p.ifSearch, id)
 		}
 	}
 }
@@ -125,7 +129,7 @@ func (p *Poller) sendLoop(ctx context.Context, results <-chan outcome) {
 				flush()
 				return
 			}
-			batch = append(batch, RemoteResult{Result: o.res, Samples: o.samples})
+			batch = append(batch, RemoteResult{Result: o.res, Samples: o.samples, IfIndex: o.ifIndex, IfName: o.ifName})
 			p.done(o.res.CheckID)
 			if len(batch) >= 200 {
 				flush()

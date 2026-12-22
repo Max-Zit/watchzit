@@ -2,6 +2,7 @@ package snmpmon
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/max-zit/watchzit/internal/snmp"
@@ -82,5 +83,81 @@ func TestDiscoverAndPoll(t *testing.T) {
 	// custom OID with a multiplier
 	if r := poll(store.CheckSNMPOID, store.CheckParams{OID: "1.3.6.1.2.1.25.3.3.1.2.1", Scale: 0.5, Unit: "x"}); r.Gauges["value"] != 6 {
 		t.Fatal(r)
+	}
+}
+
+// TestInterfaceByName: a check notices that its index has another interface
+// now, and the name finds the new one, never one of two with that name.
+func TestInterfaceByName(t *testing.T) {
+	a, err := snmp.NewTestAgent("pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	LoadTestDevice(a)
+	c, err := snmp.Dial(a.Addr(), snmp.Config{Version: 2, Community: "pub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx := context.Background()
+	other := func(index int, name string) bool {
+		t.Helper()
+		r, err := Poll(ctx, c, &store.Check{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: index, IfName: name}})
+		if err != nil && !r.OtherIf {
+			t.Fatal(err)
+		}
+		return r.OtherIf
+	}
+	find := func(name string) int {
+		t.Helper()
+		i, err := FindInterface(ctx, c, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i
+	}
+	a.Set(snmp.Variable{OID: ifDescr.Append(1), Kind: snmp.KindOctetString, Bytes: []byte("Ethernet port 1")})
+	for _, x := range []struct {
+		index int
+		name  string
+		other bool
+	}{{1, "ether1", false}, {1, "Ethernet port 1", false}, {1, "ether2", true}, {9, "ether1", true},
+		{1, "", false}, {1, "if1", false}} { // without a saved name: as before
+		if got := other(x.index, x.name); got != x.other {
+			t.Errorf("index %d, saved name %q: other interface %v", x.index, x.name, got)
+		}
+	}
+	if i := find("ether2"); i != 2 {
+		t.Fatalf("ether2 at %d", i)
+	}
+	if i := find("Ethernet port 1"); i != 1 {
+		t.Fatalf("by description: %d", i)
+	}
+	if i := find("ether7"); i != 0 {
+		t.Fatalf("a missing interface found at %d", i)
+	}
+	SetTestInterface(a, 3, "ether2")
+	if i := find("ether2"); i != 0 {
+		t.Fatalf("one of two interfaces with the same name taken: %d", i)
+	}
+	// a name longer than a check keeps
+	long := strings.Repeat("Ethernet adapter ", 8)
+	SetTestInterface(a, 4, long)
+	in := store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: 4, IfName: long}}
+	if err := in.Clean(); err != nil {
+		t.Fatal(err)
+	}
+	if other(4, in.Params.IfName) || find(in.Params.IfName) != 4 {
+		t.Fatal("a long name is not recognised")
+	}
+	// a device without ifName, and one that refuses requests for it
+	a.Delete(ifName.Append(1))
+	if other(1, "Ethernet port 1") {
+		t.Fatal("no ifName: the description does not count")
+	}
+	a.Refuse(ifName)
+	if other(1, "ether1") {
+		t.Fatal("refused names taken for another interface")
 	}
 }

@@ -1,0 +1,176 @@
+package poller
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/max-zit/watchzit/internal/snmp"
+	"github.com/max-zit/watchzit/internal/snmpmon"
+	"github.com/max-zit/watchzit/internal/store"
+)
+
+// TestInterfaceRenumbered: the device gives its interfaces other indexes;
+// each check stays with its interface by name, without a false rate.
+func TestInterfaceRenumbered(t *testing.T) {
+	ctx := context.Background()
+	st, agent, p, dev := snmpEnv(t)
+	ids := map[string]int64{}
+	for i, name := range []string{"ether1", "ether2"} {
+		id, err := st.CreateCheck(ctx, dev, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: i + 1, IfName: name}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = id
+	}
+	t0 := time.Now()
+	run := func(name string, after time.Duration) outcome {
+		t.Helper()
+		p.now = func() time.Time { return t0.Add(after) }
+		if err := p.load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return p.runCheck(ctx, p.entries[ids[name]].c)
+	}
+	index := func(name string) int {
+		t.Helper()
+		c, err := st.CheckByID(ctx, ids[name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Params.IfIndex
+	}
+	snmpmon.SetTestTraffic(agent, 1, 1000, 1000)
+	snmpmon.SetTestTraffic(agent, 2, 2000, 2000)
+	run("ether1", 0)
+	run("ether2", 0)
+	if n := agent.Walks(); n != 0 {
+		t.Fatalf("%d walk requests while nothing moved", n)
+	}
+
+	// the two change places
+	snmpmon.SetTestInterface(agent, 1, "ether2")
+	snmpmon.SetTestInterface(agent, 2, "ether1")
+	snmpmon.SetTestTraffic(agent, 1, 1<<40, 1<<40)
+	snmpmon.SetTestTraffic(agent, 2, 1<<41, 1<<41)
+	for _, name := range []string{"ether1", "ether2"} {
+		if o := run(name, 10*time.Second); o.res.Status != store.StatusUp || len(o.res.Values) != 0 {
+			t.Fatalf("%s after the move: %+v", name, o.res)
+		}
+	}
+	if index("ether1") != 2 || index("ether2") != 1 {
+		t.Fatalf("saved indexes %d and %d", index("ether1"), index("ether2"))
+	}
+	walks := agent.Walks()
+	snmpmon.SetTestTraffic(agent, 2, 1<<41+12500, 1<<41)
+	if o := run("ether1", 20*time.Second); o.res.Values["in_bps"] != 10000 {
+		t.Fatalf("rate after the move: %+v", o.res)
+	}
+	if agent.Walks() != walks {
+		t.Fatal("walked again although the index is right")
+	}
+
+	// the index is empty and the name on two interfaces: the index is kept,
+	// and the names are not walked on every poll
+	snmpmon.SetTestInterface(agent, 2, "")
+	snmpmon.SetTestInterface(agent, 5, "ether1")
+	snmpmon.SetTestInterface(agent, 6, "ether1")
+	if o := run("ether1", 30*time.Second); o.res.Status != store.StatusDown || index("ether1") != 2 {
+		t.Fatalf("two with the name: index %d, %+v", index("ether1"), o.res)
+	}
+	walks = agent.Walks()
+	run("ether1", 40*time.Second)
+	if agent.Walks() != walks {
+		t.Fatal("walked on every poll")
+	}
+	// later only one is left: found
+	snmpmon.SetTestInterface(agent, 6, "")
+	if o := run("ether1", 40*time.Second+ifSearchEvery); o.res.Status != store.StatusUp || index("ether1") != 5 {
+		t.Fatalf("found again: index %d, %+v", index("ether1"), o.res)
+	}
+
+	// renamed on the device: still read at its index, but its counter is
+	// not continued (it could be another interface)
+	snmpmon.SetTestInterface(agent, 5, "wan")
+	snmpmon.SetTestTraffic(agent, 5, 1<<42, 1<<42)
+	if o := run("ether1", 20*time.Minute); o.res.Status != store.StatusUp || len(o.res.Values) != 0 || index("ether1") != 5 {
+		t.Fatalf("renamed: index %d, %+v", index("ether1"), o.res)
+	}
+	snmpmon.SetTestTraffic(agent, 5, 1<<42+12500, 1<<42)
+	if o := run("ether1", 20*time.Minute+10*time.Second); o.res.Values["in_bps"] != 10000 {
+		t.Fatalf("rate of the renamed interface: %+v", o.res)
+	}
+}
+
+// TestSetCheckInterface: only the index of the interface the poller read is
+// changed, not that of a check set to another interface meanwhile.
+func TestSetCheckInterface(t *testing.T) {
+	ctx := context.Background()
+	st, _, _, dev := snmpEnv(t)
+	id, err := st.CreateCheck(ctx, dev, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: 1, IfName: "ether1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		name    string
+		index   int
+		changed bool
+	}{{"ether2", 7, false}, {"", 7, false}, {"ether1", 0, false}, {"ether1", 1 << 40, false}, {"ether1", 1, false}, {"ether1", 7, true}, {"ether1", 7, false}} {
+		if ok, err := st.SetCheckInterface(ctx, id, x.name, x.index); err != nil || ok != x.changed {
+			t.Fatalf("%q to %d: %v %v", x.name, x.index, ok, err)
+		}
+	}
+	if c, _ := st.CheckByID(ctx, id); c.Params.IfIndex != 7 || c.Params.IfName != "ether1" || c.Params.TimeoutMS == 0 {
+		t.Fatalf("%+v", c.Params)
+	}
+}
+
+// TestInterfaceRenumberedRemote: a collector follows the interface itself
+// and tells the console the new index until the console sends it.
+func TestInterfaceRenumberedRemote(t *testing.T) {
+	agent, err := snmp.NewTestAgent("pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	snmpmon.LoadTestDevice(agent)
+	p := NewCollector(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	config := func(index int) RemoteConfig {
+		return RemoteConfig{
+			Checks: []RemoteCheck{{Check: &store.Check{ID: 7, Type: store.CheckSNMPIf, Address: "127.0.0.1", IntervalS: 60, SNMPProfile: 1,
+				Params: store.CheckParams{TimeoutMS: 2000, IfIndex: index, IfName: "ether1"}}}},
+			SNMP: map[int64]RemoteSNMP{1: {Config: snmp.Config{Version: 2, Community: "pub"}, Port: int(agent.Addr().Port())}},
+		}
+	}
+	p.SetRemote(config(1))
+	t0 := time.Now()
+	run := func(after time.Duration) outcome {
+		p.now = func() time.Time { return t0.Add(after) }
+		return p.runCheck(context.Background(), p.entries[7].c)
+	}
+	if o := run(0); o.res.Status != store.StatusUp || o.ifIndex != 0 {
+		t.Fatalf("%+v", o)
+	}
+	snmpmon.SetTestInterface(agent, 1, "sfp1")
+	snmpmon.SetTestInterface(agent, 9, "ether1")
+	snmpmon.SetTestTraffic(agent, 9, 1<<40, 1<<40)
+	if o := run(10 * time.Second); o.res.Status != store.StatusUp || len(o.res.Values) != 0 || o.ifIndex != 9 || o.ifName != "ether1" {
+		t.Fatalf("after the move: %+v", o)
+	}
+	walks := agent.Walks()
+	snmpmon.SetTestTraffic(agent, 9, 1<<40+12500, 1<<40)
+	if o := run(20 * time.Second); o.res.Values["in_bps"] != 10000 || o.ifIndex != 9 {
+		t.Fatalf("next run: %+v", o)
+	}
+	// the console saved it: nothing to tell any more, the counters go on
+	p.SetRemote(config(9))
+	snmpmon.SetTestTraffic(agent, 9, 1<<40+25000, 1<<40)
+	if o := run(30 * time.Second); o.res.Values["in_bps"] != 10000 || o.ifIndex != 0 {
+		t.Fatalf("after the console's answer: %+v", o)
+	}
+	if agent.Walks() != walks {
+		t.Fatal("walked again")
+	}
+}

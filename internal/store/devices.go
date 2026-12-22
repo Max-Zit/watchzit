@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -978,7 +979,7 @@ func (p *CheckParams) cleanSNMP(typ string) error {
 		if p.IfIndex < 1 {
 			return errors.New("choose an interface")
 		}
-		keep.IfIndex, keep.IfName = p.IfIndex, truncate(strings.TrimSpace(p.IfName), 95)
+		keep.IfIndex, keep.IfName = p.IfIndex, CleanIfName(p.IfName)
 		if keep.IfName == "" {
 			keep.IfName = "if" + strconv.Itoa(p.IfIndex)
 		}
@@ -1026,6 +1027,22 @@ func (s *Store) UpdateCheckParams(ctx context.Context, id int64, p CheckParams) 
 	raw, _ := json.Marshal(p) // #nosec G117 -- params as loaded: Secret stays sealed
 	_, err := s.db.Exec(ctx, `UPDATE checks SET params=$2 WHERE id=$1`, id, raw)
 	return err
+}
+
+// CleanIfName is an interface name as a check keeps it.
+func CleanIfName(s string) string { return truncate(strings.TrimSpace(s), 95) }
+
+// SetCheckInterface moves an interface check to the index its interface has
+// after the device renumbered them (the name stays the key); false when
+// nothing changed: it has that index already, or watches another interface
+// by now.
+func (s *Store) SetCheckInterface(ctx context.Context, id int64, name string, index int) (bool, error) {
+	if name == "" || index < 1 || index > math.MaxInt32 {
+		return false, nil
+	}
+	t, err := s.db.Exec(ctx, `UPDATE checks SET params=jsonb_set(params, '{if_index}', to_jsonb($4::int))
+		WHERE id=$1 AND type=$2 AND params->>'if_name'=$3 AND params->'if_index' IS DISTINCT FROM to_jsonb($4::int)`, id, CheckSNMPIf, name, index)
+	return t.RowsAffected() > 0, err
 }
 
 // DevicesWithSNMP lists the devices that have an SNMP profile (the poller

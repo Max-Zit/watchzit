@@ -275,6 +275,9 @@ type Reading struct {
 	Text     string
 	Uptime   uint64             // sysUpTime in hundredths of a second, when read (a smaller one than last time: a reboot)
 	Params   *store.CheckParams // changed parameters to save (storage renumbered)
+	// OtherIf: the interface at the check's index is gone or has another
+	// name than the saved one (see FindInterface)
+	OtherIf bool
 	// what spanning tree, port security and wireless controller checks read
 	STP           []store.STPTree
 	PortSec       []store.PortSecurity
@@ -287,9 +290,10 @@ type Counter struct {
 	V    uint64
 	Bits int     // 32 or 64
 	Mul  float64 // the rate is multiplied by it (octets → bits)
-	// Set names what V is summed over (e.g. the VLAN trees read). When it
-	// differs from the previous run the difference is not a rate: a tree
-	// that came back would add its whole lifetime count at once.
+	// Set names what V is summed over (e.g. the VLAN trees read) or counted
+	// on (the interface's name). When it differs from the previous run the
+	// difference is not a rate: a tree that came back would add its whole
+	// lifetime count at once.
 	Set string
 	// Max is the highest rate the counter can make (an interface's speed in
 	// bit/s); 0 when unknown. A higher one is a misread wrap, not traffic.
@@ -321,14 +325,35 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 		}
 	case store.CheckSNMPIf:
 		i := uint32(p.IfIndex) // #nosec G115 -- validated positive
-		vs, err := c.Get(ctx, ifHCInOctets.Append(i), ifHCOutOctets.Append(i), ifInOctets.Append(i), ifOutOctets.Append(i),
+		oids := []snmp.OID{ifHCInOctets.Append(i), ifHCOutOctets.Append(i), ifInOctets.Append(i), ifOutOctets.Append(i),
 			ifInErrors.Append(i), ifOutErrors.Append(i), ifAdminStatus.Append(i), ifOperStatus.Append(i), ifHighSpeed.Append(i),
-			ifSpeed.Append(i), sysUpTime)
+			ifSpeed.Append(i), sysUpTime}
+		plain := len(oids)
+		// the name tells whether the index still is the same interface;
+		// "if3" was filled in for an interface without a name
+		named := p.IfName != "" && p.IfName != fmt.Sprintf("if%d", p.IfIndex)
+		if named {
+			oids = append(oids, ifName.Append(i), ifDescr.Append(i))
+		}
+		vs, err := c.Get(ctx, oids...)
+		var es *snmp.ErrStatus
+		if named && errors.As(err, &es) { // refused with the names in it: read without them
+			vs, err = c.Get(ctx, oids[:plain]...)
+		}
 		if err != nil {
 			return r, err
 		}
 		if !vs[7].Exists() {
+			r.OtherIf = named
 			return r, fmt.Errorf("interface %d not found on the device", p.IfIndex)
+		}
+		at := "" // what the device calls the interface at this index
+		if len(vs) > plain {
+			name, descr := store.CleanIfName(str(vs[plain])), store.CleanIfName(str(vs[plain+1]))
+			if at = name; at == "" {
+				at = descr
+			}
+			r.OtherIf = at != "" && name != p.IfName && descr != p.IfName
 		}
 		if vs[10].Exists() {
 			r.Uptime = vs[10].Uint
@@ -351,6 +376,10 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 		}
 		if vs[5].Exists() {
 			r.Counters["out_err"] = Counter{V: vs[5].Uint, Bits: 32, Mul: 1}
+		}
+		for m, x := range r.Counters {
+			x.Set = at // another interface moved here: no rate from the old one
+			r.Counters[m] = x
 		}
 		admin, oper := vs[6].Int, vs[7].Int
 		switch {
@@ -498,6 +527,33 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 		return r, errors.New("unknown SNMP check")
 	}
 	return r, nil
+}
+
+// FindInterface returns the index of the interface with a saved name: the
+// one people know the port by (Interface.Label), else its description. 0
+// when there is none, or more than one: those cannot be told apart.
+func FindInterface(ctx context.Context, c *snmp.Client, name string) (int, error) {
+	t, rows, err := table(ctx, c, ifName, ifDescr)
+	if err != nil {
+		return 0, err
+	}
+	var labels, descrs []int
+	for _, i := range rows {
+		it := store.Interface{Name: str(t[ifName.String()][i]), Descr: str(t[ifDescr.String()][i])}
+		if store.CleanIfName(it.Label()) == name {
+			labels = append(labels, i)
+		}
+		if store.CleanIfName(it.Descr) == name {
+			descrs = append(descrs, i)
+		}
+	}
+	switch {
+	case len(labels) == 1:
+		return labels[0], nil
+	case len(labels) == 0 && len(descrs) == 1:
+		return descrs[0], nil
+	}
+	return 0, nil
 }
 
 func storageRow(ctx context.Context, c *snmp.Client, idx int) ([]snmp.Variable, error) {
