@@ -31,6 +31,7 @@ var apiFeatures = []string{
 	"firmware.read",     // firmware version, newest one of MikroTik
 	"config.changes",    // changes of saved configurations, secrets masked
 	"port_forwards",     // destination NAT rules of the newest saved configuration
+	FeatureOpsWrite,     // network actions (off until an administrator allows them)
 }
 
 type apiTokenJSON struct {
