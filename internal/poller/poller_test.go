@@ -377,4 +377,10 @@ func TestCountersDroppedOnNewParams(t *testing.T) {
 	if o := run(20 * time.Second); o.res.Values["in_bps"] != 10000 {
 		t.Fatalf("rates after a new timeout: %v", o.res.Values)
 	}
+	// another device address: another device's counters
+	c := *p.entries[id].c
+	c.Address = "other.example"
+	if p.counters[id].follows(&c) {
+		t.Fatal("counters kept after the device address changed")
+	}
 }

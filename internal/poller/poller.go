@@ -63,16 +63,19 @@ type counterState struct {
 	vals   map[string]snmpmon.Counter
 	uptime uint64            // the device's sysUpTime with them (0: not read)
 	params store.CheckParams // what the check read then
+	addr   string            // and from which device address
 }
 
-// follows tells whether a reading with params p continues these counters.
-// A check whose settings changed (another interface or OID) reads another
+// follows tells whether a reading of c continues these counters.
+// A check whose settings changed (another interface or OID) or whose device has
+// another address reads another
 // counter, so it starts anew. The timeout and the root bridge last seen do
 // not matter for that.
-func (s *counterState) follows(p store.CheckParams) bool {
+func (s *counterState) follows(c *store.Check) bool {
+	p := c.Params
 	old := s.params
 	old.TimeoutMS, old.Root = p.TimeoutMS, p.Root
-	return reflect.DeepEqual(old, p)
+	return s.addr == c.Address && reflect.DeepEqual(old, p)
 }
 
 type entry struct {
@@ -449,9 +452,9 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 	if len(r.Counters) > 0 {
 		p.mu.Lock()
 		prev := p.counters[c.ID]
-		p.counters[c.ID] = &counterState{at: now, vals: r.Counters, uptime: r.Uptime, params: c.Params}
+		p.counters[c.ID] = &counterState{at: now, vals: r.Counters, uptime: r.Uptime, params: c.Params, addr: c.Address}
 		p.mu.Unlock()
-		if prev != nil && prev.follows(c.Params) {
+		if prev != nil && prev.follows(c) {
 			rates := counterRates(prev, now, r)
 			for m, v := range rates {
 				sample(m, round2(v))
