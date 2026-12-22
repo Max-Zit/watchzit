@@ -85,15 +85,11 @@ func TestFirmwareLatest(t *testing.T) {
 	if r := c.get("/settings/version"); !strings.Contains(r.body, "Look up the newest RouterOS version once a day") {
 		t.Fatal("no setting")
 	}
-	wait := func(n int) {
+	// requests waits for the look-up a saved setting started: it reads the
+	// clock, which the test moves
+	requests := func(n int) {
 		t.Helper()
-		for range 200 {
-			if net.count() >= n {
-				e.srv.CheckFirmware(ctx) // returns when the running one is done
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+		e.srv.WaitNotifications()
 		if net.count() != n {
 			t.Fatalf("%d requests, want %d", net.count(), n)
 		}
@@ -101,7 +97,7 @@ func TestFirmwareLatest(t *testing.T) {
 	if r := c.post("/settings/version/firmware", "enabled", "1"); r.code != http.StatusSeeOther {
 		t.Fatalf("setting: %d", r.code)
 	}
-	wait(1)
+	requests(1)
 	r := net.reqs[0]
 	if r.Method != "GET" || r.URL.String() != "https://upgrade.mikrotik.com/routeros/NEWESTa7.stable" || r.Body != nil || len(r.Header) != 1 || r.Header.Get("User-Agent") != "WatchZit" {
 		t.Fatalf("request %s %s %v", r.Method, r.URL, r.Header)
@@ -118,11 +114,12 @@ func TestFirmwareLatest(t *testing.T) {
 		t.Fatal("still shown after it was switched off")
 	}
 	c.post("/settings/version/firmware", "enabled", "1")
+	requests(1)
 	for range 23 {
 		e.now = e.now.Add(time.Hour)
 		e.srv.CheckFirmware(ctx)
 	}
-	wait(1)
+	requests(1)
 
 	// bad answers: refused, the old one stays, retried after six hours
 	e.now = e.now.Add(2 * time.Hour)
