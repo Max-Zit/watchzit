@@ -197,7 +197,6 @@ func Discover(ctx context.Context, c *snmp.Client) (store.Facts, []store.Interfa
 	if err != nil {
 		return f, nil, nil, err
 	}
-	_ = Inventory(ctx, c, &f) // not read: SetFacts keeps the stored one
 	props := []Proposal{{Check: store.CheckInput{Type: store.CheckSNMP}, Default: true, Group: "system", Detail: f.SysDescr}}
 	if loads, err := c.WalkAll(ctx, hrProcLoad); err == nil && len(loads) > 0 {
 		props = append(props, Proposal{Check: store.CheckInput{Type: store.CheckSNMPCPU}, Default: true, Group: "system", Detail: fmt.Sprintf("%d × CPU", len(loads))})
@@ -227,6 +226,7 @@ func Discover(ctx context.Context, c *snmp.Client) (store.Facts, []store.Interfa
 		props = append(props, Proposal{Check: store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: it.Index, IfName: it.Label()}},
 			Default: it.AdminUp && it.OperUp && !loopback(it), Group: "interface", Detail: speedText(it.Speed) + aliasText(it.Alias)})
 	}
+	_ = Inventory(ctx, c, &f) // last; not read: SetFacts keeps the stored one
 	return f, ifs, props, nil
 }
 

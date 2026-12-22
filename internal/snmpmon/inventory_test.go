@@ -1,9 +1,13 @@
 package snmpmon
 
 import (
+	"bytes"
 	"context"
+	"net"
+	"net/netip"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/store"
@@ -93,5 +97,86 @@ func TestInventory(t *testing.T) {
 				t.Errorf("%s (v%d):\n got %+v\nwant %+v", x.name, ver, got, x.want)
 			}
 		}
+	}
+}
+
+// slowAgent passes packets on to an agent, but answers questions about the
+// ENTITY-MIB only after a while.
+func slowAgent(t *testing.T, to netip.AddrPort, wait time.Duration) netip.AddrPort {
+	t.Helper()
+	front, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.1:0")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = front.Close() })
+	entity := []byte{0x2b, 6, 1, 2, 1, 47}
+	go func() {
+		buf := make([]byte, 65536)
+		for {
+			n, from, err := front.ReadFromUDPAddrPort(buf)
+			if err != nil {
+				return
+			}
+			q := append([]byte(nil), buf[:n]...)
+			go func() {
+				if bytes.Contains(q, entity) {
+					time.Sleep(wait)
+				}
+				back, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(to))
+				if err != nil {
+					return
+				}
+				defer back.Close()
+				_ = back.SetReadDeadline(time.Now().Add(5 * time.Second))
+				a := make([]byte, 65536)
+				if _, err = back.Write(q); err == nil {
+					if n, err = back.Read(a); err == nil {
+						_, _ = front.WriteToUDPAddrPort(a[:n], from)
+					}
+				}
+			}()
+		}
+	}()
+	return front.LocalAddr().(*net.UDPAddr).AddrPort()
+}
+
+// TestInventorySlowAgent: a device that needs long for its ENTITY-MIB costs
+// neither the storage nor the interfaces, and no more than the limit.
+func TestInventorySlowAgent(t *testing.T) {
+	old := inventoryTime
+	inventoryTime = 700 * time.Millisecond
+	defer func() { inventoryTime = old }()
+	a, err := snmp.NewTestAgent("pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	LoadTestDevice(a)
+	for i := range uint32(2000) {
+		a.Set(snmp.Variable{OID: entClass.Append(i + 1), Kind: snmp.KindInteger, Int: 10})
+	}
+	c, err := snmp.Dial(slowAgent(t, a.Addr(), 200*time.Millisecond), snmp.Config{Version: 2, Community: "pub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	f, ifs, props, err := Discover(ctx, c)
+	if err != nil || len(ifs) != 2 || f.InventoryRead || f.Vendor != "MikroTik" {
+		t.Fatalf("%v, %d interfaces, %+v", err, len(ifs), f)
+	}
+	storage := 0
+	for _, p := range props {
+		if p.Check.Type == store.CheckSNMPStor {
+			storage++
+		}
+	}
+	if storage != 2 {
+		t.Fatalf("%d storages", storage)
+	}
+	if d := time.Since(start); d > 4*time.Second {
+		t.Fatalf("took %s", d)
 	}
 }

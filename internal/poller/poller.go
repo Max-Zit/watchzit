@@ -624,15 +624,16 @@ func ReadDevice(ctx context.Context, cl *snmp.Client) (*DeviceRead, error) {
 	if err != nil {
 		return nil, err
 	}
-	_ = snmpmon.Inventory(ctx, cl, &f) // not read: SetFacts keeps the stored one
 	ifs, err := snmpmon.Interfaces(ctx, cl)
 	if err != nil {
 		return nil, err
 	}
-	rd := &DeviceRead{Facts: f, Interfaces: ifs}
+	rd := &DeviceRead{Interfaces: ifs}
 	if vs, err := snmpmon.VLANs(ctx, cl); err == nil {
 		rd.VLANs, rd.VLANsRead = vs, true
 	}
+	_ = snmpmon.Inventory(ctx, cl, &f) // last; not read: SetFacts keeps the stored one
+	rd.Facts = f
 	return rd, nil
 }
 

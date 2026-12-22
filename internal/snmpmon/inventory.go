@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/store"
@@ -41,6 +42,10 @@ var (
 	apcFirmware = snmp.MustOID("1.3.6.1.4.1.318.1.1.1.1.2.1.0")
 	apcSerial   = snmp.MustOID("1.3.6.1.4.1.318.1.1.1.1.2.3.0")
 )
+
+// inventoryTime is the most Inventory may take: it is worth less than what
+// is read before it, and a slow agent needs minutes for a big ENTITY-MIB.
+var inventoryTime = 10 * time.Second
 
 const (
 	entClassChassis = 3
@@ -128,8 +133,11 @@ func first(l ...string) string {
 
 // Inventory adds the maker, model, serial number and firmware to the facts.
 // On an error the facts stay as they were and InventoryRead is false, so
-// the ones read before are kept.
+// the ones read before are kept. Call it after everything that matters
+// more: it may use what is left of the time, at most inventoryTime.
 func Inventory(ctx context.Context, c *snmp.Client, f *store.Facts) error {
+	ctx, cancel := context.WithTimeout(ctx, inventoryTime)
+	defer cancel()
 	var chassis []uint32
 	rows := 0
 	err := c.Walk(ctx, entClass, func(v snmp.Variable) error {
