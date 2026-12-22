@@ -96,8 +96,9 @@ func TestCollectorBackupAndDiscovery(t *testing.T) {
 	if check().Status == store.StatusUnknown {
 		t.Fatal("the check became unknown although a backup is there")
 	}
-	// a marker only a new run overwrites
-	if _, err := e.st.SaveResults(ctx, []store.CheckResult{{CheckID: tcp, At: e.now, Status: store.StatusDown, Text: "marker"}}); err != nil {
+	// a marker only a new run overwrites (older than any: the console's clock
+	// stands still in tests)
+	if _, err := e.st.SaveResults(ctx, []store.CheckResult{{CheckID: tcp, At: e.now.Add(-time.Hour), Status: store.StatusDown, Text: "marker"}}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "a result from the backup", func() bool { x := check(); return x.Status == store.StatusUp && x.LastText != "marker" })

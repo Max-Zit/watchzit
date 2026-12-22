@@ -176,7 +176,7 @@ func (a *Agent) session(ctx context.Context) error {
 			if len(rs) == 0 {
 				return nil
 			}
-			if err := sendMsg(sctx, ws, proto.TypeCollectorResults, poller.RemoteResults{Seq: seq, Results: rs}); err != nil {
+			if err := sendMsg(sctx, ws, proto.TypeCollectorResults, a.coll.message(seq, rs)); err != nil {
 				if !acks {
 					a.coll.putBack(rs)
 				}

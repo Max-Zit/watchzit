@@ -190,6 +190,10 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 		return err
 	}
 	now := s.now()
+	if !rr.Now.IsZero() {
+		s.agentClocks.note(c.deviceID, now.Sub(rr.Now), now, true)
+	}
+	shift, clockKnown := s.agentClocks.of(c.deviceID, now)
 	var res []store.CheckResult
 	var samples []tsdb.Sample
 	changed := false                         // checks the collector must hear of
@@ -199,9 +203,13 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 		if !ok || (r.Result.Status != store.StatusUp && r.Result.Status != store.StatusDown) {
 			continue
 		}
+		r.Result.At = r.Result.At.Add(shift)
 		// results kept while the channel was down are up to a day old; a
-		// clock far off is set to the console's
+		// clock far off that could not be compared is set to the console's
 		clamped := false
+		if clockKnown && r.Result.At.Before(now.Add(-25*time.Hour)) {
+			continue
+		}
 		if at := r.Result.At; at.After(now.Add(time.Minute)) || at.Before(now.Add(-25*time.Hour)) {
 			r.Result.At, clamped = now, true
 		}

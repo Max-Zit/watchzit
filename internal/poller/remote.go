@@ -50,6 +50,7 @@ type RemoteResult struct {
 // RemoteResults is a batch of runs.
 type RemoteResults struct {
 	Seq     int64          `json:"seq,omitempty"` // the console acknowledges it once stored
+	Now     time.Time      `json:"now,omitzero"`  // the collector's clock when it was sent (since 1.12)
 	Results []RemoteResult `json:"results"`
 }
 

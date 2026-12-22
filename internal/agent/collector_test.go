@@ -71,3 +71,14 @@ func TestCollectorAcks(t *testing.T) {
 		t.Fatal("untracked send kept batches")
 	}
 }
+
+// TestCollectorMessageTime: a batch carries the time of this machine, so
+// the console can correct the times of the results.
+func TestCollectorMessageTime(t *testing.T) {
+	c := newCollectorRun()
+	at := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	c.now = func() time.Time { return at }
+	if m := c.message(3, []poller.RemoteResult{{}}); !m.Now.Equal(at) || m.Seq != 3 || len(m.Results) != 1 {
+		t.Fatalf("%+v", m)
+	}
+}

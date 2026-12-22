@@ -32,14 +32,15 @@ import (
 
 // Server serves the console.
 type Server struct {
-	store  *store.Store
-	tsdb   *tsdb.DB
-	poller *poller.Poller
-	log    *slog.Logger
-	tmpl   map[string]*template.Template
-	now    func() time.Time
-	guard  *loginGuard
-	steps  stepCounter // wrong confirmations (step-up) per session
+	agentClocks clockOffsets // how far the clocks of agents are off
+	store       *store.Store
+	tsdb        *tsdb.DB
+	poller      *poller.Poller
+	log         *slog.Logger
+	tmpl        map[string]*template.Template
+	now         func() time.Time
+	guard       *loginGuard
+	steps       stepCounter // wrong confirmations (step-up) per session
 	// apiFails counts failed API tokens of trusted API clients
 	apiFails apiFailLimit
 

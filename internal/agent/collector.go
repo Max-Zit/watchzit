@@ -147,6 +147,12 @@ func (c *collectorRun) next(n int, track bool) (int64, []poller.RemoteResult) {
 	return c.seq, rs
 }
 
+// message is a batch as it is sent, with the time on this machine: the
+// console corrects the times of the results when the clock is off.
+func (c *collectorRun) message(seq int64, rs []poller.RemoteResult) poller.RemoteResults {
+	return poller.RemoteResults{Seq: seq, Now: c.now().UTC(), Results: rs}
+}
+
 // ack forgets the batches up to seq.
 func (c *collectorRun) ack(seq int64) {
 	c.mu.Lock()

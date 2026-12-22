@@ -581,6 +581,7 @@ func (s *Server) agentReport(ctx context.Context, c *agentConn, r *proto.Report)
 	if !r.Time.IsZero() {
 		// the report is sent as soon as it is taken: its time is the machine's clock
 		off := r.Time.Sub(at)
+		s.agentClocks.note(c.deviceID, -off, at, false)
 		agentVals["clock_offset_s"] = math.Round(math.Abs(off.Seconds())*10) / 10
 		if off.Abs() >= time.Second {
 			agentText += ", clock " + snmpmon.OffsetText(off)
