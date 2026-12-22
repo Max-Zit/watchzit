@@ -1,6 +1,7 @@
 package cfgbackup
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,7 +10,7 @@ import (
 
 func forwardList(method, text string) string {
 	var b strings.Builder
-	for _, p := range PortForwards(method, text) {
+	for _, p := range PortForwards(context.Background(), method, text) {
 		fmt.Fprintf(&b, "%s|%s|%s > %s|%s %s %v %q\n", p.ExternalIP, p.ExternalInterface, p.ExternalPort, p.InternalIP, p.InternalPort, p.Protocol, p.Enabled, p.Comment)
 	}
 	return b.String()
@@ -165,7 +166,7 @@ func FuzzPortForwards(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		for _, m := range []string{MikroTik, FortiGate, Cisco} {
-			for _, p := range PortForwards(m, s) {
+			for _, p := range PortForwards(context.Background(), m, s) {
 				if p.InternalIP == "" || forwardAddr(p.InternalIP) != p.InternalIP || forwardAddr(p.ExternalIP) != p.ExternalIP ||
 					forwardPorts(p.ExternalPort) != p.ExternalPort || forwardPorts(p.InternalPort) != p.InternalPort || p.Protocol == "" ||
 					strings.ContainsFunc(p.Comment+p.ExternalInterface, unicode.IsControl) || p.Comment != Masked && freeSecret(p.Comment) {

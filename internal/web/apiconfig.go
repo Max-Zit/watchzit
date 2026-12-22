@@ -95,6 +95,9 @@ func (s *Server) apiConfigChanges(w http.ResponseWriter, r *http.Request) {
 		if !canRead {
 			c.Note = "the changed lines need a token with the operator role"
 		} else if err := s.configDiff(ctx, id, &c); err != nil {
+			if ctx.Err() != nil {
+				return // the client is gone
+			}
 			s.apiFail(w, err)
 			return
 		}
@@ -129,7 +132,10 @@ func (s *Server) configDiff(ctx context.Context, dev int64, c *apiConfigChangeJS
 		c.Note = "the version before is no longer kept, so there is nothing to compare with"
 		return nil
 	}
-	lines, hidden, ok := cfgbackup.MaskedDiff(prev.Method, prev.Content, cur.Method, cur.Content)
+	lines, hidden, ok := cfgbackup.MaskedDiff(ctx, prev.Method, prev.Content, cur.Method, cur.Content)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !ok {
 		c.Note = "the form of this configuration is not known, so its secrets cannot be masked; only the numbers of lines are given"
 		return nil
@@ -190,7 +196,7 @@ func (s *Server) apiPortForwards(w http.ResponseWriter, r *http.Request) {
 		out.ConfigAt = &v.At
 		if m := cfgbackup.MaskMethod(v.Method, v.Content); m != "" {
 			out.Supported = true
-			for _, p := range cfgbackup.PortForwards(m, v.Content) {
+			for _, p := range cfgbackup.PortForwards(r.Context(), m, v.Content) {
 				j := apiPortForwardJSON(p)
 				j.ExternalInterface, j.Comment = store.DeviceText(j.ExternalInterface, 64), store.DeviceText(j.Comment, 100)
 				out.PortForwards = append(out.PortForwards, j)

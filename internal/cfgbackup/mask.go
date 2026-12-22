@@ -1,6 +1,7 @@
 package cfgbackup
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,7 +31,18 @@ type maskedLine struct{ raw, out string }
 type masker struct {
 	lines   []maskedLine
 	secrets map[string]bool
+	ctx     context.Context // ends the work early; what is left is not masked but dropped
 }
+
+const (
+	// a line longer than this, or with more secrets, is replaced whole:
+	// nothing real looks like that, and reading it would take long
+	maxMaskLine   = 64 << 10
+	maxMaskHidden = 200
+)
+
+// stopped tells now and then whether the work was called off.
+func (m *masker) stopped(i int) bool { return i%64 == 0 && m.ctx.Err() != nil }
 
 func (m *masker) add(raw, out string) {
 	if strings.ContainsAny(out, "\r\n") {
@@ -105,6 +117,9 @@ func (f *finder) in(s string) bool {
 // line (or from the other version of a comparison).
 func (m *masker) scrub(f *finder) {
 	for i, l := range m.lines {
+		if m.stopped(i) {
+			return
+		}
 		if f.in(l.out) {
 			m.lines[i].out = Masked
 		}
@@ -156,8 +171,8 @@ func looksLike(method, text string) bool {
 }
 
 // maskConfig masks a configuration of a method MaskMethod gave.
-func maskConfig(method, text string) *masker {
-	m := &masker{secrets: map[string]bool{}}
+func maskConfig(ctx context.Context, method, text string) *masker {
+	m := &masker{secrets: map[string]bool{}, ctx: ctx}
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	text = strings.TrimSuffix(text, "\n")
 	switch method {
@@ -180,7 +195,7 @@ func Mask(method, text string) (masked string, ok bool) {
 	if method = MaskMethod(method, text); method == "" {
 		return "", false
 	}
-	_, out := maskConfig(method, text).texts()
+	_, out := maskConfig(context.Background(), method, text).texts()
 	return out + "\n", true
 }
 
@@ -195,18 +210,24 @@ func (m *masker) texts() (raw, out string) {
 // MaskedDiff compares two configurations without showing their secrets:
 // both are masked first, then the masked texts are compared. hidden tells
 // that some lines differ only in what was masked. ok is false when one of
-// the two cannot be masked or they are of different kinds.
-func MaskedDiff(oldMethod, old, newMethod, new string) (lines []Line, hidden, ok bool) {
+// the two cannot be masked, they are of different kinds, or ctx ended.
+func MaskedDiff(ctx context.Context, oldMethod, old, newMethod, new string) (lines []Line, hidden, ok bool) {
 	method := MaskMethod(newMethod, new)
 	if method == "" || MaskMethod(oldMethod, old) != method {
 		return nil, false, false
 	}
-	a, b := maskConfig(method, old), maskConfig(method, new)
+	a, b := maskConfig(ctx, method, old), maskConfig(ctx, method, new)
 	a.scrub(newFinder(b.secrets))
 	b.scrub(newFinder(a.secrets))
+	if ctx.Err() != nil {
+		return nil, false, false
+	}
 	rawA, outA := a.texts()
 	rawB, outB := b.texts()
 	_, added, removed := Diff(rawA, rawB)
+	if ctx.Err() != nil {
+		return nil, false, false
+	}
 	lines, addedOut, removedOut := Diff(outA, outB)
 	return lines, added != addedOut || removed != removedOut, true
 }
@@ -320,9 +341,13 @@ func maskNote(s string) string {
 // quotedLines cuts a text into logical lines: a line break inside quotation
 // marks does not end one. complete is false for a last line whose quotation
 // mark never closes. With wrap, a backslash at the end of a line joins it
-// with the next (RouterOS); such lines come out joined.
-func quotedLines(text string, wrap bool, fn func(raw, line string, complete bool)) {
-	for len(text) > 0 {
+// with the next (RouterOS); such lines come out joined. It stops when ctx
+// ends.
+func quotedLines(ctx context.Context, text string, wrap bool, fn func(raw, line string, complete bool)) {
+	for n := 0; len(text) > 0; n++ {
+		if n%64 == 0 && ctx.Err() != nil {
+			return
+		}
 		if text[0] == '#' { // a comment: quotation marks mean nothing
 			l, rest, _ := strings.Cut(text, "\n")
 			fn(l, l, true)
@@ -418,9 +443,9 @@ func mtIsSecret(path, key string) bool {
 
 func (m *masker) mikrotik(text string) {
 	section := ""
-	quotedLines(text, true, func(raw, line string, complete bool) {
+	quotedLines(m.ctx, text, true, func(raw, line string, complete bool) {
 		out := Masked
-		if complete && !strings.Contains(line, "\n") {
+		if complete && len(line) <= maxMaskLine && !strings.Contains(line, "\n") {
 			out = m.mtLine(line, &section)
 		}
 		m.add(raw, out)
@@ -496,7 +521,9 @@ func (m *masker) mtLine(line string, section *string) string {
 		case v == "" || v == `""`:
 		case key != "" && mtIsSecret(path, key), mtFree[strings.ToLower(key)] && quotedSecret(v, true), !mtOpen[key] && quotedSecret(v, false):
 			m.secret(v)
-			hidden = append(hidden, strings.Trim(v, `"`))
+			if hidden = append(hidden, strings.Trim(v, `"`)); len(hidden) > maxMaskHidden {
+				return Masked
+			}
 			v = Masked
 		}
 		named = true
@@ -531,9 +558,13 @@ var (
 
 func (m *masker) fortigate(text string) {
 	var blocks fgBlocks
-	quotedLines(text, false, func(raw, line string, complete bool) {
+	quotedLines(m.ctx, text, false, func(raw, line string, complete bool) {
 		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 		line = strings.TrimSpace(strings.ReplaceAll(line, "\t", " "))
+		if len(line) > maxMaskLine {
+			m.add(raw, Masked)
+			return
+		}
 		m.add(raw, indent+m.fgLine(line, complete, &blocks))
 	})
 }
@@ -701,7 +732,14 @@ func (m *masker) cisco(text string) {
 	lines := strings.Split(text, "\n")
 	top := "" // the line that opened the current block
 	for i := 0; i < len(lines); i++ {
+		if m.stopped(i) {
+			return
+		}
 		l := lines[i]
+		if len(l) > maxMaskLine {
+			m.add(l, Masked)
+			continue
+		}
 		t := strings.TrimSpace(l)
 		indent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
 		if indent == "" && t != "" {
@@ -758,6 +796,9 @@ func (m *masker) cisco(text string) {
 func (m *masker) ciLine(t, top string) string {
 	hide := func(keep, value, tail string) string {
 		f := strings.Fields(value)
+		if len(f) > maxMaskHidden {
+			return Masked
+		}
 		for _, w := range f {
 			m.secret(w)
 		}

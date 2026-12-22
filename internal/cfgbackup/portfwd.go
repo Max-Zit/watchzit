@@ -1,6 +1,7 @@
 package cfgbackup
 
 import (
+	"context"
 	"net/netip"
 	"regexp"
 	"strconv"
@@ -27,8 +28,9 @@ type PortForward struct {
 
 const maxForwards = 5000
 
-// PortForwards reads the rules of a configuration of a method MaskMethod gave.
-func PortForwards(method, text string) []PortForward {
+// PortForwards reads the rules of a configuration of a method MaskMethod
+// gave (nil when ctx ended).
+func PortForwards(ctx context.Context, method, text string) []PortForward {
 	var out []PortForward
 	var known *finder // the secrets of the configuration, read when there is a rule
 	add := func(p PortForward) {
@@ -42,7 +44,7 @@ func PortForwards(method, text string) []PortForward {
 			p.InternalPort = p.ExternalPort
 		}
 		if known == nil {
-			known = newFinder(maskConfig(method, text).secrets)
+			known = newFinder(maskConfig(ctx, method, text).secrets)
 		}
 		p.Comment = MaskText(oneLine(p.Comment))
 		if known.in(p.Comment) {
@@ -55,11 +57,14 @@ func PortForwards(method, text string) []PortForward {
 	}
 	switch method {
 	case MikroTik:
-		mikrotikForwards(text, add)
+		mikrotikForwards(ctx, text, add)
 	case FortiGate:
-		fortiForwards(text, add)
+		fortiForwards(ctx, text, add)
 	case Cisco:
 		ciscoForwards(text, add)
+	}
+	if ctx.Err() != nil {
+		return nil // the secrets were perhaps not all collected
 	}
 	return out
 }
@@ -200,8 +205,8 @@ func mtArgs(line string) map[string]string {
 	return out
 }
 
-func mikrotikForwards(text string, add func(PortForward)) {
-	quotedLines(text, true, func(_, line string, complete bool) {
+func mikrotikForwards(ctx context.Context, text string, add func(PortForward)) {
+	quotedLines(ctx, text, true, func(_, line string, complete bool) {
 		rest, ok := strings.CutPrefix(line, "/ip firewall nat add ")
 		if !ok {
 			rest, ok = strings.CutPrefix(line, "/ipv6 firewall nat add ")
@@ -276,11 +281,11 @@ func (v *fgVIP) emit(add func(PortForward)) {
 	}
 }
 
-func fortiForwards(text string, add func(PortForward)) {
+func fortiForwards(ctx context.Context, text string, add func(PortForward)) {
 	depth, at := 0, -1 // open config blocks; the depth of "firewall vip"
 	servers := false
 	var vip *fgVIP
-	quotedLines(text, false, func(_, line string, complete bool) {
+	quotedLines(ctx, text, false, func(_, line string, complete bool) {
 		cmd, rest, ok := word(strings.TrimSpace(strings.ReplaceAll(line, "\t", " ")))
 		if !ok || !complete {
 			return

@@ -1,6 +1,7 @@
 package cfgbackup
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -368,7 +369,7 @@ func TestMaskSamples(t *testing.T) {
 		}
 		// each line replaced, one at a time: what the new line shows of
 		// the secret is only [masked]
-		lines, hidden, ok := MaskedDiff(x.method, x.text, x.method, strings.ReplaceAll(x.text, "SeCr", "SeCrNEW"))
+		lines, hidden, ok := MaskedDiff(context.Background(), x.method, x.text, x.method, strings.ReplaceAll(x.text, "SeCr", "SeCrNEW"))
 		if !ok || !hidden {
 			t.Errorf("%s: changed secrets not reported (ok %v)", x.method, ok)
 		}
@@ -386,7 +387,7 @@ func TestMaskedDiff(t *testing.T) {
 	old := "/system identity set name=a\n/ppp secret add name=bob password=SeCr0001 profile=p\n/ip address add address=10.0.0.1/24 interface=ether1\n"
 	text := func(a, b string) (string, bool) {
 		t.Helper()
-		ls, hidden, ok := MaskedDiff(MikroTik, a, MikroTik, b)
+		ls, hidden, ok := MaskedDiff(context.Background(), MikroTik, a, MikroTik, b)
 		if !ok {
 			t.Fatal("not compared")
 		}
@@ -412,7 +413,7 @@ func TestMaskedDiff(t *testing.T) {
 	key := func(x string) string {
 		return "config vpn certificate local\n edit \"a\"\n  set private-key \"-----BEGIN PRIVATE KEY-----\nAAAA\n" + x + "\nBBBB\n-----END PRIVATE KEY-----\"\n next\nend\n"
 	}
-	ls, hidden, ok := MaskedDiff(FortiGate, key("SeCr1"), FortiGate, key("SeCr2"))
+	ls, hidden, ok := MaskedDiff(context.Background(), FortiGate, key("SeCr1"), FortiGate, key("SeCr2"))
 	s, _ := DiffText(ls, 1<<16)
 	if noSecret(t, "key", s); !ok || !hidden || strings.Contains(s, "AAAA") || strings.Contains(s, "+") {
 		t.Fatalf("%v %v %q", hidden, ok, s)
@@ -424,12 +425,12 @@ func TestMaskedDiff(t *testing.T) {
 	// nothing is compared across methods, for own commands and for text
 	// that does not look like its method
 	for _, x := range [][4]string{{MikroTik, old, Cisco, ciSample}, {Command, old, Command, old}, {MikroTik, "password SeCr1", MikroTik, old}, {Cisco, old, Cisco, old}, {"", "x", "", "y"}, {"other", old, "other", old}} {
-		if _, _, ok := MaskedDiff(x[0], x[1], x[2], x[3]); ok {
+		if _, _, ok := MaskedDiff(context.Background(), x[0], x[1], x[2], x[3]); ok {
 			t.Errorf("%s/%s compared", x[0], x[2])
 		}
 	}
 	// versions stored before the method was recorded are recognised
-	if _, _, ok := MaskedDiff("", old, MikroTik, old); !ok {
+	if _, _, ok := MaskedDiff(context.Background(), "", old, MikroTik, old); !ok {
 		t.Error("an old version is not recognised")
 	}
 }
@@ -494,7 +495,9 @@ func TestMaskEscapedText(t *testing.T) {
 // taken out is not shown elsewhere either.
 func TestMaskURLs(t *testing.T) {
 	mt := func(l string) (string, string) { return MikroTik, "/system identity set name=a\n" + l + "\n" }
-	fg := func(l string) (string, string) { return FortiGate, "config system external-resource\nedit \"a\"\n" + l + "\nnext\nend\n" }
+	fg := func(l string) (string, string) {
+		return FortiGate, "config system external-resource\nedit \"a\"\n" + l + "\nnext\nend\n"
+	}
 	ci := func(l string) (string, string) { return Cisco, "hostname a\n" + l + "\nend\n" }
 	for _, x := range []struct {
 		form       func(string) (string, string)
@@ -546,6 +549,41 @@ func TestMaskKnownSecrets(t *testing.T) {
 	}
 }
 
+// TestMaskHugeLines: a line nobody writes costs no time and is replaced
+// whole; a comparison ends with its request.
+func TestMaskHugeLines(t *testing.T) {
+	many := func(form string, n int) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, form, i)
+		}
+		return b.String()
+	}
+	for _, x := range []struct{ method, text string }{
+		{MikroTik, "/system identity set name=a\n/ppp secret add" + many(" password=SeCr%d", 70000) + "\n"},
+		{MikroTik, "/system identity set name=a\n/ppp secret add" + many(" password=SeCr%d", 300) + "\n"},
+		{FortiGate, "config system global\nend\nset password" + many(" \"SeCr%d\"", 70000) + "\n"},
+		{Cisco, "hostname a\nusername x" + many(" SeCr%d", 100000) + "\n"},
+		{Cisco, "hostname a\nusername x" + many(" SeCr%d", 300) + "\n"},
+	} {
+		start := time.Now()
+		out, ok := Mask(x.method, x.text)
+		if d := time.Since(start); !ok || d > 3*time.Second || !strings.HasSuffix(out, "\n"+Masked+"\n") {
+			t.Errorf("%s: %s, %.80s", x.method, d, out)
+		}
+	}
+	long := "/system identity set name=a\n" + many("/ip firewall address-list add address=10.0.0.1 comment=\"x %d y\" list=l\n", 60000)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, _, ok := MaskedDiff(ctx, MikroTik, long, MikroTik, long+"/system identity set name=b\n"); ok {
+		t.Error("compared although the request ended")
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("went on for %s", d)
+	}
+}
+
 // FuzzMask: whatever a device sends, masking does not fail, and a secret
 // planted in a known place of the configuration is never shown, whatever
 // surrounds it.
@@ -578,7 +616,7 @@ func FuzzMask(f *testing.F) {
 		if ok && strings.Contains(out, planted) {
 			t.Fatalf("shown in\n%s\nfrom\n%s", out, text)
 		}
-		if lines, _, ok := MaskedDiff(x.method, x.head+x.tail, x.method, text); ok {
+		if lines, _, ok := MaskedDiff(context.Background(), x.method, x.head+x.tail, x.method, text); ok {
 			for _, l := range lines {
 				if strings.Contains(l.Text, planted) {
 					t.Fatalf("shown in the comparison: %s", l.Text)
@@ -586,7 +624,7 @@ func FuzzMask(f *testing.F) {
 			}
 		}
 		for _, m := range []string{MikroTik, FortiGate, Cisco} {
-			maskConfig(m, before+"\n"+after)
+			maskConfig(context.Background(), m, before+"\n"+after)
 		}
 		MaskText(before)
 	})
