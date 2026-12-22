@@ -292,6 +292,10 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiDevices(w http.ResponseWriter, r *http.Request) {
 	f := store.DeviceFilter{Query: r.FormValue("q"), Status: r.FormValue("status")}
 	f.GroupID, _ = strconv.ParseInt(r.FormValue("group"), 10, 64)
+	if wantsDevicePage(r) {
+		s.apiDevicePage(w, r, f)
+		return
+	}
 	ds, err := s.store.Devices(r.Context(), f)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -339,10 +343,16 @@ func (s *Server) apiDevice(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	inv, err := s.apiInventories(r.Context(), id)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	out := struct {
 		apiDeviceJSON
+		apiInventoryJSON
 		CheckList []apiCheckJSON `json:"check_list"`
-	}{apiDeviceJSON: toAPIDevice(d), CheckList: []apiCheckJSON{}}
+	}{apiDeviceJSON: toAPIDevice(d), apiInventoryJSON: inv[id], CheckList: []apiCheckJSON{}}
 	for _, c := range cs {
 		cj := apiCheckJSON{ID: c.ID, Type: c.Type, Name: c.Name, Status: c.Status, StatusSince: c.StatusSince, LastRun: c.LastRun, LastText: c.LastText,
 			IntervalS: c.IntervalS, Paused: c.Paused, Series: []apiSeriesJSON{}}

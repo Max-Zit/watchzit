@@ -249,11 +249,30 @@ type Facts struct {
 	SysLocation string    `json:"sys_location,omitempty"`
 	SysContact  string    `json:"sys_contact,omitempty"`
 	Vendor      string    `json:"vendor,omitempty"`
+	Model       string    `json:"model,omitempty"`
+	Serial      string    `json:"serial,omitempty"`
+	Firmware    string    `json:"firmware,omitempty"`
+	Units       []Unit    `json:"units,omitempty"` // the members of a stack (only when there are several)
 	Updated     time.Time `json:"updated,omitzero"`
+	// InventoryRead: maker, model, serial and firmware were read this time;
+	// without it the ones stored before stay.
+	InventoryRead bool `json:"inventory_read,omitempty"`
 }
 
-// SetFacts stores what discovery learned.
+// SetFacts stores what discovery learned. When the inventory could not be
+// read this time (or an older remote collector does not know it), the
+// stored one stays, unless another kind of device answers there now.
 func (s *Store) SetFacts(ctx context.Context, deviceID int64, f Facts) error {
+	if !f.InventoryRead {
+		old, err := s.DeviceFacts(ctx, deviceID)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		if old.InventoryRead && old.SysObjectID == f.SysObjectID {
+			f.Vendor, f.Model, f.Serial, f.Firmware, f.Units, f.InventoryRead = old.Vendor, old.Model, old.Serial, old.Firmware, old.Units, true
+		}
+	}
+	f.cleanInventory()
 	raw, _ := json.Marshal(f)
 	_, err := s.db.Exec(ctx, `UPDATE devices SET facts=$2 WHERE id=$1`, deviceID, raw)
 	return err

@@ -26,6 +26,8 @@ var apiFeatures = []string{
 	"problems.ack",
 	"maintenance.create",
 	"maintenance.end",
+	"devices.pages",     // cursor and changed_since of GET /devices
+	"devices.inventory", // vendor, model, serial number, supplies of printers
 }
 
 type apiTokenJSON struct {
