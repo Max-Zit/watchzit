@@ -50,6 +50,7 @@ type Engine struct {
 
 	mu        sync.Mutex // one evaluation at a time
 	started   time.Time  // the first evaluation of this run of the server
+	untold    []Event    // "resolved" that waits for the database (see tell)
 	pending   map[string]time.Time
 	trends    map[string]trend
 	baselines map[string]*baseline
@@ -248,8 +249,14 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 		}
 	}
 
+	// From here on problems are written and told: a change that is stored
+	// is never found again, so this part is finished also when the server
+	// stops, and what was collected goes out however it ends.
+	ctx, done := finish(ctx)
+	defer done()
 	var events []Event
 	var notified []int64
+	defer func() { e.tell(ctx, events, notified, now) }()
 	for _, p := range open {
 		c := active[p.Key]
 		if c == nil {
@@ -314,13 +321,47 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 			notified = append(notified, id)
 		}
 	}
-	if err := e.st.MarkNotified(ctx, notified, now); err != nil {
-		return err
+	return nil
+}
+
+// finishTime is how long an evaluation may still write after the server
+// was told to stop.
+const finishTime = 10 * time.Second
+
+// finish is a context that outlives ctx by finishTime.
+func finish(ctx context.Context) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(finishTime, cancel) })
+	return out, func() { stop(); cancel() }
+}
+
+// tell hands the events of an evaluation to the notifier. When the
+// database does not answer, "resolved" waits in e.untold for the next
+// evaluation (its problem is closed, nothing else would bring it back); a
+// new problem that could not be marked is still open and not marked, so
+// the next evaluation tells it.
+func (e *Engine) tell(ctx context.Context, events []Event, notified []int64, now time.Time) {
+	events = append(e.untold, events...)
+	e.untold = nil
+	if len(events) == 0 {
+		return
 	}
-	if len(events) > 0 && e.Notify != nil {
+	err := e.st.MarkNotified(ctx, notified, now)
+	if err == nil && len(notified) == 0 {
+		err = e.st.Pool().Ping(ctx) // the notifier reads its channels there
+	}
+	if err != nil {
+		e.log.Error("alerts: the database does not answer, notifications wait", "err", err)
+		for _, ev := range events {
+			if ev.Kind == EventResolved {
+				e.untold = append(e.untold, ev)
+			}
+		}
+		return
+	}
+	if e.Notify != nil {
 		e.Notify(ctx, events)
 	}
-	return nil
 }
 
 // oneFailed logs a problem the database refused to write and returns the
