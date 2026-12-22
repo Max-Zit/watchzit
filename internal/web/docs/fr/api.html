@@ -78,7 +78,7 @@
   <tr><td><code>port.disable</code></td><td>désactive un port Ethernet ; <code>params.port</code> est son nom exact</td></tr>
   <tr><td><code>port.enable</code></td><td>le réactive</td></tr>
   <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>redémarre l'appareil ; la seconde uniquement les appareils de type point d'accès</td></tr>
-  <tr><td><code>firmware.update</code></td><td>MikroTik uniquement : installe la version que RouterOS propose, avec <code>params.version</code> seulement celle-là. Il n'y a pas de retour automatique.</td></tr>
+  <tr><td><code>firmware.update</code></td><td>MikroTik uniquement : installe la version que RouterOS propose, avec <code>params.version</code> seulement celle-là. Il n'y a pas de retour automatique. Le compte doit être dans un groupe avec le droit <code>policy</code> (par exemple <code>full</code>) ; le groupe <code>write</code> ne suffit pas.</td></tr>
 </table>
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
   -d '{"op": "port.disable", "params": {"port": "ether5"}}' \

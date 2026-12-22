@@ -78,7 +78,7 @@
   <tr><td><code>port.disable</code></td><td>关闭一个以太网端口；<code>params.port</code> 是其准确名称</td></tr>
   <tr><td><code>port.enable</code></td><td>重新开启该端口</td></tr>
   <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>重启设备；第二个仅适用于接入点类型的设备</td></tr>
-  <tr><td><code>firmware.update</code></td><td>仅限 MikroTik：安装 RouterOS 提供的版本；带有 <code>params.version</code> 时仅安装该版本。无法自动回退。</td></tr>
+  <tr><td><code>firmware.update</code></td><td>仅限 MikroTik：安装 RouterOS 提供的版本；带有 <code>params.version</code> 时仅安装该版本。无法自动回退。 登录账号需要属于具有 <code>policy</code> 权限的组（例如 <code>full</code>）；<code>write</code> 组不够。</td></tr>
 </table>
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
   -d '{"op": "port.disable", "params": {"port": "ether5"}}' \

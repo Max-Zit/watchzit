@@ -174,9 +174,9 @@ func TestMikroTikFirmware(t *testing.T) {
 	j.Version = "7.16.2"
 	want(t, j.Run(context.Background()), netops.Done, "7.16.2 is installed")
 	same(t, d.Commands(), []string{rosVersion, rosAll, `:put [/system resource get free-hdd-space]`,
-		`:do {/system package update check-for-updates once; :put "wz-ok"} on-error={:put "wz-failed"}`,
+		`/system package update check-for-updates once`,
 		`:put [/system package update get status]`, `:put [/system package update get latest-version]`, rosUptime,
-		`:do {/system package update download; :put "wz-ok"} on-error={:put "wz-failed"}`, `:put [/system package update get status]`,
+		`/system package update download`, `:put [/system package update get status]`,
 		"/system reboot", rosUptime, rosVersion})
 	if r.left() != "" || !strings.Contains(r.safety[0], "7.16.2") {
 		t.Fatalf("safety %q", r.safety)
@@ -191,6 +191,7 @@ func TestMikroTikFirmware(t *testing.T) {
 		"older":          {"is not newer", func(d *netopstest.RouterOS, _ *netops.Job) { d.Latest = "7.16" }},
 		"major version":  {"major version", func(d *netopstest.RouterOS, _ *netops.Job) { d.Version = "6.49.10" }},
 		"no space":       {"MiB free", func(d *netopstest.RouterOS, _ *netops.Job) { d.Free = 5 << 20 }},
+		"no rights":      {"needs the policy right", func(d *netopstest.RouterOS, _ *netops.Job) { d.NoPolicy = true }},
 		"version syntax": {"not a RouterOS version", func(_ *netopstest.RouterOS, j *netops.Job) { j.Version = `7.1"; /system reset` }},
 	} {
 		d, r := netopstest.NewRouterOS(t), &rec{}

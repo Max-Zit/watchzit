@@ -87,6 +87,23 @@ func (m *mt) do(cmd string) error {
 	return nil
 }
 
+// plain runs a command that prints its progress. Unlike do it keeps the text
+// of a refusal: RouterOS allows updates only to a login with the policy
+// right (the group full, or one of its own), not to the group write.
+func (m *mt) plain(cmd string) error {
+	out, err := m.ask(cmd)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(out, "not enough permissions") {
+		return errors.New("the login may not update RouterOS: its group needs the policy right")
+	}
+	if notAccepted.MatchString(out) {
+		return errors.New("the device answered: " + short(out))
+	}
+	return nil
+}
+
 func (m *mt) number(cmd string) (int64, error) {
 	out, err := m.ask(cmd)
 	if err != nil {
@@ -508,7 +525,7 @@ func (j *Job) mtFirmware(ctx context.Context, m *mt, installed string) Outcome {
 	if free < minFree {
 		return unchanged("the device has only %d MiB free, an update needs %d MiB", free>>20, minFree>>20)
 	}
-	if err := m.do(`/system package update check-for-updates once`); err != nil {
+	if err := m.plain(`/system package update check-for-updates once`); err != nil {
 		return unchanged("the check for a new version failed (%v)", err)
 	}
 	status, latest := "", ""
@@ -541,7 +558,7 @@ func (j *Job) mtFirmware(ctx context.Context, m *mt, installed string) Outcome {
 	if err := j.Safety(ctx, "the downloaded RouterOS "+latest+", which is installed when the device restarts next"); err != nil {
 		return unchanged("the state cannot be stored")
 	}
-	if err := m.do(`/system package update download`); err != nil {
+	if err := m.plain(`/system package update download`); err != nil {
 		return failed("The download of RouterOS %s failed (%v). The device was not restarted. If a package was downloaded, it is installed at the next restart: look under Files.", latest, err)
 	}
 	if !j.poll(ctx, func() (bool, error) {

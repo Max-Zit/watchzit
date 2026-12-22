@@ -78,7 +78,7 @@
   <tr><td><code>port.disable</code></td><td>bir Ethernet portunu kapatır; <code>params.port</code> tam adıdır</td></tr>
   <tr><td><code>port.enable</code></td><td>portu yeniden açar</td></tr>
   <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>cihazı yeniden başlatır; ikincisi yalnızca erişim noktası türündeki cihazları</td></tr>
-  <tr><td><code>firmware.update</code></td><td>yalnızca MikroTik: RouterOS'un sunduğu sürümü kurar, <code>params.version</code> ile yalnızca o sürümü. Otomatik geri dönüş yoktur.</td></tr>
+  <tr><td><code>firmware.update</code></td><td>yalnızca MikroTik: RouterOS'un sunduğu sürümü kurar, <code>params.version</code> ile yalnızca o sürümü. Otomatik geri dönüş yoktur. Hesabın <code>policy</code> yetkisi olan bir grupta olması gerekir (örneğin <code>full</code>); <code>write</code> grubu yeterli değildir.</td></tr>
 </table>
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
   -d '{"op": "port.disable", "params": {"port": "ether5"}}' \

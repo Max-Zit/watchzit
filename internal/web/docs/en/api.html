@@ -78,7 +78,7 @@
   <tr><td><code>port.disable</code></td><td>switches an Ethernet port off; <code>params.port</code> is its exact name</td></tr>
   <tr><td><code>port.enable</code></td><td>switches it on again</td></tr>
   <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>restarts the device; the second one only devices of the type access point</td></tr>
-  <tr><td><code>firmware.update</code></td><td>MikroTik only: installs the version RouterOS offers, with <code>params.version</code> only that one. There is no automatic way back.</td></tr>
+  <tr><td><code>firmware.update</code></td><td>MikroTik only: installs the version RouterOS offers, with <code>params.version</code> only that one. There is no automatic way back. The login needs a group with the <code>policy</code> right (for example <code>full</code>); the group <code>write</code> is not enough.</td></tr>
 </table>
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
   -d '{"op": "port.disable", "params": {"port": "ether5"}}' \

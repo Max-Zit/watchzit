@@ -78,7 +78,7 @@
   <tr><td><code>port.disable</code></td><td>isključuje Ethernet port; <code>params.port</code> je njegovo tačno ime</td></tr>
   <tr><td><code>port.enable</code></td><td>ponovo ga uključuje</td></tr>
   <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>restartuje uređaj; druga samo uređaje tipa pristupna tačka</td></tr>
-  <tr><td><code>firmware.update</code></td><td>samo MikroTik: instalira verziju koju RouterOS nudi, a uz <code>params.version</code> samo tu. Automatskog povratka nema.</td></tr>
+  <tr><td><code>firmware.update</code></td><td>samo MikroTik: instalira verziju koju RouterOS nudi, a uz <code>params.version</code> samo tu. Automatskog povratka nema. Nalog mora da bude u grupi sa pravom <code>policy</code> (na primer <code>full</code>); grupa <code>write</code> nije dovoljna.</td></tr>
 </table>
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
   -d '{"op": "port.disable", "params": {"port": "ether5"}}' \

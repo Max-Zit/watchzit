@@ -33,6 +33,7 @@ type RouterOS struct {
 	StaysDown  bool
 	WrongAfter string // runs this version after an update
 
+	NoPolicy   bool // the login has no policy right (RouterOS group write)
 	downloaded bool
 	downUntil  time.Time
 }
@@ -83,6 +84,14 @@ func (r *RouterOS) exec(user, cmd string, ch io.ReadWriter) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if sub, ok := strings.CutPrefix(cmd, "/system package update "); ok {
+		if r.NoPolicy {
+			put("not enough permissions (9) (/system/package/update/%s; line 1)", sub)
+		} else if r.change(cmd) {
+			put("            channel: stable\r\n  installed-version: %s\r\n             status: finding out latest version...\r\n", r.Version)
+		}
+		return
+	}
 	if m := rosDo.FindStringSubmatch(cmd); m != nil {
 		if r.change(m[1]) {
 			put("wz-ok")

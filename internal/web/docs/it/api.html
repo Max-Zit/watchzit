@@ -78,7 +78,7 @@
   <tr><td><code>port.disable</code></td><td>spegne una porta Ethernet; <code>params.port</code> è il suo nome esatto</td></tr>
   <tr><td><code>port.enable</code></td><td>la riaccende</td></tr>
   <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>riavvia il dispositivo; la seconda solo dispositivi di tipo access point</td></tr>
-  <tr><td><code>firmware.update</code></td><td>solo MikroTik: installa la versione offerta da RouterOS, con <code>params.version</code> solo quella. Non c'è un ritorno automatico.</td></tr>
+  <tr><td><code>firmware.update</code></td><td>solo MikroTik: installa la versione offerta da RouterOS, con <code>params.version</code> solo quella. Non c'è un ritorno automatico. L'utente deve essere in un gruppo con il permesso <code>policy</code> (per esempio <code>full</code>); il gruppo <code>write</code> non basta.</td></tr>
 </table>
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
   -d '{"op": "port.disable", "params": {"port": "ether5"}}' \

@@ -78,7 +78,7 @@
   <tr><td><code>port.disable</code></td><td>выключает порт Ethernet; <code>params.port</code> — его точное имя</td></tr>
   <tr><td><code>port.enable</code></td><td>снова включает его</td></tr>
   <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>перезапускает устройство; второе — только устройства типа «точка доступа»</td></tr>
-  <tr><td><code>firmware.update</code></td><td>только MikroTik: устанавливает версию, которую предлагает RouterOS, с <code>params.version</code> — только её. Автоматического возврата нет.</td></tr>
+  <tr><td><code>firmware.update</code></td><td>только MikroTik: устанавливает версию, которую предлагает RouterOS, с <code>params.version</code> — только её. Автоматического возврата нет. Учётной записи нужна группа с правом <code>policy</code> (например, <code>full</code>); группы <code>write</code> недостаточно.</td></tr>
 </table>
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
   -d '{"op": "port.disable", "params": {"port": "ether5"}}' \

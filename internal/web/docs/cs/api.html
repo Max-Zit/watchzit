@@ -78,7 +78,7 @@
   <tr><td><code>port.disable</code></td><td>vypne ethernetový port; <code>params.port</code> je jeho přesný název</td></tr>
   <tr><td><code>port.enable</code></td><td>znovu ho zapne</td></tr>
   <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>restartuje zařízení; druhá jen zařízení typu přístupový bod</td></tr>
-  <tr><td><code>firmware.update</code></td><td>jen MikroTik: nainstaluje verzi, kterou RouterOS nabízí, s <code>params.version</code> jen tuto. Automatická cesta zpět není.</td></tr>
+  <tr><td><code>firmware.update</code></td><td>jen MikroTik: nainstaluje verzi, kterou RouterOS nabízí, s <code>params.version</code> jen tuto. Automatická cesta zpět není. Přihlášení musí být ve skupině s právem <code>policy</code> (například <code>full</code>); skupina <code>write</code> nestačí.</td></tr>
 </table>
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
   -d '{"op": "port.disable", "params": {"port": "ether5"}}' \

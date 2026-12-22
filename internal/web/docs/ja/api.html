@@ -78,7 +78,7 @@
   <tr><td><code>port.disable</code></td><td>Ethernet ポートを無効にします。<code>params.port</code> はその正確な名前です</td></tr>
   <tr><td><code>port.enable</code></td><td>再び有効にします</td></tr>
   <tr><td><code>device.reboot</code>, <code>ap.reboot</code></td><td>デバイスを再起動します。2 つ目はアクセスポイント タイプのデバイスのみ</td></tr>
-  <tr><td><code>firmware.update</code></td><td>MikroTik のみ：RouterOS が提示するバージョンをインストールします。<code>params.version</code> を付けるとそのバージョンのみ。自動で元に戻す方法はありません。</td></tr>
+  <tr><td><code>firmware.update</code></td><td>MikroTik のみ：RouterOS が提示するバージョンをインストールします。<code>params.version</code> を付けるとそのバージョンのみ。自動で元に戻す方法はありません。 ログインには <code>policy</code> 権限を持つグループ（例：<code>full</code>）が必要です。<code>write</code> グループでは足りません。</td></tr>
 </table>
 <pre>curl -X POST -H "Authorization: Bearer wzat_…" -H "Idempotency-Key: 5d0c1a7e-…" \
   -d '{"op": "port.disable", "params": {"port": "ether5"}}' \
