@@ -22,6 +22,7 @@ type APIToken struct {
 	UserID    int64
 	Name      string
 	Role      string
+	Ops       bool // may start network actions
 	CreatedAt time.Time
 	ExpiresAt *time.Time
 	LastUsed  *time.Time
@@ -110,6 +111,24 @@ func (s *Store) checkAPIToken(ctx context.Context, userID int64, name, role stri
 // CreateAPIToken makes a token for a user; the plain token is returned once.
 // role "" makes a viewer token; it may not be above the user's role.
 func (s *Store) CreateAPIToken(ctx context.Context, userID int64, name, role string, validDays int) (int64, string, error) {
+	return s.createAPIToken(ctx, userID, name, role, false, validDays)
+}
+
+// CreateOpsToken makes a token that may also start network actions.
+func (s *Store) CreateOpsToken(ctx context.Context, userID int64, name, role string, validDays int) (int64, string, error) {
+	if !CanOps(role) {
+		return 0, "", ErrOpsRole
+	}
+	return s.createAPIToken(ctx, userID, name, role, true, validDays)
+}
+
+// ErrOpsRole: only these roles may get network actions.
+var ErrOpsRole = errors.New("network actions need a token with the operator or administrator role")
+
+// CanOps tells whether a token of this role may get network actions.
+func CanOps(role string) bool { return ValidRole(role) && RoleAtMost(RoleOperator, role) }
+
+func (s *Store) createAPIToken(ctx context.Context, userID int64, name, role string, ops bool, validDays int) (int64, string, error) {
 	name, role, err := s.checkAPIToken(ctx, userID, name, role, validDays)
 	if err != nil {
 		return 0, "", err
@@ -121,14 +140,14 @@ func (s *Store) CreateAPIToken(ctx context.Context, userID int64, name, role str
 		exp = &t
 	}
 	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO api_tokens(user_id, name, role, token_hash, expires_at, created_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
-		userID, name, role, auth.HashToken("api", tok), exp, s.now()).Scan(&id)
+	err = s.db.QueryRow(ctx, `INSERT INTO api_tokens(user_id, name, role, token_hash, expires_at, created_at, ops) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+		userID, name, role, auth.HashToken("api", tok), exp, s.now(), ops).Scan(&id)
 	return id, tok, err
 }
 
 // APITokens lists a user's tokens.
 func (s *Store) APITokens(ctx context.Context, userID int64) ([]APIToken, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, user_id, name, role, created_at, expires_at, last_used, last_ip FROM api_tokens WHERE user_id=$1 ORDER BY created_at DESC`, userID)
+	rows, err := s.db.Query(ctx, `SELECT id, user_id, name, role, ops, created_at, expires_at, last_used, last_ip FROM api_tokens WHERE user_id=$1 ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +155,7 @@ func (s *Store) APITokens(ctx context.Context, userID int64) ([]APIToken, error)
 	var out []APIToken
 	for rows.Next() {
 		var t APIToken
-		if err := rows.Scan(&t.ID, &t.UserID, &t.Name, &t.Role, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.LastIP); err != nil {
+		if err := rows.Scan(&t.ID, &t.UserID, &t.Name, &t.Role, &t.Ops, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.LastIP); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -159,8 +178,8 @@ func (s *Store) UserByAPIToken(ctx context.Context, token, ip string) (*User, *A
 		return nil, nil, ErrBadToken
 	}
 	var t APIToken
-	err := s.db.QueryRow(ctx, `SELECT id, user_id, name, role, created_at, expires_at FROM api_tokens WHERE token_hash=$1`, auth.HashToken("api", token)).
-		Scan(&t.ID, &t.UserID, &t.Name, &t.Role, &t.CreatedAt, &t.ExpiresAt)
+	err := s.db.QueryRow(ctx, `SELECT id, user_id, name, role, ops, created_at, expires_at FROM api_tokens WHERE token_hash=$1`, auth.HashToken("api", token)).
+		Scan(&t.ID, &t.UserID, &t.Name, &t.Role, &t.Ops, &t.CreatedAt, &t.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, ErrBadToken
 	}

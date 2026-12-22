@@ -132,14 +132,22 @@ func (s *Store) SaveDeviceBackup(ctx context.Context, b DeviceBackup, clearSecre
 	return nil
 }
 
-// DeleteDeviceBackup stops the backups of a device (its versions stay).
+// DeleteDeviceBackup stops the backups of a device (its versions stay). The
+// pinned host key goes too, so network actions are switched off.
 func (s *Store) DeleteDeviceBackup(ctx context.Context, dev int64) error {
+	if _, err := s.db.Exec(ctx, opsOff, dev); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(ctx, `DELETE FROM device_backup WHERE device_id=$1`, dev)
 	return err
 }
 
-// ForgetHostKey clears the pinned SSH host key.
+// ForgetHostKey clears the pinned SSH host key and switches the network
+// actions of the device off.
 func (s *Store) ForgetHostKey(ctx context.Context, dev int64) error {
+	if _, err := s.db.Exec(ctx, opsOff, dev); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(ctx, `UPDATE device_backup SET host_key='' WHERE device_id=$1`, dev)
 	return err
 }

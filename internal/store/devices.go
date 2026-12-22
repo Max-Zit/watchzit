@@ -313,7 +313,9 @@ func (s *Store) UpdateDevice(ctx context.Context, id int64, in DeviceInput) erro
 	if err := s.pauseChecks(ctx, tx, []int64{id}, in.Paused); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE devices SET group_id=$2, name=$3, address=$4, kind=$5, web_url=$6, notes=$7, paused=$8, snmp_profile_id=$9, parent_id=$10, web_name=$11, web_links=$12 WHERE id=$1`,
+	// another address is another machine: network actions must be allowed anew
+	tag, err := tx.Exec(ctx, `WITH off AS (UPDATE device_ops_access SET allowed=false WHERE device_id=$1 AND (SELECT lower(address) FROM devices WHERE id=$1) <> lower($4))
+		UPDATE devices SET group_id=$2, name=$3, address=$4, kind=$5, web_url=$6, notes=$7, paused=$8, snmp_profile_id=$9, parent_id=$10, web_name=$11, web_links=$12 WHERE id=$1`,
 		id, nullID(in.GroupID), in.Name, in.Address, in.Kind, in.WebURL, in.Notes, in.Paused, nullID(in.SNMP), nullID(in.Parent), in.WebName, webLinksJSON(in.WebLinks))
 	if isUnique(err) {
 		return ErrConflict
@@ -345,7 +347,7 @@ func (s *Store) pauseChecks(ctx context.Context, tx pgx.Tx, devices []int64, pau
 
 // DeviceHoldsSecrets reports whether stored passwords go to the device's
 // address: a check with a password or token, its SNMP profile, its
-// configuration backup.
+// configuration backup, the login of its network actions.
 func (s *Store) DeviceHoldsSecrets(ctx context.Context, id int64) (bool, error) {
 	var held bool
 	err := s.db.QueryRow(ctx, `SELECT `+holdsSecretsSQL+` FROM devices WHERE id=$1`, id).Scan(&held)
@@ -361,7 +363,8 @@ func (s *Store) DeviceHoldsSecrets(ctx context.Context, id int64) (bool, error) 
 // #nosec G101 -- an SQL condition that only tests whether secrets exist
 const holdsSecretsSQL = `(devices.snmp_profile_id IS NOT NULL
 	OR EXISTS(SELECT 1 FROM checks hc WHERE hc.device_id=devices.id AND COALESCE(hc.params->>'secret','') <> '')
-	OR EXISTS(SELECT 1 FROM device_backup hb WHERE hb.device_id=devices.id AND (hb.secret <> '' OR hb.key <> '')))`
+	OR EXISTS(SELECT 1 FROM device_backup hb WHERE hb.device_id=devices.id AND (hb.secret <> '' OR hb.key <> ''))
+	OR EXISTS(SELECT 1 FROM device_ops_access ho WHERE ho.device_id=devices.id AND ho.secret <> ''))`
 
 // DeleteDevice removes a device and its checks; it returns the series
 // whose samples must be deleted too.

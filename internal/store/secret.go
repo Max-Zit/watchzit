@@ -3,8 +3,11 @@ package store
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -43,8 +46,12 @@ func LoadOrCreateSecretKey(dir string) (key []byte, created bool, err error) {
 }
 
 // box seals values with AES-256-GCM; the purpose ("users.totp_secret") is
-// authenticated so a value cannot be moved to another column.
-type box struct{ aead cipher.AEAD }
+// authenticated so a value cannot be moved to another column. mac is a
+// second key, derived from the first, for KeyedHash.
+type box struct {
+	aead cipher.AEAD
+	mac  []byte
+}
 
 // UseSecretKey sets the 32-byte encryption key.
 func (s *Store) UseSecretKey(key []byte) error {
@@ -59,7 +66,9 @@ func (s *Store) UseSecretKey(key []byte) error {
 	if err != nil {
 		return err
 	}
-	s.box = &box{g}
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte("watchzit keyed hash v1"))
+	s.box = &box{g, m.Sum(nil)}
 	return nil
 }
 
@@ -91,6 +100,16 @@ func (b *box) open(purpose, sealed string) (string, error) {
 		return "", errors.New("cannot decrypt secret (wrong secret.key?)")
 	}
 	return string(out), nil
+}
+
+// KeyedHash hashes data that may hold a password (a request body): without
+// the server's secret key nobody can check a guess against the hash.
+func (s *Store) KeyedHash(data ...[]byte) string {
+	m := hmac.New(sha256.New, s.box.mac)
+	for _, d := range data {
+		m.Write(d)
+	}
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 // SealSecret encrypts a setting value (purpose binds it to its place).
