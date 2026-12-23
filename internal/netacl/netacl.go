@@ -155,6 +155,20 @@ func (l *List) AllowsAddr(hostport string) bool {
 	return ok && l.Allows(a)
 }
 
+// AllowsConn is AllowsAddr for a connection to the address local: the
+// server's own address counts like loopback (the health check of a console
+// that listens on one address comes from there).
+func (l *List) AllowsConn(remote, local string) bool {
+	a, ok := AddrOf(remote)
+	if !ok {
+		return false
+	}
+	if b, ok := AddrOf(local); ok && a == b && l.p.Load().loopback {
+		return true
+	}
+	return l.Allows(a)
+}
+
 // AddrOf parses the IP of a "host:port" or bare address.
 func AddrOf(hostport string) (netip.Addr, bool) {
 	host, _, err := net.SplitHostPort(hostport)
@@ -183,7 +197,7 @@ func (l *Listener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		if l.List.AllowsAddr(c.RemoteAddr().String()) {
+		if l.List.AllowsConn(c.RemoteAddr().String(), c.LocalAddr().String()) {
 			return c, nil
 		}
 		if l.OnRefuse != nil {

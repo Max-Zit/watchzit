@@ -590,3 +590,25 @@ func TestConnectMail(t *testing.T) {
 		t.Fatalf("mail: %s", m)
 	}
 }
+
+// TestConnectSelfSSOWithCode: a second factor in WatchZit does not let the
+// FullZit that made the account approve itself.
+func TestConnectSelfSSOWithCode(t *testing.T) {
+	e := newEnv(t)
+	_, sec := e.setupAdmin("192.168.1.10")
+	sso, id := directoryClient(t, e, store.SourceSSO, "ana", "admin", "192.168.1.40")
+	if _, err := e.st.Pool().Exec(context.Background(), `UPDATE users SET totp_enabled=true WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SetSetting(context.Background(), "sso", web.SSOSettings{Protocol: "oidc", Issuer: "https://fullzit.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	f := e.fullzit()
+	req, page := f.open(sso)
+	if strings.Contains(page, `value="allow"`) {
+		t.Fatal("Allow is offered")
+	}
+	if r := f.decide(sso, sec, req, "allow", "addr", "fullzit.example.com"); r.code != http.StatusBadRequest || !strings.Contains(r.body, "local administrator") {
+		t.Fatalf("%d", r.code)
+	}
+}

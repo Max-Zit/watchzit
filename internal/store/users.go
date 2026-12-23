@@ -168,20 +168,24 @@ func (s *Store) SetPassword(ctx context.Context, userID int64, password string, 
 	if err != nil {
 		return err
 	}
-	tag, err := s.db.Exec(ctx, `UPDATE users SET password_hash=$2, must_change_password=$3 WHERE id=$1`, userID, h, mustChange)
-	if err != nil {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockConnections(ctx, tx); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE users SET password_hash=$2, must_change_password=$3 WHERE id=$1`, userID, h, mustChange)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2`, userID, keepSession)
+		if err == nil && mustChange {
+			// an administrator's reset (the account may be in wrong hands)
+			err = endTokens(ctx, tx, userID)
+		}
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	_, err = s.db.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2`, userID, keepSession)
-	if err == nil && mustChange {
-		// an administrator's reset (the account may be in wrong hands): its
-		// API tokens stop too
-		_, err = s.db.Exec(ctx, `WITH c AS (DELETE FROM connect_codes WHERE approver=$1) DELETE FROM api_tokens WHERE user_id=$1`, userID)
-	}
-	return err
+	})
 }
 
 // UpdateUser changes the name, role and state of an account.
@@ -194,6 +198,9 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, displayName, role stri
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockConnections(ctx, tx); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `UPDATE users SET display_name=$2, role=$3, disabled=$4 WHERE id=$1`,
 		id, strings.TrimSpace(displayName), role, disabled)
 	if err != nil {
@@ -218,7 +225,7 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, displayName, role stri
 		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `WITH c AS (DELETE FROM connect_codes WHERE approver=$1) DELETE FROM api_tokens WHERE user_id=$1`, id); err != nil {
+		if err := endTokens(ctx, tx, id); err != nil {
 			return err
 		}
 	}
@@ -323,6 +330,9 @@ func (s *Store) ResetTwoFactor(ctx context.Context, userID int64) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockConnections(ctx, tx); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `UPDATE users SET totp_enabled=false, totp_secret='', totp_last_step=0, recovery_codes='{}' WHERE id=$1`, userID)
 	if err != nil {
 		return err
@@ -333,7 +343,7 @@ func (s *Store) ResetTwoFactor(ctx context.Context, userID int64) error {
 	if _, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `WITH c AS (DELETE FROM connect_codes WHERE approver=$1) DELETE FROM api_tokens WHERE user_id=$1`, userID); err != nil {
+	if err := endTokens(ctx, tx, userID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -377,6 +387,9 @@ func (s *Store) UpsertDirectoryUser(ctx context.Context, d DirectoryUser) (*User
 		return nil, ErrOtherSource
 	case err == nil:
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			if err := lockConnections(ctx, tx); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2, email=$3, role=$4 WHERE id=$1`, id, display, email, d.Role); err != nil {
 				return err
 			}

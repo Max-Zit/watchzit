@@ -50,6 +50,10 @@ type sftpClient struct {
 	stop func() bool
 }
 
+// sshHandshakeTimeout is how long a server may take from the connection to a
+// working SFTP session.
+var sshHandshakeTimeout = 40 * time.Second
+
 const (
 	fxpInit     = 1
 	fxpVersion  = 2
@@ -111,8 +115,13 @@ func dialSFTP(ctx context.Context, c SFTP, seen *string) (*sftpClient, error) {
 	if err != nil {
 		return nil, err
 	}
+	// a server that accepts the connection and then says nothing must not
+	// hold the backup: the handshake has an end, and a cancelled one stops
+	stop := context.AfterFunc(ctx, func() { _ = nc.Close() })
+	_ = nc.SetDeadline(time.Now().Add(sshHandshakeTimeout))
 	sc, chans, reqs, err := ssh.NewClientConn(nc, addr, cfg)
 	if err != nil {
+		stop()
 		_ = nc.Close()
 		var hk *ErrHostKey
 		if errors.As(err, &hk) {
@@ -121,7 +130,6 @@ func dialSFTP(ctx context.Context, c SFTP, seen *string) (*sftpClient, error) {
 		return nil, err
 	}
 	conn := ssh.NewClient(sc, chans, reqs)
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() }) // a cancelled backup ends the connection
 	sess, err := conn.NewSession()
 	if err != nil {
 		_ = conn.Close()
@@ -153,6 +161,7 @@ func dialSFTP(ctx context.Context, c SFTP, seen *string) (*sftpClient, error) {
 		cl.Close()
 		return nil, errors.New("the SFTP server did not answer")
 	}
+	_ = nc.SetDeadline(time.Time{}) // from here on the context ends it
 	return cl, nil
 }
 

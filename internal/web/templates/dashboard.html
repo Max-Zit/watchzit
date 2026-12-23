@@ -35,7 +35,7 @@
       <form method="post" action="/dashboards/{{$d.ID}}/widgets/{{.Index}}" class="inline"><input type="hidden" name="do" value="up"><button class="ghost sm" title="{{$.T "Move up"}}">↑</button></form>
       <form method="post" action="/dashboards/{{$d.ID}}/widgets/{{.Index}}" class="inline"><input type="hidden" name="do" value="down"><button class="ghost sm" title="{{$.T "Move down"}}">↓</button></form>
       <form method="post" action="/dashboards/{{$d.ID}}/widgets/{{.Index}}" class="inline"><input type="hidden" name="do" value="size"><select name="size" data-autosubmit aria-label="{{$.T "Size"}}"><option value="s" {{if eq .W.Size "s"}}selected{{end}}>{{$.T "Small"}}</option><option value="m" {{if eq .W.Size "m"}}selected{{end}}>{{$.T "Medium"}}</option><option value="l" {{if eq .W.Size "l"}}selected{{end}}>{{$.T "Large"}}</option></select></form>
-      <form method="post" action="/dashboards/{{$d.ID}}/widgets/{{.Index}}" class="inline"><input type="hidden" name="do" value="delete"><button class="ghost sm" title="{{$.T "Delete"}}">{{template "icon" "trash"}}</button></form>
+      <form method="post" action="/dashboards/{{$d.ID}}/widgets/{{.Index}}" class="inline"><input type="hidden" name="do" value="delete"><input type="hidden" name="of" value="{{len $d.Widgets}}"><button class="ghost sm" title="{{$.T "Delete"}}">{{template "icon" "trash"}}</button></form>
     </div>{{end}}
   </div>
 {{end}}

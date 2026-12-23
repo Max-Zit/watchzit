@@ -110,3 +110,16 @@ func TestListenerRefusesBeforeHandshake(t *testing.T) {
 		t.Fatal("refused connection still open")
 	}
 }
+
+func TestOwnAddress(t *testing.T) {
+	m := NewManagement(mustParse(t, "10.0.0.0/8"))
+	if !m.AllowsConn("203.0.113.5:4000", "203.0.113.5:8443") {
+		t.Error("the server's own address must reach its console")
+	}
+	if m.AllowsConn("203.0.113.6:4000", "203.0.113.5:8443") || m.AllowsConn("203.0.113.6:4000", "") || m.AllowsConn("", "") {
+		t.Error("others must not")
+	}
+	if !m.AllowsConn("10.1.1.1:4000", "203.0.113.5:8443") {
+		t.Error("an allowed network")
+	}
+}

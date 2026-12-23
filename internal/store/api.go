@@ -165,10 +165,12 @@ func (s *Store) APITokens(ctx context.Context, userID int64) ([]APIToken, error)
 	return out, rows.Err()
 }
 
-// DeleteAPIToken revokes a token of a user.
+// DeleteAPIToken revokes a token of a user; the two tokens of a FullZit
+// connection only together.
 func (s *Store) DeleteAPIToken(ctx context.Context, userID, id int64) (string, error) {
 	var name string
-	err := s.db.QueryRow(ctx, `DELETE FROM api_tokens WHERE id=$1 AND user_id=$2 RETURNING name`, id, userID).Scan(&name)
+	err := s.db.QueryRow(ctx, `WITH t AS (SELECT id, name, connection_id FROM api_tokens WHERE id=$1 AND user_id=$2),
+		d AS (DELETE FROM api_tokens a USING t WHERE a.id=t.id OR a.connection_id=t.connection_id) SELECT name FROM t`, id, userID).Scan(&name)
 	return name, notFound(err)
 }
 

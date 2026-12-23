@@ -588,7 +588,11 @@ func (s *Server) secure(next http.Handler) http.Handler {
 // depth, and the dev HTTP listener has no listener check).
 func (s *Server) aclCheck(l *netacl.List, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !l.AllowsAddr(r.RemoteAddr) {
+		local := ""
+		if a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+			local = a.String()
+		}
+		if !l.AllowsConn(r.RemoteAddr, local) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}

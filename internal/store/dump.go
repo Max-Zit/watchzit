@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -70,6 +71,10 @@ func (f frameWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// PartitionLock is the advisory lock between a dump (shared) and the metric
+// store's change of its hour partitions (exclusive, or not at all).
+const PartitionLock = 7315520642
+
 // Dump writes the whole database as one consistent snapshot.
 func (s *Store) Dump(ctx context.Context, w io.Writer) error {
 	conn, err := s.db.Acquire(ctx)
@@ -77,6 +82,20 @@ func (s *Store) Dump(ctx context.Context, w io.Writer) error {
 		return err
 	}
 	defer conn.Release()
+	// The metric store drops and adds hour partitions; behind the locks of
+	// this long transaction that would hold up every write and graph, so it
+	// waits until the dump is done (tsdb.partitionLock). Taken before the
+	// snapshot, so no table disappears under it.
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock_shared($1)`, int64(PartitionLock)); err != nil {
+		return err
+	}
+	defer func() {
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(uctx, `SELECT pg_advisory_unlock_shared($1)`, int64(PartitionLock)); err != nil {
+			_ = conn.Conn().Close(uctx) // its end releases the lock
+		}
+	}()
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return err

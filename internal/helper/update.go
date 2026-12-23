@@ -355,9 +355,9 @@ func (h *Helper) healthy(ctx context.Context, version string) error {
 	for time.Now().Before(deadline) {
 		var info ServerInfo
 		if b, err := os.ReadFile(filepath.Join(h.dir(), ServerFile)); err == nil && json.Unmarshal(b, &info) == nil && info.Version == version {
-			_, port, err := net.SplitHostPort(info.MgmtListen)
+			u, err := info.HealthURL()
 			if err == nil {
-				resp, err := hc.Get("https://" + net.JoinHostPort("127.0.0.1", port) + "/login")
+				resp, err := hc.Get(u)
 				if err == nil {
 					_, _ = io.Copy(io.Discard, resp.Body)
 					_ = resp.Body.Close()

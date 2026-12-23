@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -129,12 +128,12 @@ func checkHealth(dataDir string) error {
 	if err != nil || json.Unmarshal(b, &info) != nil {
 		return errors.New("the server has not started yet")
 	}
-	_, port, err := net.SplitHostPort(info.MgmtListen)
+	u, err := info.HealthURL()
 	if err != nil {
 		return err
 	}
 	hc := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}}} // #nosec G402 -- the local console, only checked for an answer
-	resp, err := hc.Get("https://" + net.JoinHostPort("127.0.0.1", port) + "/login")
+	resp, err := hc.Get(u)
 	if err != nil {
 		return err
 	}

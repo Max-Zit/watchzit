@@ -229,13 +229,17 @@ func (c *Collector) Flush(ctx context.Context, final bool) {
 	}
 }
 
+// maxMinute caps what one row counts: no link moves a pebibyte in a minute,
+// and sums of absurd counters would not fit the database any more.
+const maxMinute = 1 << 50
+
 // Rows turns a minute's sums into rows: the top ones of each exporter and
 // one row with the rest.
 func Rows(at time.Time, sums map[aggKey]*agg, addrs map[netip.Addr]int64) []store.FlowRow {
 	byExp := map[netip.Addr][]store.FlowRow{}
 	for k, a := range sums {
 		byExp[k.exporter] = append(byExp[k.exporter], store.FlowRow{At: at, Exporter: k.exporter, DeviceID: addrs[k.exporter],
-			Src: k.src, Dst: k.dst, Proto: int(k.proto), Port: int(k.port), Bytes: int64(min(a.bytes, 1<<62)), Packets: int64(min(a.packets, 1<<62))}) // #nosec G115 -- capped
+			Src: k.src, Dst: k.dst, Proto: int(k.proto), Port: int(k.port), Bytes: int64(min(a.bytes, maxMinute)), Packets: int64(min(a.packets, maxMinute))}) // #nosec G115 -- capped
 	}
 	var out []store.FlowRow
 	for _, rs := range byExp {
@@ -243,8 +247,8 @@ func Rows(at time.Time, sums map[aggKey]*agg, addrs map[netip.Addr]int64) []stor
 		if len(rs) > keepTop {
 			rest := store.FlowRow{At: at, Exporter: rs[0].Exporter, DeviceID: rs[0].DeviceID}
 			for _, r := range rs[keepTop:] {
-				rest.Bytes += r.Bytes
-				rest.Packets += r.Packets
+				rest.Bytes = min(rest.Bytes+r.Bytes, maxMinute)
+				rest.Packets = min(rest.Packets+r.Packets, maxMinute)
 			}
 			rs = append(rs[:keepTop], rest)
 		}

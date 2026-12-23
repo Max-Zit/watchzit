@@ -50,6 +50,8 @@ type ConsoleBackupSettings struct {
 		Dir      string `json:"dir"`
 		HostKey  string `json:"host_key"`
 	} `json:"sftp"`
+	// SetAt is when the daily backup was switched on or its hour changed.
+	SetAt     time.Time `json:"set_at,omitzero"`
 	LastRun   time.Time `json:"last_run"`
 	LastOK    bool      `json:"last_ok"`
 	LastError string    `json:"last_error,omitempty"`
@@ -82,7 +84,10 @@ func (s *Server) RunConsoleBackups(ctx context.Context) {
 	}
 	b := s.consoleBackupSettings(ctx)
 	now := s.now().Local()
-	if !b.Enabled || now.Hour() != b.Hour {
+	// at the set hour, or later the same day when the server was off then (or
+	// the clock change skipped it); not at once when it was just set up
+	due := time.Date(now.Year(), now.Month(), now.Day(), b.Hour, 0, 0, 0, now.Location())
+	if !b.Enabled || now.Before(due) || b.SetAt.After(due.Add(time.Hour)) {
 		return
 	}
 	if last := b.LastRun.Local(); last.Year() == now.Year() && last.YearDay() == now.YearDay() {
@@ -139,9 +144,14 @@ func (s *Server) runBackup(ctx context.Context, by string) {
 			}
 		}
 	}
+	// a backup that ran into its time limit must still be told
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	defer cancel()
 	fresh := s.consoleBackupSettings(ctx) // keep settings saved meanwhile
 	fresh.LastRun, fresh.LastOK, fresh.LastError, fresh.LastFile, fresh.LastSize, fresh.LastCopy = b.LastRun, b.LastOK, b.LastError, b.LastFile, b.LastSize, b.LastCopy
-	_ = s.store.SetSetting(ctx, settingConsoleBackup, fresh)
+	if serr := s.store.SetSetting(ctx, settingConsoleBackup, fresh); serr != nil {
+		s.log.Error("cannot save the result of the console backup", "err", serr)
+	}
 	switch {
 	case err != nil:
 		s.log.Error("console backup failed", "err", err)
@@ -324,6 +334,7 @@ func (s *Server) handleConsoleBackupSave(w http.ResponseWriter, r *http.Request)
 	// with a warning on the page, until the passphrase is removed or it is
 	// pointed somewhere else: another host, user, port or folder)
 	wasCopying, hadPass := b.SFTP.Enabled, b.Passphrase != ""
+	wasOn, wasHour := b.Enabled, b.Hour
 	oldTarget := sftpTarget(b)
 	b.Enabled = r.FormValue("enabled") == "1"
 	b.Hour, _ = strconv.Atoi(r.FormValue("hour"))
@@ -331,6 +342,9 @@ func (s *Server) handleConsoleBackupSave(w http.ResponseWriter, r *http.Request)
 	if b.Hour < 0 || b.Hour > 23 || b.Keep < 1 || b.Keep > 90 {
 		s.redirectErr(w, r, back, "Keep 1–90 backups.")
 		return
+	}
+	if b.Enabled && (!wasOn || b.Hour != wasHour) {
+		b.SetAt = s.now()
 	}
 	switch p := r.FormValue("passphrase"); {
 	case r.FormValue("passphrase_clear") == "1":
@@ -440,8 +454,13 @@ func (s *Server) handleConsoleBackupTest(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if b.SFTP.HostKey != fp {
-		b.SFTP.HostKey = fp
-		if err := s.store.SetSetting(r.Context(), settingConsoleBackup, b); err != nil {
+		fresh := s.consoleBackupSettings(r.Context()) // keep settings saved meanwhile
+		if fresh.SFTP.Host != b.SFTP.Host || fresh.SFTP.Port != b.SFTP.Port {
+			s.redirect(w, r, back, "") // another server by now: test that one
+			return
+		}
+		fresh.SFTP.HostKey = fp
+		if err := s.store.SetSetting(r.Context(), settingConsoleBackup, fresh); err != nil {
 			s.serverError(w, r, err)
 			return
 		}

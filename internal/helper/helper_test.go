@@ -255,3 +255,12 @@ func TestApplianceMarker(t *testing.T) {
 		t.Fatal("marker not found")
 	}
 }
+
+func TestHealthURL(t *testing.T) {
+	for listen, want := range map[string]string{":8443": "https://127.0.0.1:8443/login", "0.0.0.0:443": "https://127.0.0.1:443/login", "[::]:8443": "https://127.0.0.1:8443/login",
+		"192.168.1.10:8443": "https://192.168.1.10:8443/login", "[2001:db8::1]:8443": "https://[2001:db8::1]:8443/login"} {
+		if got, err := (ServerInfo{MgmtListen: listen}).HealthURL(); err != nil || got != want {
+			t.Errorf("%s: %s %v", listen, got, err)
+		}
+	}
+}

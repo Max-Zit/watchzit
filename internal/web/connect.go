@@ -256,8 +256,9 @@ func (s *Server) showConnect(w http.ResponseWriter, r *http.Request, status int,
 	}
 	d.Req = s.store.SealSecret(connectPurpose, string(raw))
 	d.OpsOff, d.Confirm, d.Days = !s.NetOpsAllowed(r.Context()), stepKind(u), store.ConnectDays(u.Source)
+	// also with a second factor: that FullZit could have made the account
+	d.SelfSSO = u.Source == store.SourceSSO && d.Known == nil && s.ssoIs(r.Context(), d.Q.Origin)
 	if d.Confirm == stepSSO {
-		d.SelfSSO = d.Known == nil && s.ssoIs(r.Context(), d.Q.Origin)
 		d.Fresh = !d.SelfSSO && s.signedInWithin(r, connectFresh)
 		d.Again = "/login/sso?next=" + url.QueryEscape(d.Q.link())
 	}
@@ -326,7 +327,7 @@ func (s *Server) handleConnectDecide(w http.ResponseWriter, r *http.Request) {
 		return
 	case s.accountLocked(w, r):
 		return
-	case stepKind(u) == stepSSO && !known && s.ssoIs(r.Context(), q.Origin):
+	case u.Source == store.SourceSSO && !known && s.ssoIs(r.Context(), q.Origin):
 		fail(msgSelfSSO)
 		return
 	case stepKind(u) == stepSSO && !s.signedInWithin(r, connectFresh):
@@ -335,8 +336,12 @@ func (s *Server) handleConnectDecide(w http.ResponseWriter, r *http.Request) {
 	case !s.stepUp(w, r, "FullZit connection", r.PostFormValue("confirm"), fail):
 		return
 	}
-	code, err := s.store.NewConnectCode(r.Context(), store.ConnectRequest{Approver: u.ID, RedirectURI: q.RedirectURI, Origin: q.Origin, Host: q.Host,
+	code, err := s.store.NewConnectCode(r.Context(), store.ConnectRequest{Approver: u.ID, Session: sessionFrom(r).Hash, RedirectURI: q.RedirectURI, Origin: q.Origin, Host: q.Host,
 		Challenge: q.Challenge, Actions: d.Actions, Ops: d.Ops})
+	if errors.Is(err, store.ErrNotFound) {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -414,6 +419,17 @@ type badCodes struct {
 	m  map[string][]time.Time
 }
 
+// limitKey is what a limit counts: an IPv4 address, or the /64 network one
+// IPv6 host can choose its addresses from.
+func limitKey(ip string) string {
+	if a, err := netip.ParseAddr(ip); err == nil && a.Is6() {
+		if p, err := a.WithZone("").Prefix(64); err == nil {
+			return p.String()
+		}
+	}
+	return ip
+}
+
 // take counts a try before it is checked, so parallel ones do not pass the
 // limit together; wait > 0: too many, and how long.
 func (l *badCodes) take(ip string, now time.Time) (wait time.Duration) {
@@ -480,7 +496,7 @@ type connectTokenJSON struct {
 // one and the same answer.
 func (s *Server) apiConnectToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	ctx, ip := r.Context(), clientIP(r)
+	ctx, ip := r.Context(), limitKey(clientIP(r))
 	if wait := s.badCodes.take(ip, s.now()); wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		apiError(w, http.StatusTooManyRequests, "too many wrong codes from this address; wait a minute")
@@ -512,6 +528,8 @@ func (s *Server) apiConnectToken(w http.ResponseWriter, r *http.Request) {
 		if ended != "" {
 			s.auditAs(r, "-", "connect.end", "connection:"+ended, "a connect code was used twice, so somebody else may have it; the connection it made was ended")
 			s.log.Warn("a connect code was used twice; the connection was ended", "host", ended, "ip", ip)
+		} else if x != nil {
+			s.auditAs(r, "-", "connect.refuse", "connection:"+x.Host, "FullZit at %s got nothing: who allowed it is no active administrator any more", x.Origin)
 		} else {
 			s.auditAs(r, "-", "connect.refuse", "connection", "a wrong, used or expired connect code was sent")
 		}

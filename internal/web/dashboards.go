@@ -126,12 +126,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			f := store.DeviceFilter{GroupID: wd.GroupID}
 			v.Devices, _ = s.store.Devices(ctx, f)
 		case store.WidgetProblems:
-			ps, _ := s.store.Problems(ctx, store.ProblemFilter{Open: true, Limit: 12})
-			for _, p := range ps {
-				if wd.GroupID == 0 || s.deviceInGroup(r, p.DeviceID, wd.GroupID) {
-					v.Problems = append(v.Problems, p)
-				}
-			}
+			v.Problems, _ = s.store.Problems(ctx, store.ProblemFilter{Open: true, Limit: 12, GroupID: wd.GroupID})
 		case store.WidgetMap:
 			v.Map = mapByID[wd.MapID]
 			v.Missing = v.Map == nil
@@ -160,11 +155,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		p.Refresh = 60
 	}
 	s.render(w, r, http.StatusOK, "dashboard", p)
-}
-
-func (s *Server) deviceInGroup(r *http.Request, deviceID, groupID int64) bool {
-	d, err := s.store.DeviceByID(r.Context(), deviceID)
-	return err == nil && d.GroupID != nil && *d.GroupID == groupID
 }
 
 // dashboardChoices fills the lists of the add-widget form.
@@ -252,6 +242,12 @@ func (s *Server) handleWidgetChange(w http.ResponseWriter, r *http.Request) {
 	case "size":
 		ws[n].Size = r.FormValue("size")
 	case "delete":
+		// a second click on a page from before: the widget at this place is
+		// another one now
+		if of := r.FormValue("of"); of != "" && of != strconv.Itoa(len(ws)) {
+			s.redirect(w, r, "/dashboards/"+strconv.FormatInt(d.ID, 10)+"?edit=1", "")
+			return
+		}
 		ws = slices.Delete(ws, n, n+1)
 	default:
 		s.notFound(w, r)

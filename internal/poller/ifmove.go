@@ -208,11 +208,12 @@ func (p *Poller) keepRoot(ctx context.Context, c *store.Check, np store.CheckPar
 		}
 		return
 	}
-	nc := *c
-	nc.Params = np
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if e := p.entries[c.ID]; e != nil && e.c == c {
+	// the console may have sent the checks again during the run
+	if e := p.entries[c.ID]; e != nil && e.c.Type == c.Type && e.c.Address == c.Address {
+		nc := *e.c
+		nc.Params.Root = np.Root
 		e.c, e.root = &nc, np.Root
 	}
 }

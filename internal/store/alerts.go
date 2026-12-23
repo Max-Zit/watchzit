@@ -449,6 +449,7 @@ type ProblemFilter struct {
 	Open       bool  // only open ones (else only resolved ones)
 	Suppressed bool  // include suppressed open problems
 	DeviceID   int64 // 0 = all
+	GroupID    int64 // devices of this group (0 = all)
 	Severity   string
 	Since      time.Time // resolved ones started after this
 	Limit      int
@@ -466,9 +467,9 @@ func (s *Store) Problems(ctx context.Context, f ProblemFilter) ([]*Problem, erro
 func (s *Store) problems(ctx context.Context, f ProblemFilter) ([]*Problem, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+problemCols+` FROM problems p JOIN devices d ON d.id=p.device_id LEFT JOIN checks c ON c.id=p.check_id
 		WHERE (p.resolved_at IS NULL) = $1 AND ($2 OR p.resolved_at IS NOT NULL OR p.suppressed='') AND ($3::bigint = 0 OR p.device_id=$3)
-		AND ($4 = '' OR p.severity=$4) AND (p.resolved_at IS NULL OR p.started_at >= $5)
+		AND ($4 = '' OR p.severity=$4) AND (p.resolved_at IS NULL OR p.started_at >= $5) AND ($7::bigint = 0 OR d.group_id=$7)
 		ORDER BY CASE WHEN p.resolved_at IS NULL THEN array_position(ARRAY['critical','warning','info'], p.severity) ELSE 0 END, p.started_at DESC LIMIT NULLIF($6::bigint, 0)`,
-		f.Open, f.Suppressed, f.DeviceID, f.Severity, f.Since, f.Limit)
+		f.Open, f.Suppressed, f.DeviceID, f.Severity, f.Since, f.Limit, f.GroupID)
 	if err != nil {
 		return nil, err
 	}

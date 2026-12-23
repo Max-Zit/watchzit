@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -163,11 +164,13 @@ func ldapAuthenticate(c LDAPSettings, bindPassword, username, password string) (
 		// list the user. Back to the service account, which may read them.
 		if err := conn.Bind(c.BindDN, bindPassword); err == nil {
 			f := "(|(member=" + ldap.EscapeFilter(e.DN) + ")(uniqueMember=" + ldap.EscapeFilter(e.DN) + ")(memberUid=" + ldap.EscapeFilter(a.Username) + "))"
-			if res, err := conn.Search(ldap.NewSearchRequest(c.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 500, 15, false, f, []string{"dn"}, nil)); err == nil {
-				for _, g := range res.Entries {
-					a.Groups = append(a.Groups, g.DN)
-				}
+			gs, err := groupSearch(conn, c.BaseDN, f)
+			if err != nil {
+				return nil, err
 			}
+			a.Groups = append(a.Groups, gs...)
+		} else if directoryDown(err) {
+			return nil, err
 		}
 	}
 	if c.NestedGroups {
@@ -175,22 +178,50 @@ func ldapAuthenticate(c LDAPSettings, bindPassword, username, password string) (
 		// other groups (LDAP_MATCHING_RULE_IN_CHAIN). Back to the service
 		// account, which may read groups.
 		if err := conn.Bind(c.BindDN, bindPassword); err == nil {
-			res, err := conn.Search(ldap.NewSearchRequest(c.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 500, 15, false,
-				"(member:1.2.840.113556.1.4.1941:="+ldap.EscapeFilter(e.DN)+")", []string{"dn"}, nil))
-			if err == nil {
-				seen := map[string]bool{}
-				for _, g := range a.Groups {
-					seen[strings.ToLower(g)] = true
-				}
-				for _, g := range res.Entries {
-					if !seen[strings.ToLower(g.DN)] {
-						a.Groups = append(a.Groups, g.DN)
-					}
+			gs, err := groupSearch(conn, c.BaseDN, "(member:1.2.840.113556.1.4.1941:="+ldap.EscapeFilter(e.DN)+")")
+			if err != nil {
+				return nil, err
+			}
+			seen := map[string]bool{}
+			for _, g := range a.Groups {
+				seen[strings.ToLower(g)] = true
+			}
+			for _, g := range gs {
+				if !seen[strings.ToLower(g)] {
+					a.Groups = append(a.Groups, g)
 				}
 			}
+		} else if directoryDown(err) {
+			return nil, err
 		}
 	}
 	return a, nil
+}
+
+// groupSearch lists the groups a filter finds, in pages (a directory answers
+// only so many at once). A directory that does not know the filter gives none;
+// one that did not answer completely is an error: taken as "in no group", it
+// would lower the user's role.
+func groupSearch(conn *ldap.Conn, base, filter string) ([]string, error) {
+	res, err := conn.SearchWithPaging(ldap.NewSearchRequest(base, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 15, false, filter, []string{"dn"}, nil), 500)
+	if err != nil {
+		if directoryDown(err) {
+			return nil, fmt.Errorf("the groups of the user cannot be read: %w", err)
+		}
+		return nil, nil
+	}
+	var out []string
+	for _, g := range res.Entries {
+		out = append(out, g.DN)
+	}
+	return out, nil
+}
+
+// directoryDown tells whether an LDAP error means that the directory did not
+// answer (completely), and not that it refused the request.
+func directoryDown(err error) bool {
+	return ldap.IsErrorAnyOf(err, ldap.ErrorNetwork, ldap.LDAPResultTimeLimitExceeded, ldap.LDAPResultSizeLimitExceeded, ldap.LDAPResultAdminLimitExceeded,
+		ldap.LDAPResultBusy, ldap.LDAPResultUnavailable)
 }
 
 // ldapSignIn tries the directory for a sign-in. ok is false when the

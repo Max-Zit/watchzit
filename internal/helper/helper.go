@@ -17,6 +17,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,6 +79,19 @@ const (
 type ServerInfo struct {
 	Version    string `json:"version"`
 	MgmtListen string `json:"mgmt_listen"`
+}
+
+// HealthURL is where this server asks its own console: on loopback, or on
+// the one address the console listens on.
+func (i ServerInfo) HealthURL() (string, error) {
+	host, port, err := net.SplitHostPort(i.MgmtListen)
+	if err != nil {
+		return "", err
+	}
+	if a, err := netip.ParseAddr(host); err != nil || a.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return "https://" + net.JoinHostPort(host, port) + "/login", nil
 }
 
 // Helper does the work. The fields let tests use a temporary root and a

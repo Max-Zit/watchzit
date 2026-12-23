@@ -77,9 +77,16 @@ func (s *Server) SendDueReport(ctx context.Context) error {
 		_ = s.store.Audit(ctx, "-", "server", "report.mail.failed", "settings", "availability report email failed: "+err.Error())
 		return err
 	}
-	m.Last = key
 	_ = s.store.Audit(ctx, "-", "server", "report.mail", "settings", "availability report "+key+" sent to "+m.To)
-	return s.store.SetSetting(ctx, settingReportMail, m)
+	var fresh ReportMail // keep settings saved while the mail went out
+	if err := s.store.GetSetting(ctx, settingReportMail, &fresh); err != nil {
+		return err
+	}
+	if fresh.Every != m.Every {
+		return nil // switched off, or another period: its own key decides
+	}
+	fresh.Last = key
+	return s.store.SetSetting(ctx, settingReportMail, fresh)
 }
 
 // mailReport builds and sends the report of a period.

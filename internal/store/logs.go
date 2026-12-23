@@ -60,9 +60,20 @@ func (s *Store) AddLogs(ctx context.Context, ms []LogMessage) error {
 		tag = append(tag, cutText(m.Tag, 100))
 		msg = append(msg, cutText(m.Message, 4000))
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO log_messages(at, device_id, source, kind, facility, severity, host, tag, message)
-		SELECT * FROM unnest($1::timestamptz[], $2::bigint[], $3::inet[], $4::text[], $5::smallint[], $6::smallint[], $7::text[], $8::text[], $9::text[])`,
-		at, dev, src, kind, fac, sev, host, tag, msg)
+	// a device removed since the receiver read the addresses: its messages
+	// stay, without a device
+	add := func() error {
+		_, err := s.db.Exec(ctx, `INSERT INTO log_messages(at, device_id, source, kind, facility, severity, host, tag, message)
+			SELECT t.at, (SELECT d.id FROM devices d WHERE d.id=t.dev), t.src, t.kind, t.fac, t.sev, t.host, t.tag, t.msg
+			FROM unnest($1::timestamptz[], $2::bigint[], $3::inet[], $4::text[], $5::smallint[], $6::smallint[], $7::text[], $8::text[], $9::text[])
+				WITH ORDINALITY AS t(at, dev, src, kind, fac, sev, host, tag, msg, n) ORDER BY t.n`,
+			at, dev, src, kind, fac, sev, host, tag, msg)
+		return err
+	}
+	err := add()
+	if isFK(err) { // removed at this very moment
+		err = add()
+	}
 	return err
 }
 

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -105,6 +106,9 @@ func sendMsg(ctx context.Context, ws *websocket.Conn, typ string, v any) error {
 	return ws.Write(wctx, websocket.MessageText, b)
 }
 
+// pingTimeout is how long the server may take to answer a ping.
+var pingTimeout = 90 * time.Second
+
 // session is one connection: hello, then reports and inventory.
 func (a *Agent) session(ctx context.Context) error {
 	cert, err := clientCert(a.key)
@@ -194,20 +198,39 @@ func (a *Agent) session(ctx context.Context) error {
 	invEvery := 24 * time.Hour
 	invTimer := time.NewTimer(5 * time.Second)
 	defer invTimer.Stop()
+	var pinging atomic.Bool
 	report := func() error {
 		r := a.Sample(sctx, services)
 		if len(processes) > 0 {
 			r.Processes = a.Procs(sctx, processes)
 		}
 		r.Events = a.Events(sctx)
-		return sendMsg(sctx, ws, proto.TypeReport, r)
+		if err := sendMsg(sctx, ws, proto.TypeReport, r); err != nil {
+			return err
+		}
+		// a connection that died without a word (a firewall lost its state)
+		// takes writes for many minutes: the server must answer
+		if pinging.CompareAndSwap(false, true) {
+			go func() {
+				defer pinging.Store(false)
+				pctx, pcancel := context.WithTimeout(sctx, pingTimeout)
+				defer pcancel()
+				if err := ws.Ping(pctx); err != nil && sctx.Err() == nil {
+					_ = ws.CloseNow() // the reader ends the session
+				}
+			}()
+		}
+		return nil
 	}
 	inventory := func() error {
 		cctx, ccancel := context.WithTimeout(sctx, 2*time.Minute)
 		inv := a.Collect(cctx)
 		ccancel()
-		a.lastInventory = time.Now()
-		return sendMsg(sctx, ws, proto.TypeInventory, inv)
+		err := sendMsg(sctx, ws, proto.TypeInventory, inv)
+		if err == nil {
+			a.lastInventory = time.Now()
+		}
+		return err
 	}
 	for {
 		select {

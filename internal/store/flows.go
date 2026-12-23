@@ -111,7 +111,7 @@ func (s *Store) FlowTops(ctx context.Context, f FlowFilter, by string, limit int
 		cols = `NULL::inet, NULL::inet, 0, 0, COALESCE(device_id, 0), exporter`
 	}
 	args = append(args, limit)
-	rows, err := s.db.Query(ctx, `SELECT `+cols+`, sum(bytes)::bigint, sum(packets)::bigint FROM flow_minutes WHERE `+where+
+	rows, err := s.db.Query(ctx, `SELECT `+cols+`, LEAST(sum(bytes), 9223372036854775807)::bigint, LEAST(sum(packets), 9223372036854775807)::bigint FROM flow_minutes WHERE `+where+
 		` GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 7 DESC LIMIT $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
 		return nil, err
@@ -141,7 +141,7 @@ func (s *Store) FlowTops(ctx context.Context, f FlowFilter, by string, limit int
 // FlowTotal is all traffic in the range.
 func (s *Store) FlowTotal(ctx context.Context, f FlowFilter) (bytes, packets int64, err error) {
 	where, args := f.where()
-	err = s.db.QueryRow(ctx, `SELECT COALESCE(sum(bytes),0)::bigint, COALESCE(sum(packets),0)::bigint FROM flow_minutes WHERE `+where, args...).Scan(&bytes, &packets)
+	err = s.db.QueryRow(ctx, `SELECT LEAST(COALESCE(sum(bytes),0), 9223372036854775807)::bigint, LEAST(COALESCE(sum(packets),0), 9223372036854775807)::bigint FROM flow_minutes WHERE `+where, args...).Scan(&bytes, &packets)
 	return
 }
 
@@ -149,7 +149,7 @@ func (s *Store) FlowTotal(ctx context.Context, f FlowFilter) (bytes, packets int
 func (s *Store) FlowRate(ctx context.Context, f FlowFilter, step time.Duration) (map[int64]int64, error) {
 	where, args := f.where()
 	args = append(args, int64(step/time.Second))
-	rows, err := s.db.Query(ctx, `SELECT (floor(extract(epoch FROM at) / $`+strconv.Itoa(len(args))+`) * $`+strconv.Itoa(len(args))+`)::bigint, sum(bytes)::bigint
+	rows, err := s.db.Query(ctx, `SELECT (floor(extract(epoch FROM at) / $`+strconv.Itoa(len(args))+`) * $`+strconv.Itoa(len(args))+`)::bigint, LEAST(sum(bytes), 9223372036854775807)::bigint
 		FROM flow_minutes WHERE `+where+` GROUP BY 1`, args...)
 	if err != nil {
 		return nil, err

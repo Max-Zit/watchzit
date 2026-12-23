@@ -32,14 +32,14 @@
       {{end}}{{end}}
     </fieldset>
     <p class="small muted">{{.T "Valid for %d days. You can end it any time under Settings → FullZit connections." $d.Days}}</p>
-    {{if eq $d.Confirm "code"}}<label>{{.T "Code from the app"}}<input name="confirm" required inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" class="code"></label>
+    {{if $d.SelfSSO}}<div class="flash err">{{template "icon" "alert"}}<span>{{.T "You signed in through the FullZit that asks, so this sign-in cannot confirm it. Sign in with a local administrator account of WatchZit to allow it the first time."}}</span></div>
+    {{else if eq $d.Confirm "code"}}<label>{{.T "Code from the app"}}<input name="confirm" required inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" class="code"></label>
     {{else if eq $d.Confirm "password"}}<label>{{.T "Your password"}}<input type="password" name="confirm" required autocomplete="current-password"></label>
     {{else if eq $d.Confirm "ldap"}}<label>{{.T "Your directory password"}}<input type="password" name="confirm" required autocomplete="current-password"></label>
-    {{else if $d.SelfSSO}}<div class="flash err">{{template "icon" "alert"}}<span>{{.T "You signed in through the FullZit that asks, so this sign-in cannot confirm it. Sign in with a local administrator account of WatchZit to allow it the first time."}}</span></div>
     {{else if $d.Fresh}}<p class="small muted">{{.T "You signed in with single sign-on a moment ago; that confirms it."}}</p>
     {{else}}<p class="small">{{.T "To confirm, sign in again with single sign-on and press Allow within 5 minutes."}} <a class="btn secondary sm" href="{{$d.Again}}">{{.T "Sign in again with single sign-on"}}</a></p>{{end}}
     <div class="row">
-      {{if or (ne $d.Confirm "sso") $d.Fresh}}<button class="primary" name="action" value="allow">{{template "icon" "check"}}{{.T "Allow"}}</button>{{end}}
+      {{if and (not $d.SelfSSO) (or (ne $d.Confirm "sso") $d.Fresh)}}<button class="primary" name="action" value="allow">{{template "icon" "check"}}{{.T "Allow"}}</button>{{end}}
       <button class="secondary" name="action" value="cancel" formnovalidate>{{.T "Cancel"}}</button>
     </div>
   </form>

@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/max-zit/watchzit/internal/store"
 )
 
 // Sample is one measured value of a series.
@@ -154,11 +156,8 @@ func (d *DB) Run(ctx context.Context) {
 // rollups and removes data past its retention.
 func (d *DB) Maintain(ctx context.Context) error {
 	now := d.now().UTC()
-	if err := d.ensurePartitions(ctx, now); err != nil {
+	if err := d.partitions(ctx, now); err != nil {
 		return err
-	}
-	if err := d.compact(ctx, now); err != nil {
-		return fmt.Errorf("pack hours: %w", err)
 	}
 	if err := d.rollup(ctx, now, tier5m); err != nil {
 		return fmt.Errorf("5-minute rollup: %w", err)
@@ -167,6 +166,40 @@ func (d *DB) Maintain(ctx context.Context) error {
 		return fmt.Errorf("hourly rollup: %w", err)
 	}
 	return d.expire(ctx, now)
+}
+
+// partitions makes the coming hour partitions and packs the closed ones. Both
+// need the whole table for a moment: while a console backup reads it, that
+// would hold up every write and graph behind them, so they wait for the next
+// round (new samples go to the default partition).
+func (d *DB) partitions(ctx context.Context, now time.Time) error {
+	conn, err := d.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	var free bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, int64(store.PartitionLock)).Scan(&free); err != nil {
+		return err
+	}
+	if !free {
+		d.log.Debug("hour partitions wait for the running backup")
+		return nil
+	}
+	defer func() {
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(uctx, `SELECT pg_advisory_unlock($1)`, int64(store.PartitionLock)); err != nil {
+			_ = conn.Conn().Close(uctx) // its end releases the lock
+		}
+	}()
+	if err := d.ensurePartitions(ctx, now); err != nil {
+		return err
+	}
+	if err := d.compact(ctx, now); err != nil {
+		return fmt.Errorf("pack hours: %w", err)
+	}
+	return nil
 }
 
 func partName(h time.Time) string { return "samples_hot_p" + h.UTC().Format("2006010215") }

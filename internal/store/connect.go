@@ -28,7 +28,9 @@ const connectCodeLife = 2 * time.Minute
 // connectDays is how long the tokens of a connection are valid.
 const connectDays = 365
 
-// connectLock serializes everything that changes connections or their codes.
+// connectLock serializes everything that changes connections or their codes,
+// and what takes them from an account (a new password, a demotion …). It
+// comes before every row lock.
 const connectLock = 7315520641
 
 // ErrConnectCode is the one answer to every wrong exchange.
@@ -54,6 +56,7 @@ func ConnectDays(source string) int {
 // ConnectRequest is what an administrator allowed.
 type ConnectRequest struct {
 	Approver    int64
+	Session     string // the hash of the approver's session
 	RedirectURI string
 	Origin      string // https://host[:port]
 	Host        string
@@ -62,19 +65,40 @@ type ConnectRequest struct {
 	Ops         bool   // which may also start network actions
 }
 
-// NewConnectCode stores an allowed request and returns its one-time code.
+// NewConnectCode stores an allowed request and returns its one-time code
+// (ErrNotFound: the approver may not allow it any more).
 // Nothing else changes before the exchange.
 func (s *Store) NewConnectCode(ctx context.Context, q ConnectRequest) (string, error) {
 	if q.Origin == "" || q.Host == "" || q.RedirectURI == "" || q.Challenge == "" || q.Ops && !q.Actions {
 		return "", errors.New("incomplete connect request")
 	}
 	code, now := auth.RandomToken(32), s.now()
-	if _, err := s.db.Exec(ctx, `DELETE FROM connect_codes WHERE expires_at < $1`, now.Add(-time.Hour)); err != nil {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
 		return "", err
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO connect_codes(code_hash, approver, redirect_uri, origin, host, challenge, actions, ops, created_at, expires_at)
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockConnections(ctx, tx); err != nil {
+		return "", err
+	}
+	// confirming takes a moment: the account may have been reset, demoted or
+	// signed out meanwhile
+	var ok bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN sessions s ON s.user_id=u.id WHERE u.id=$1 AND u.role='admin' AND NOT u.disabled AND s.token_hash=$2)`, q.Approver, q.Session).Scan(&ok); err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM connect_codes WHERE expires_at < $1`, now.Add(-time.Hour)); err != nil {
+		return "", err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO connect_codes(code_hash, approver, redirect_uri, origin, host, challenge, actions, ops, created_at, expires_at)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, hashConnectCode(code), q.Approver, q.RedirectURI, q.Origin, q.Host, q.Challenge, q.Actions, q.Ops, now, now.Add(connectCodeLife))
-	return code, err
+	if err != nil {
+		return "", err
+	}
+	return code, tx.Commit(ctx)
 }
 
 // Exchange is a finished exchange. The tokens are returned once.
@@ -92,6 +116,8 @@ type Exchange struct {
 // ExchangeConnectCode turns a code into tokens. Everything wrong is
 // ErrConnectCode. A code used again within its life also ends the
 // connection it made, because somebody else has it too: ended names its host.
+// With a right code whose approver is no administrator any more, x tells
+// which request it was.
 func (s *Store) ExchangeConnectCode(ctx context.Context, code, verifier, redirectURI string) (x *Exchange, ended string, err error) {
 	h := hashConnectCode(code)
 	// an unknown code takes no lock: anybody may send one
@@ -149,7 +175,7 @@ func (s *Store) ExchangeConnectCode(ctx context.Context, code, verifier, redirec
 	var source string
 	err = tx.QueryRow(ctx, `SELECT username, source FROM users WHERE id=$1 AND role='admin' AND NOT disabled FOR SHARE`, q.Approver).Scan(&x.Approver, &source)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", ErrConnectCode
+		return x, "", ErrConnectCode
 	}
 	if err != nil {
 		return nil, "", err
@@ -329,6 +355,21 @@ func (s *Store) AdminEmails(ctx context.Context, except int64) ([]string, error)
 // (any more): only an administrator can allow them, so they do not come
 // back with a later promotion either.
 func endDemoted(ctx context.Context, tx pgx.Tx, userID int64) error {
-	_, err := tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id=$1 AND kind<>'' AND NOT EXISTS(SELECT 1 FROM users WHERE id=$1 AND role='admin')`, userID)
-	return err
+	for _, q := range []string{`DELETE FROM connect_codes WHERE approver=$1`, `DELETE FROM api_tokens WHERE user_id=$1 AND kind<>''`} {
+		if _, err := tx.Exec(ctx, q+` AND NOT EXISTS(SELECT 1 FROM users WHERE id=$1 AND role='admin')`, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// endTokens takes all API tokens of an account and the connections it
+// allowed that are not exchanged yet. The caller holds lockConnections.
+func endTokens(ctx context.Context, tx pgx.Tx, userID int64) error {
+	for _, q := range []string{`DELETE FROM connect_codes WHERE approver=$1`, `DELETE FROM api_tokens WHERE user_id=$1`} {
+		if _, err := tx.Exec(ctx, q, userID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
