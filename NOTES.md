@@ -332,6 +332,9 @@ Written by the PassZit routine (`maxzit-passzit`, repo `C:\Users\Mili\Ai\passzit
 
 - **Open:** network actions on a real Cisco IOS device (none in the lab).
 
+- **Next version (Stefan 2026-12-23):** reliability and security fixes from an outside code analysis of 1.13.0, 26 items checked in the code; the list is in the private file qa-lab/watchzit/watchzit-1.14-plan.md (move it here when the fixes are released).
+
+
 - **DONE in 1.13.0 — CONNECT v1 (Stefan 2026-12-22 "Da, uključi").** Connect FullZit with one click instead of copied API tokens (authorization code + PKCE). **Only valid text: fullzit/docs/api-requests/connect-v1.md (FINAL)**, the same in all six products; checked against our code, no rule that cannot be kept. New here:
   - `GET /api/v1/connect`, `GET/POST /connect`, `POST /api/v1/connect/token`, `DELETE /api/v1/connect`; page Settings → FullZit connections; notice to the other administrators for a new address.
   - The session cookie stays SameSite=Strict → small fixed page that opens /connect again (`b=1`). `form-action` with the checked origin on this page only.
