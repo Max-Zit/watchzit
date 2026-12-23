@@ -184,12 +184,35 @@ func (p *Poller) swapCheck(c, nc *store.Check) {
 }
 
 // tellMoved adds the index a collector found for a check's interface or
-// storage to its result, until the console has sent it back.
+// storage, or the spanning tree root it saw, to its result, until the console
+// has sent it back.
 func (p *Poller) tellMoved(c *store.Check, o *outcome) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if e := p.entries[c.ID]; e != nil && e.index != 0 {
 		o.name, _ = indexOf(c)
 		o.index = e.index
+	}
+	if e := p.entries[c.ID]; e != nil {
+		o.root = e.root
+	}
+}
+
+// keepRoot remembers the root bridge a spanning tree check saw, so the next
+// run compares with it: in the database, or on a collector in memory and
+// with the results (tellMoved).
+func (p *Poller) keepRoot(ctx context.Context, c *store.Check, np store.CheckParams) {
+	if p.store != nil {
+		if _, err := p.store.SetCheckRoot(ctx, c.ID, np.Root); err != nil {
+			p.log.Warn("poller: cannot save the root bridge of a check", "check", c.ID, "err", err)
+		}
+		return
+	}
+	nc := *c
+	nc.Params = np
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if e := p.entries[c.ID]; e != nil && e.c == c {
+		e.c, e.root = &nc, np.Root
 	}
 }

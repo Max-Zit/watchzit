@@ -179,7 +179,7 @@ func (s *Store) SetPassword(ctx context.Context, userID int64, password string, 
 	if err == nil && mustChange {
 		// an administrator's reset (the account may be in wrong hands): its
 		// API tokens stop too
-		_, err = s.db.Exec(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, userID)
+		_, err = s.db.Exec(ctx, `WITH c AS (DELETE FROM connect_codes WHERE approver=$1) DELETE FROM api_tokens WHERE user_id=$1`, userID)
 	}
 	return err
 }
@@ -210,12 +210,15 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, displayName, role stri
 	if admins == 0 {
 		return errors.New("at least one enabled administrator must remain")
 	}
+	if err := endDemoted(ctx, tx, id); err != nil {
+		return err
+	}
 	if disabled {
 		// a disabled account keeps no way in: sessions and API tokens end
 		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, id); err != nil {
+		if _, err := tx.Exec(ctx, `WITH c AS (DELETE FROM connect_codes WHERE approver=$1) DELETE FROM api_tokens WHERE user_id=$1`, id); err != nil {
 			return err
 		}
 	}
@@ -330,7 +333,7 @@ func (s *Store) ResetTwoFactor(ctx context.Context, userID int64) error {
 	if _, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, userID); err != nil {
+	if _, err = tx.Exec(ctx, `WITH c AS (DELETE FROM connect_codes WHERE approver=$1) DELETE FROM api_tokens WHERE user_id=$1`, userID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -373,7 +376,12 @@ func (s *Store) UpsertDirectoryUser(ctx context.Context, d DirectoryUser) (*User
 	case err == nil && source != d.Source:
 		return nil, ErrOtherSource
 	case err == nil:
-		_, err = s.db.Exec(ctx, `UPDATE users SET display_name=$2, email=$3, role=$4 WHERE id=$1`, id, display, email, d.Role)
+		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2, email=$3, role=$4 WHERE id=$1`, id, display, email, d.Role); err != nil {
+				return err
+			}
+			return endDemoted(ctx, tx, id)
+		})
 	case errors.Is(err, pgx.ErrNoRows):
 		// no password of its own: the directory checks it
 		err = s.db.QueryRow(ctx, `INSERT INTO users(username, display_name, email, password_hash, role, source) VALUES($1,$2,$3,'!',$4,$5)

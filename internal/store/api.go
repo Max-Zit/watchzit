@@ -22,7 +22,9 @@ type APIToken struct {
 	UserID    int64
 	Name      string
 	Role      string
-	Ops       bool // may start network actions
+	Ops       bool   // may start network actions
+	Kind      string // TokenRead or TokenAction of a FullZit connection; "" = made by hand
+	ConnID    int64  // its connection
 	CreatedAt time.Time
 	ExpiresAt *time.Time
 	LastUsed  *time.Time
@@ -89,7 +91,7 @@ func (s *Store) checkAPIToken(ctx context.Context, userID int64, name, role stri
 	}
 	var userRole, source string
 	var n int
-	if err := s.db.QueryRow(ctx, `SELECT role, source, (SELECT count(*) FROM api_tokens WHERE user_id=$1) FROM users WHERE id=$1`, userID).
+	if err := s.db.QueryRow(ctx, `SELECT role, source, (SELECT count(*) FROM api_tokens WHERE user_id=$1 AND kind='') FROM users WHERE id=$1`, userID).
 		Scan(&userRole, &source, &n); err != nil {
 		return "", "", notFound(err)
 	}
@@ -147,7 +149,7 @@ func (s *Store) createAPIToken(ctx context.Context, userID int64, name, role str
 
 // APITokens lists a user's tokens.
 func (s *Store) APITokens(ctx context.Context, userID int64) ([]APIToken, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, user_id, name, role, ops, created_at, expires_at, last_used, last_ip FROM api_tokens WHERE user_id=$1 ORDER BY created_at DESC`, userID)
+	rows, err := s.db.Query(ctx, `SELECT id, user_id, name, role, ops, created_at, expires_at, last_used, last_ip, kind FROM api_tokens WHERE user_id=$1 ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +157,7 @@ func (s *Store) APITokens(ctx context.Context, userID int64) ([]APIToken, error)
 	var out []APIToken
 	for rows.Next() {
 		var t APIToken
-		if err := rows.Scan(&t.ID, &t.UserID, &t.Name, &t.Role, &t.Ops, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.LastIP); err != nil {
+		if err := rows.Scan(&t.ID, &t.UserID, &t.Name, &t.Role, &t.Ops, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.LastIP, &t.Kind); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -178,8 +180,8 @@ func (s *Store) UserByAPIToken(ctx context.Context, token, ip string) (*User, *A
 		return nil, nil, ErrBadToken
 	}
 	var t APIToken
-	err := s.db.QueryRow(ctx, `SELECT id, user_id, name, role, ops, created_at, expires_at FROM api_tokens WHERE token_hash=$1`, auth.HashToken("api", token)).
-		Scan(&t.ID, &t.UserID, &t.Name, &t.Role, &t.Ops, &t.CreatedAt, &t.ExpiresAt)
+	err := s.db.QueryRow(ctx, `SELECT id, user_id, name, role, ops, created_at, expires_at, kind, COALESCE(connection_id, 0) FROM api_tokens WHERE token_hash=$1`, auth.HashToken("api", token)).
+		Scan(&t.ID, &t.UserID, &t.Name, &t.Role, &t.Ops, &t.CreatedAt, &t.ExpiresAt, &t.Kind, &t.ConnID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, ErrBadToken
 	}
@@ -187,7 +189,7 @@ func (s *Store) UserByAPIToken(ctx context.Context, token, ip string) (*User, *A
 		return nil, nil, err
 	}
 	u, err := s.UserByID(ctx, t.UserID)
-	if err != nil || u.Disabled {
+	if err != nil || u.Disabled || t.Kind != "" && !u.IsAdmin() {
 		return nil, nil, ErrBadToken
 	}
 	if t.ExpiresAt != nil && s.now().After(*t.ExpiresAt) {

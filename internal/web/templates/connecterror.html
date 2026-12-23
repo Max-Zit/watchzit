@@ -1,0 +1,5 @@
+{{if .User}}{{template "app" .}}{{else}}{{template "guest" .}}{{end}}
+{{define "content"}}
+<h1>{{.T "Connect FullZit"}}</h1>
+<p><a href="/">{{.T "Back to the overview"}}</a></p>
+{{end}}

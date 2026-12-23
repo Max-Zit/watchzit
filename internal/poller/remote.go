@@ -46,6 +46,8 @@ type RemoteResult struct {
 	// whether that is another interface (store.InterfaceTaken)
 	IfAt  string `json:"if_at,omitempty"`
 	IfMAC string `json:"if_mac,omitempty"`
+	// or a spanning tree check saw another root bridge than the console sent
+	Root string `json:"root,omitempty"`
 }
 
 // RemoteResults is a batch of runs.
@@ -94,6 +96,14 @@ func (p *Poller) SetRemote(cfg RemoteConfig) {
 			if e.c.IntervalS != c.IntervalS {
 				e.next = now
 			}
+			if e.root == c.Params.Root || e.c.Type != c.Type || e.c.Address != c.Address {
+				e.root = "" // the console has it, or this is another switch
+			}
+			if e.root != "" { // sent before our result arrived: ours is newer
+				nc := *c
+				nc.Params.Root = e.root
+				c = &nc
+			}
 			e.c, e.index = c, 0
 			continue
 		}
@@ -134,7 +144,7 @@ func (p *Poller) sendLoop(ctx context.Context, results <-chan outcome) {
 				flush()
 				return
 			}
-			batch = append(batch, RemoteResult{Result: o.res, Samples: o.samples, Index: o.index, Name: o.name, IfAt: o.ifAt, IfMAC: o.ifMAC})
+			batch = append(batch, RemoteResult{Result: o.res, Samples: o.samples, Index: o.index, Name: o.name, IfAt: o.ifAt, IfMAC: o.ifMAC, Root: o.root})
 			p.done(o.res.CheckID)
 			if len(batch) >= 200 {
 				flush()

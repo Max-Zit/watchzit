@@ -16,6 +16,17 @@
 <p>Yanlış, iptal edilmiş veya süresi dolmuş bir belirteç, nedenini belirten bir başlıkla <code>401</code> alır: <code>WWW-Authenticate: Bearer error="invalid_token"</code> veya bitiş tarihi geçmiş bir belirteç için <code>error="expired_token"</code> (yeni bir tane oluşturun). Belirteçsiz bir istek <code>WWW-Authenticate: Bearer</code> alır. Başarısız belirteçler başarısız girişler gibi sayılır ve adresi bir süreliğine engeller (<code>Retry-After</code> ile <code>429</code>).</p>
 <p><b>Güvenilir API istemcileri</b> (<a href="/settings/security#trusted-api">Ayarlar → Giriş ve güvenlik</a>), API'yi kullanan sistemlerin (örneğin merkezi bir konsolun) tek adresleridir: başarısız belirteçleri adresi asla engellemez, böylece tek bir hatalı belirteç aynı adresin arkasında çalışan kişileri dışarıda bırakamaz. Bunun yerine böyle bir adresten dakikada en fazla 30 başarısız belirtece yanıt verilir; sonraki istekler dakika bitene kadar <code>429</code> alır. Bu adreslerden tarayıcıda yapılan girişler her zamanki gibi korunur.</p>
 
+<h2 id="connect">FullZit'i tek tıklamayla bağlama</h2>
+<p>Tüm Zit ürünlerinin merkezi konsolu olan FullZit için elle belirteç oluşturmak gerekmez: FullZit ve WatchZit belirteçleri kendileri değiştirir.</p>
+<ol>
+  <li>FullZit'te bu WatchZit için <b>Bağlan</b>'a basın. Tarayıcınız burada <b>FullZit'i bağla</b> sayfasını açar (yalnızca yöneticiler; oturumunuz kapalıysa önce giriş yapın).</li>
+  <li>İlk seferinde <b>FullZit'inizin adresini</b> kendi adres çubuğunda göründüğü gibi yazın. Herkes size kendi adresini içeren bir bağlantıyla bu sayfayı gönderebilir; WatchZit yalnızca yazdığınız adres erişim isteyen adres olduğunda devam eder. Daha sonra adresi tanır ve gösterir.</li>
+  <li>Neler yapabileceğini seçin. <b>Okuma</b> her zaman dahildir. <b>İşlem yapma</b> sorunları üstlenmesine, bakımı başlatıp bitirmesine, yapılandırma değişikliklerini (gizli veriler maskeli) ve port yönlendirmelerini okumasına izin verir, başka bir şeye değil. <b>Ağ işlemleri başlatma</b> her seferinde kapalıdır; konsolun (<a href="/settings/security#net-ops">Ayarlar → Giriş ve güvenlik</a>) ve her cihazın da izin vermesi gerekir.</li>
+  <li>Kimlik doğrulama uygulamanızdaki bir kodla (veya parolanızla ya da son 5 dakikadaki bir çoklu oturum açmayla) onaylayın ve <b>İzin ver</b>'e basın. <b>İptal</b> FullZit'e hiçbir şey vermez. Aynı FullZit üzerinden giriş yapan bir hesap ilk seferinde izin veremez: yerel bir yönetici kullanın.</li>
+</ol>
+<p>Bağlantı 365 gün, bir dizin veya çoklu oturum açma hesabı izin verdiyse 90 gün geçerlidir. Yenilemek için FullZit'te yeniden <b>Bağlan</b>'a basın. İzin veren yönetici devre dışı bırakılırsa, artık yönetici değilse ya da başka bir yönetici ona yeni parola verir veya iki adımlı girişini sıfırlarsa daha erken sona erer; o zaman yeniden bağlayın.</p>
+<p><a href="/settings/fullzit">Ayarlar → FullZit bağlantıları</a> her bağlantıyı haklarıyla, kimin izin verdiğiyle, ne zamana kadar geçerli olduğu ve en son ne zaman kullanıldığıyla gösterir. <b>Bağlantıyı sonlandır</b> her şeyi hemen geri alır. Yeni bir adres bağlandığında diğer yöneticiler konsolda bir bildirim görür ve bir posta sunucusu ayarlıysa e-posta alır. Her adım denetim günlüğündedir.</p>
+
 <h2 id="endpoints">Uç noktalar</h2>
 <table>
   <tr><th>İstek</th><th>Yanıt</th></tr>

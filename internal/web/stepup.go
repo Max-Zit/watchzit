@@ -56,9 +56,12 @@ func stepKind(u *store.User) string {
 }
 
 // freshSignIn: the session started within stepUpFresh.
-func (s *Server) freshSignIn(r *http.Request) bool {
+func (s *Server) freshSignIn(r *http.Request) bool { return s.signedInWithin(r, stepUpFresh) }
+
+// signedInWithin: the session started less than d ago.
+func (s *Server) signedInWithin(r *http.Request, d time.Duration) bool {
 	x := sessionFrom(r)
-	return x != nil && s.now().Sub(x.CreatedAt) < stepUpFresh
+	return x != nil && s.now().Sub(x.CreatedAt) < d
 }
 
 // stepCounter counts wrong confirmations per session in memory. An entry

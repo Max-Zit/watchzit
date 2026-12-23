@@ -16,6 +16,17 @@
 <p>Pogrešan, opozvan ili istekao token dobija <code>401</code> sa zaglavljem koje kaže zašto: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, ili <code>error="expired_token"</code> za token kome je prošao datum važenja (napravite novi). Zahtev bez tokena dobija <code>WWW-Authenticate: Bearer</code>. Neuspeli tokeni se računaju kao neuspele prijave i na neko vreme blokiraju adresu (<code>429</code> sa <code>Retry-After</code>).</p>
 <p><b>Pouzdani API klijenti</b> (<a href="/settings/security#trusted-api">Podešavanja → Prijava i bezbednost</a>) su pojedinačne adrese sistema koji koriste API, na primer centralne konzole: njihovi neuspeli tokeni nikad ne blokiraju adresu, pa jedan loš token ne može da zaključa ljude koji rade iza iste adrese. Umesto toga, sa takve adrese se odgovara na najviše 30 neuspelih tokena u minutu; sledeći zahtevi dobijaju <code>429</code> dok minut ne istekne. Prijave u pregledaču sa ovih adresa zaštićene su kao i obično.</p>
 
+<h2 id="connect">Povezivanje FullZit-a jednim klikom</h2>
+<p>FullZit-u, centralnoj konzoli za sve Zit proizvode, ne treba ručno napravljen token: on i WatchZit sami razmene tokene.</p>
+<ol>
+  <li>U FullZit-u pritisnite <b>Poveži</b> na ovom WatchZit-u. Pregledač ovde otvara stranicu <b>Povezivanje FullZit-a</b> (samo za administratore; prvo se prijavite ako niste prijavljeni).</li>
+  <li>Prvi put <b>upišite adresu svog FullZit-a</b> onako kako stoji u njegovoj adresnoj traci. Bilo ko može da vam pošalje link do ove stranice sa svojom adresom; WatchZit nastavlja samo kad je ono što upišete baš adresa koja traži pristup. Kasnije je poznaje i prikazuje.</li>
+  <li>Izaberite šta sme da radi. <b>Čitanje</b> je uvek uključeno. <b>Izvršavanje akcija</b> mu dozvoljava da potvrđuje probleme, pokreće i završava održavanje i čita promene konfiguracije (tajne su sakrivene) i prosleđene portove, i ništa drugo. <b>Pokretanje mrežnih akcija</b> je svaki put isključeno; moraju da ih dozvole i konzola (<a href="/settings/security#net-ops">Podešavanja → Prijava i bezbednost</a>) i svaki uređaj.</li>
+  <li>Potvrdite kodom iz aplikacije za autentifikaciju (ili lozinkom, ili jedinstvenom prijavom u poslednjih 5 minuta) i pritisnite <b>Dozvoli</b>. Uz <b>Otkaži</b> FullZit ne dobija ništa. Nalog koji se prijavljuje preko tog istog FullZit-a ne može da ga dozvoli prvi put: koristite lokalnog administratora.</li>
+</ol>
+<p>Veza važi 365 dana, ili 90 dana ako ju je dozvolio nalog iz direktorijuma ili jedinstvene prijave. Za obnovu ponovo pritisnite <b>Poveži</b> u FullZit-u. Prestaje ranije ako je administrator koji ju je dozvolio onemogućen, više nije administrator, ili mu drugi administrator postavi novu lozinku ili resetuje dvofaktorsku prijavu; tada povežite ponovo.</p>
+<p><a href="/settings/fullzit">Podešavanja → FullZit veze</a> prikazuje svaku vezu sa pravima, ko ju je dozvolio, do kada važi i kada je poslednji put korišćena. <b>Prekini vezu</b> odmah oduzima sve. Kad se poveže nova adresa, ostali administratori vide obaveštenje u konzoli i dobijaju e-mail ako je podešen server za poštu. Svaki korak je u dnevniku revizije.</p>
+
 <h2 id="endpoints">Pozivi</h2>
 <table>
   <tr><th>Zahtev</th><th>Odgovor</th></tr>

@@ -50,6 +50,24 @@ func TestRemoteInterfaceRenumbered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sw, err := snmp.NewTestAgent("pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sw.Close()
+	snmpmon.LoadTestSwitch(sw)
+	swProf, err := e.st.CreateSNMPProfile(ctx, store.SNMPProfileInput{Name: "switch", Version: 2, Port: int(sw.Addr().Port()), Community: "pub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	swID, err := e.st.CreateDevice(ctx, store.DeviceInput{Name: "site-switch", Address: "127.0.0.1", SNMP: swProf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stp, err := e.st.CreateCheck(ctx, swID, store.CheckInput{Type: store.CheckSNMPSTP, IntervalS: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
 	gone, err := e.st.CreateCheck(ctx, id, store.CheckInput{Type: store.CheckSNMPIf, Params: store.CheckParams{IfIndex: 2, IfName: "sfp9"}, IntervalS: 10})
 	if err != nil {
 		t.Fatal(err)
@@ -74,6 +92,7 @@ func TestRemoteInterfaceRenumbered(t *testing.T) {
 	coll := itoa64(cfg.DeviceID)
 	c.post("/devices/"+coll+"/collector", "role", "on")
 	c.post("/devices/"+itoa64(id)+"/collector", "collector", coll)
+	c.post("/devices/"+itoa64(swID)+"/collector", "collector", coll)
 	a := &agent.Agent{Dir: dir, Cfg: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Sample: func(context.Context, []string) *proto.Report {
 			return &proto.Report{Time: time.Now().UTC(), CPU: 1, MemTotal: 1 << 30}
@@ -91,6 +110,10 @@ func TestRemoteInterfaceRenumbered(t *testing.T) {
 	waitFor(t, "the new row of the disk", func() bool {
 		x, err := e.st.CheckByID(ctx, disk)
 		return err == nil && x.Status == store.StatusUp && x.Params.Index == 7 && x.Params.IfIndex == 0
+	})
+	waitFor(t, "the root bridge from the collector", func() bool {
+		x, err := e.st.CheckByID(ctx, stp)
+		return err == nil && x.Status == store.StatusUp && x.Params.Root != ""
 	})
 	// the other one is gone: what the collector read is another interface
 	waitFor(t, "the interface that is gone", func() bool {

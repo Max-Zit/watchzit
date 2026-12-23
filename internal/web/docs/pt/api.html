@@ -16,6 +16,17 @@
 <p>Um token errado, revogado ou expirado recebe <code>401</code> com um cabeçalho que indica o motivo: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, ou <code>error="expired_token"</code> para um token que passou a data de fim (crie um novo). Um pedido sem token recebe <code>WWW-Authenticate: Bearer</code>. Os tokens falhados contam como inícios de sessão falhados e bloqueiam o endereço durante algum tempo (<code>429</code> com <code>Retry-After</code>).</p>
 <p>Os <b>clientes de API de confiança</b> (<a href="/settings/security#trusted-api">Configurações → Início de sessão e segurança</a>) são endereços únicos de sistemas que usam a API, como uma consola central: os seus tokens falhados nunca bloqueiam o endereço, pelo que um token errado não pode bloquear as pessoas que trabalham atrás do mesmo endereço. Em vez disso, são respondidos no máximo 30 tokens falhados por minuto a partir de um endereço destes; os pedidos seguintes recebem <code>429</code> até o minuto terminar. Os inícios de sessão no browser a partir destes endereços são protegidos como habitualmente.</p>
 
+<h2 id="connect">Ligar o FullZit com um clique</h2>
+<p>O FullZit, a consola central de todos os produtos Zit, não precisa de um token criado à mão: o FullZit e o WatchZit trocam os tokens entre si.</p>
+<ol>
+  <li>No FullZit, prima <b>Ligar</b> neste WatchZit. O navegador abre aqui a página <b>Ligar o FullZit</b> (só para administradores; inicie sessão primeiro, se necessário).</li>
+  <li>Da primeira vez, <b>escreva o endereço do seu FullZit</b> tal como aparece na respetiva barra de endereço. Qualquer pessoa lhe pode enviar uma ligação para esta página com um endereço próprio; o WatchZit só continua se o que escrever for o endereço que faz o pedido. Depois já conhece o endereço e mostra-o.</li>
+  <li>Escolha o que pode fazer. <b>Ler</b> está sempre incluído. <b>Executar ações</b> permite-lhe reconhecer problemas, iniciar e terminar manutenções e ler alterações de configuração (segredos ocultos) e redirecionamentos de portas, nada mais. <b>Iniciar ações de rede</b> está desligado de cada vez; a consola (<a href="/settings/security#net-ops">Configurações → Início de sessão e segurança</a>) e cada dispositivo também têm de as permitir.</li>
+  <li>Confirme com um código da sua aplicação de autenticação (ou a sua palavra-passe, ou um início de sessão único dos últimos 5 minutos) e prima <b>Permitir</b>. <b>Cancelar</b> não dá nada ao FullZit. Uma conta que inicia sessão através desse mesmo FullZit não o pode permitir da primeira vez: use um administrador local.</li>
+</ol>
+<p>A ligação é válida por 365 dias, ou 90 dias se foi permitida por uma conta de diretório ou de início de sessão único. Para a renovar, prima <b>Ligar</b> novamente no FullZit. Termina mais cedo se o administrador que a permitiu for desativado, deixar de ser administrador ou receber de outro administrador uma nova palavra-passe ou uma reposição do segundo fator; nesse caso, ligue de novo.</p>
+<p><a href="/settings/fullzit">Configurações → Ligações do FullZit</a> mostra cada ligação com os seus direitos, quem a permitiu, até quando é válida e quando foi usada pela última vez. <b>Terminar a ligação</b> retira tudo de imediato. Quando é ligado um endereço novo, os outros administradores veem um aviso na consola e recebem um e-mail se houver um servidor de correio configurado. Cada passo fica no registo de auditoria.</p>
+
 <h2 id="endpoints">Endpoints</h2>
 <table>
   <tr><th>Pedido</th><th>Resposta</th></tr>

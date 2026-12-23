@@ -1052,6 +1052,20 @@ func (s *Store) SetCheckIndex(ctx context.Context, id int64, name string, index 
 	return t.RowsAffected() > 0, err
 }
 
+// stpRootRE is a root bridge as a check keeps it: a bridge id, or the hashes
+// of the roots of the VLAN trees.
+var stpRootRE = regexp.MustCompile(`^[0-9A-Za-z#=,:/.-]+$`)
+
+// SetCheckRoot stores the root bridge a spanning tree check saw last; false
+// when nothing changed.
+func (s *Store) SetCheckRoot(ctx context.Context, id int64, root string) (bool, error) {
+	if len(root) > 4096 || !stpRootRE.MatchString(root) {
+		return false, nil
+	}
+	t, err := s.db.Exec(ctx, `UPDATE checks SET params=jsonb_set(params, '{root}', to_jsonb($3::text)) WHERE id=$1 AND type=$2 AND params->>'root' IS DISTINCT FROM $3`, id, CheckSNMPSTP, root)
+	return t.RowsAffected() > 0, err
+}
+
 // DevicesWithSNMP lists the devices that have an SNMP profile (the poller
 // refreshes their facts and interfaces).
 func (s *Store) DevicesWithSNMP(ctx context.Context) ([]*Device, error) {

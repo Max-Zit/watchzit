@@ -106,7 +106,7 @@ func TestSingleSignOn(t *testing.T) {
 		f.nonce, f.user, f.groups = u.Query().Get("nonce"), user, groups
 		return g.get("/login/sso/callback?state=" + url.QueryEscape(u.Query().Get("state")) + "&code=good-code")
 	}
-	if r := signIn("ana", []string{"other", "wz-ops"}); r.code != http.StatusSeeOther || r.loc != "/maps" {
+	if r := signIn("ana", []string{"other", "wz-ops"}); r.code != http.StatusOK || !strings.Contains(r.body, `content="0;url=/maps"`) {
 		t.Fatalf("callback: %d %s %s", r.code, r.loc, r.body)
 	}
 	us, _ := e.st.Users(ctx)

@@ -1030,3 +1030,12 @@ input[type=checkbox]:not([hidden]):is(:checked, :indeterminate):hover, input[typ
 input[type=checkbox]:not([hidden]):disabled, input[type=radio]:not([hidden]):disabled { opacity: .45; cursor: not-allowed; border-color: var(--cb-line); }
 /* a table cell that holds only a tick box: the whole cell toggles it (app.js) */
 td:has(> input[type=checkbox]:only-child), th:has(> input[type=checkbox]:only-child) { cursor: pointer; width: 1%; }
+
+/* the consent page and the list of FullZit connections */
+.connect { max-width: 720px; }
+fieldset.box { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 16px; margin: 0; min-width: 0; }
+fieldset.box legend { padding: 0 6px; font-weight: 600; }
+.connect-host { font-size: 22px; overflow-wrap: anywhere; margin: 4px 0 12px; }
+.connection { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 14px 16px; margin-top: 14px; }
+.connection .facts { margin: 12px 0; }
+.connection-host { font-size: 17px; overflow-wrap: anywhere; }

@@ -16,6 +16,17 @@
 <p>Een onjuist, ingetrokken of verlopen token krijgt <code>401</code> met een header die de reden noemt: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, of <code>error="expired_token"</code> voor een token waarvan de einddatum voorbij is (maak een nieuw aan). Een verzoek zonder token krijgt <code>WWW-Authenticate: Bearer</code>. Mislukte tokens tellen als mislukte aanmeldingen en blokkeren het adres een tijdlang (<code>429</code> met <code>Retry-After</code>).</p>
 <p><b>Vertrouwde API-clients</b> (<a href="/settings/security#trusted-api">Instellingen → Aanmelden en beveiliging</a>) zijn losse adressen van systemen die de API gebruiken, zoals een centrale console: hun mislukte tokens blokkeren het adres nooit, zodat één fout token de mensen die achter hetzelfde adres werken niet kan buitensluiten. In plaats daarvan worden vanaf zo'n adres hooguit 30 mislukte tokens per minuut beantwoord; de volgende verzoeken krijgen <code>429</code> tot de minuut voorbij is. Aanmeldingen in de browser vanaf deze adressen zijn zoals gewoonlijk beschermd.</p>
 
+<h2 id="connect">FullZit met één klik verbinden</h2>
+<p>FullZit, de centrale console voor alle Zit-producten, heeft geen handmatig gemaakt token nodig: FullZit en WatchZit wisselen de tokens zelf uit.</p>
+<ol>
+  <li>Druk in FullZit bij deze WatchZit op <b>Verbinden</b>. Uw browser opent hier de pagina <b>FullZit verbinden</b> (alleen beheerders; meld u eerst aan als u afgemeld bent).</li>
+  <li>De eerste keer <b>typt u het adres van uw FullZit</b> zoals het in de adresbalk ervan staat. Iedereen kan u een link naar deze pagina sturen met een eigen adres; WatchZit gaat alleen verder als wat u typt het adres is dat de aanvraag doet. Later kent het het adres en toont het.</li>
+  <li>Kies wat het mag. <b>Lezen</b> hoort er altijd bij. Met <b>Acties uitvoeren</b> mag het problemen bevestigen, onderhoud starten en beëindigen, en configuratiewijzigingen (geheimen verborgen) en port-forwards lezen, verder niets. <b>Netwerkacties starten</b> staat elke keer uit; ook de console (<a href="/settings/security#net-ops">Instellingen → Aanmelden en beveiliging</a>) en elk apparaat moeten ze toestaan.</li>
+  <li>Bevestig met een code uit uw authenticator-app (of uw wachtwoord, of een eenmalige aanmelding van de laatste 5 minuten) en druk op <b>Toestaan</b>. <b>Annuleren</b> geeft FullZit niets. Een account dat zich via diezelfde FullZit aanmeldt, kan het de eerste keer niet toestaan: gebruik een lokale beheerder.</li>
+</ol>
+<p>De verbinding is 365 dagen geldig, of 90 dagen als een directory-account of een account met eenmalige aanmelding haar heeft toegestaan. Druk om te vernieuwen in FullZit opnieuw op <b>Verbinden</b>. Ze stopt eerder als de beheerder die haar toestond wordt uitgeschakeld, geen beheerder meer is, of van een andere beheerder een nieuw wachtwoord of een reset van de tweestapsaanmelding krijgt; verbind dan opnieuw.</p>
+<p><a href="/settings/fullzit">Instellingen → FullZit-verbindingen</a> toont elke verbinding met de rechten, wie haar toestond, tot wanneer ze geldig is en wanneer ze het laatst is gebruikt. <b>Verbinding beëindigen</b> neemt meteen alles weg. Wordt een nieuw adres verbonden, dan zien de andere beheerders een melding in de console en krijgen ze een e-mail als er een mailserver is ingesteld. Elke stap staat in het auditlogboek.</p>
+
 <h2 id="endpoints">Eindpunten</h2>
 <table>
   <tr><th>Verzoek</th><th>Antwoord</th></tr>

@@ -467,7 +467,10 @@ func (s *Server) handleSAMLMetadata(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// ssoSignIn creates or updates the user and starts the session.
+// ssoSignIn creates or updates the user and starts the session. The browser
+// comes from the identity provider's site, so it would not send the new
+// (SameSite=Strict) session cookie with a redirect: bounce opens the next
+// page from this console.
 func (s *Server) ssoSignIn(w http.ResponseWriter, r *http.Request, c SSOSettings, name, display, email string, groups []string, next string) {
 	ctx := r.Context()
 	name = strings.TrimSpace(name)
@@ -512,11 +515,11 @@ func (s *Server) ssoSignIn(w http.ResponseWriter, r *http.Request, c SSOSettings
 		if !u.TOTPEnabled {
 			to = "/login/enroll"
 		}
-		http.Redirect(w, r, to+"?next="+url.QueryEscape(next), http.StatusSeeOther)
+		bounce(w, to+"?next="+url.QueryEscape(next))
 		return
 	}
 	if s.finishLogin(w, r, x, u, "single sign-on") {
-		http.Redirect(w, r, next, http.StatusSeeOther)
+		bounce(w, next)
 	}
 }
 

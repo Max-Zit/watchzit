@@ -1,0 +1,29 @@
+{{template "app" .}}
+{{define "content"}}
+<h1>{{.T "Settings"}}</h1>
+<div class="settings">
+{{template "settingstabs" .}}
+<div class="settings-body">
+<section class="panel">
+  <h2>{{.T "FullZit connections"}}</h2>
+  <p class="muted">{{.T "FullZit is a central console for all Zit products. Press Connect in FullZit; this WatchZit then asks an administrator, and the two servers exchange the tokens by themselves. There is nothing to copy."}} <a href="/docs/api#connect">{{.T "User guide"}}</a></p>
+  {{if .Data}}{{range .Data}}
+  <div class="connection">
+    <div class="row"><b class="connection-host">{{.Host}}</b>
+      {{if .Active}}<span class="badge ok"><i></i>{{$.T "Active"}}</span>{{else}}<span class="badge warn"><i></i>{{$.T "Connect again"}}</span>{{end}}</div>
+    {{if not .Active}}<p class="small muted">{{$.T "The tokens do not work any more. Press Connect in FullZit again."}}</p>{{end}}
+    <dl class="facts">
+      <dt>{{$.T "Rights"}}</dt><dd>{{$.T "Reading"}}{{if .Actions}} · {{$.T "Carry out actions"}}{{end}}{{if .Ops}} · {{$.T "Start network actions"}}{{end}}</dd>
+      <dt>{{$.T "Allowed by"}}</dt><dd>{{.ApprovedBy}}</dd>
+      <dt>{{$.T "Connected since"}}</dt><dd>{{$.Time .CreatedAt}}</dd>
+      <dt>{{$.T "Last renewed"}}</dt><dd>{{$.Time .UpdatedAt}}</dd>
+      <dt>{{$.T "Valid until"}}</dt><dd>{{if .ExpiresAt}}{{$.Time .ExpiresAt}}{{else}}–{{end}}</dd>
+      <dt>{{$.T "Last used"}}</dt><dd>{{if .LastUsed}}{{$.Ago .LastUsed}}{{with .LastIP}} · <span class="mono">{{.}}</span>{{end}}{{else}}{{$.T "never"}}{{end}}</dd>
+    </dl>
+    <form method="post" action="/settings/fullzit/{{.ID}}/end" data-confirm="{{$.T "End the connection with %s? FullZit loses its access at once." .Host}}"><button class="ghost sm">{{template "icon" "trash"}}{{$.T "End the connection"}}</button></form>
+  </div>
+  {{end}}{{else}}<p class="muted">{{.T "No FullZit is connected."}}</p>{{end}}
+</section>
+</div>
+</div>
+{{end}}

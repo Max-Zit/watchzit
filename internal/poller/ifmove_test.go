@@ -446,3 +446,52 @@ func TestInterfaceNameMoved(t *testing.T) {
 		}
 	}
 }
+
+// TestRemoteRootBridge: a collector remembers the root bridge it saw, tells
+// the console until it has it, and reports a change once.
+func TestRemoteRootBridge(t *testing.T) {
+	agent, err := snmp.NewTestAgent("pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	snmpmon.LoadTestSwitch(agent)
+	p := NewCollector(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	config := func(root string) RemoteConfig {
+		return RemoteConfig{
+			Checks: []RemoteCheck{{Check: &store.Check{ID: 7, Type: store.CheckSNMPSTP, Address: "127.0.0.1", IntervalS: 60, SNMPProfile: 1,
+				Params: store.CheckParams{TimeoutMS: 2000, Root: root}}}},
+			SNMP: map[int64]RemoteSNMP{1: {Config: snmp.Config{Version: 2, Community: "pub"}, Port: int(agent.Addr().Port())}},
+		}
+	}
+	run := func(changed float64) string {
+		t.Helper()
+		o := p.runCheck(context.Background(), p.entries[7].c)
+		if o.res.Status != store.StatusUp || o.res.Values["root_changed"] != changed {
+			t.Fatalf("want root_changed %v: %+v", changed, o.res)
+		}
+		return o.root
+	}
+	p.SetRemote(config(""))
+	first := run(0)
+	if first == "" || run(0) != first {
+		t.Fatal("the console must be told until it has the root")
+	}
+	p.SetRemote(config(first))
+	if run(0) != "" {
+		t.Fatal("told again")
+	}
+	snmpmon.SetTestRoot(agent, 0x10, []byte{2, 2, 2, 2, 2, 2})
+	second := run(1)
+	if second == "" || second == first {
+		t.Fatal("the new root was not told")
+	}
+	p.SetRemote(config(first)) // sent before our result arrived
+	if run(0) != second {
+		t.Fatal("the change was forgotten or reported twice")
+	}
+	p.SetRemote(config(second))
+	if run(0) != "" {
+		t.Fatal("told after the console had it")
+	}
+}

@@ -198,6 +198,7 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 	var samples []tsdb.Sample
 	changed := false                         // checks the collector must hear of
 	moved := map[int64]poller.RemoteResult{} // checks whose interface or storage has another index now
+	roots := map[int64]string{}              // spanning tree checks that saw another root bridge
 	for _, r := range rr.Results {
 		series, ok := allowed[r.Result.CheckID]
 		if !ok || (r.Result.Status != store.StatusUp && r.Result.Status != store.StatusDown) {
@@ -238,6 +239,9 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 			}
 		}
 		res = append(res, r.Result)
+		if r.Root != "" {
+			roots[r.Result.CheckID] = r.Root
+		}
 		if r.Index != 0 {
 			moved[r.Result.CheckID] = r
 		}
@@ -267,6 +271,13 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 			changed = true
 			s.renumbered(ctx, id, r.Name)
 		}
+	}
+	for id, root := range roots {
+		ok, err := s.store.SetCheckRoot(ctx, id, root)
+		if err != nil {
+			s.log.Warn("cannot save the root bridge of a check", "check", id, "err", err)
+		}
+		changed = changed || ok
 	}
 	if changed {
 		go s.syncCollectors() // #nosec G118 -- own timeout, outlives this message

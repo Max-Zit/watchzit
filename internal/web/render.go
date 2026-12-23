@@ -100,6 +100,9 @@ type Page struct {
 	// ProblemsCritical is set when one of them is critical.
 	Problems         int
 	ProblemsCritical bool
+	// NewFullZit are the hosts of new FullZit connections another
+	// administrator allowed (administrators, until they open the list).
+	NewFullZit []string
 	// Update is the notice of a newer WatchZit version (administrators).
 	Update *updateNotice
 	Data   any
@@ -313,6 +316,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 				p.Problems += n
 			}
 			p.ProblemsCritical = c[store.SeverityCritical] > 0
+		}
+		if p.User.IsAdmin() {
+			p.NewFullZit, _ = s.store.UnseenConnections(r.Context(), p.User.ID)
 		}
 		p.Update = s.updateNoticeFor(r.Context(), p.User, r.URL.Path)
 	}

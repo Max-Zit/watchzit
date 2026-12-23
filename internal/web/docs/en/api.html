@@ -16,6 +16,17 @@
 <p>A wrong, revoked or expired token gets <code>401</code> with a header that says why: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, or <code>error="expired_token"</code> for a token past its end date (make a new one). A request without a token gets <code>WWW-Authenticate: Bearer</code>. Failed tokens count like failed sign-ins and block the address for a while (<code>429</code> with <code>Retry-After</code>).</p>
 <p><b>Trusted API clients</b> (<a href="/settings/security#trusted-api">Settings → Sign-in and security</a>) are single addresses of systems that use the API, such as a central console: their failed tokens never block the address, so one bad token cannot lock out the people who work behind the same address. Instead, at most 30 failed tokens a minute are answered from such an address; the next requests get <code>429</code> until the minute is over. Sign-ins in the browser from these addresses are protected as usual.</p>
 
+<h2 id="connect">Connecting FullZit with one click</h2>
+<p>FullZit, the central console for all Zit products, does not need a token made by hand: it and WatchZit exchange the tokens by themselves.</p>
+<ol>
+  <li>In FullZit, press <b>Connect</b> on this WatchZit. Your browser opens the page <b>Connect FullZit</b> here (administrators only; sign in first if you are signed out).</li>
+  <li>The first time, <b>type the address of your FullZit</b> as it stands in its address bar. Anybody can send you a link to this page with an address of their own; WatchZit goes on only when what you type is the address that asks. Later it knows the address and shows it.</li>
+  <li>Choose what it may do. <b>Reading</b> is always included. <b>Carry out actions</b> lets it acknowledge problems, start and end maintenance, and read configuration changes (secrets masked) and port forwards, nothing else. <b>Start network actions</b> is off every time; the console (<a href="/settings/security#net-ops">Settings → Sign-in and security</a>) and each device must allow them too.</li>
+  <li>Confirm with a code from your authenticator app (or your password, or a single sign-on of the last 5 minutes) and press <b>Allow</b>. <b>Cancel</b> gives FullZit nothing. An account that signs in through that same FullZit cannot allow it the first time: use a local administrator.</li>
+</ol>
+<p>The connection is valid for 365 days, or 90 days when a directory or single sign-on account allowed it. To renew it, press <b>Connect</b> in FullZit again. It stops earlier when the administrator who allowed it is disabled, is no longer an administrator, or gets a new password or a two-factor reset from another administrator; then connect again.</p>
+<p><a href="/settings/fullzit">Settings → FullZit connections</a> shows every connection with its rights, who allowed it, until when it is valid and when it was last used. <b>End the connection</b> takes everything away at once. When a new address is connected, the other administrators see a notice in the console and get an email if a mail server is set up. Every step is in the audit log.</p>
+
 <h2 id="endpoints">Endpoints</h2>
 <table>
   <tr><th>Request</th><th>Answer</th></tr>

@@ -43,6 +43,8 @@ type Server struct {
 	steps       stepCounter // wrong confirmations (step-up) per session
 	// apiFails counts failed API tokens of trusted API clients
 	apiFails apiFailLimit
+	// badCodes counts wrong codes of the FullZit connection
+	badCodes badCodes
 
 	// MgmtACL guards the console listener.
 	MgmtACL *netacl.List
@@ -380,6 +382,10 @@ func (s *Server) Handler() http.Handler {
 	write("POST /pictures/{id}", s.handlePictureSave)
 	write("POST /pictures/{id}/clone", s.handlePictureClone)
 	write("POST /pictures/{id}/delete", s.handlePictureDelete)
+	mux.HandleFunc("GET /connect", s.handleConnect)
+	admin("POST /connect", s.handleConnectDecide)
+	admin("GET /settings/fullzit", s.handleConnections)
+	admin("POST /settings/fullzit/{id}/end", s.handleConnectionEnd)
 	admin("GET /settings/datasources", s.handleDataSources)
 	admin("POST /settings/datasources", s.handleDataSourceCreate)
 	admin("GET /settings/datasources/{id}", s.handleDataSource)
@@ -554,11 +560,14 @@ func cacheStatic(next http.Handler) http.Handler {
 	})
 }
 
+// consoleCSP is the Content-Security-Policy of the console.
+const consoleCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+
 // secure sets the security headers of every console response.
 func (s *Server) secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", consoleCSP)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		// same-origin (not no-referrer): browsers then still send a real

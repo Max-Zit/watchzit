@@ -16,6 +16,17 @@
 <p>Un token errato, revocato o scaduto riceve <code>401</code> con un'intestazione che indica il motivo: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, oppure <code>error="expired_token"</code> per un token oltre la data di scadenza (creane uno nuovo). Una richiesta senza token riceve <code>WWW-Authenticate: Bearer</code>. I token errati contano come accessi falliti e bloccano l'indirizzo per un po' (<code>429</code> con <code>Retry-After</code>).</p>
 <p>I <b>client API attendibili</b> (<a href="/settings/security#trusted-api">Impostazioni → Accesso e sicurezza</a>) sono singoli indirizzi di sistemi che usano l'API, come una console centrale: i loro token errati non bloccano mai l'indirizzo, così un token sbagliato non può escludere le persone che lavorano dietro lo stesso indirizzo. Da un tale indirizzo si risponde invece al massimo a 30 token errati al minuto; le richieste successive ricevono <code>429</code> finché il minuto non è trascorso. Gli accessi nel browser da questi indirizzi sono protetti come sempre.</p>
 
+<h2 id="connect">Collegare FullZit con un clic</h2>
+<p>FullZit, la console centrale di tutti i prodotti Zit, non ha bisogno di un token creato a mano: FullZit e WatchZit si scambiano i token da soli.</p>
+<ol>
+  <li>In FullZit premi <b>Collega</b> su questo WatchZit. Il browser apre qui la pagina <b>Collega FullZit</b> (solo amministratori; accedi prima se non lo hai fatto).</li>
+  <li>La prima volta <b>scrivi l'indirizzo del tuo FullZit</b> come appare nella sua barra degli indirizzi. Chiunque può inviarti un link a questa pagina con un indirizzo proprio; WatchZit prosegue solo se ciò che scrivi è l'indirizzo che fa la richiesta. In seguito conosce l'indirizzo e lo mostra.</li>
+  <li>Scegli che cosa può fare. <b>Leggere</b> è sempre incluso. <b>Eseguire azioni</b> gli permette di prendere in carico i problemi, avviare e terminare le manutenzioni e leggere le modifiche di configurazione (segreti mascherati) e gli inoltri di porte, nient'altro. <b>Avviare azioni di rete</b> è disattivato ogni volta; devono consentirle anche la console (<a href="/settings/security#net-ops">Impostazioni → Accesso e sicurezza</a>) e ogni dispositivo.</li>
+  <li>Conferma con un codice della tua app di autenticazione (o con la password, o con un single sign-on degli ultimi 5 minuti) e premi <b>Consenti</b>. <b>Annulla</b> non dà nulla a FullZit. Un account che accede tramite quello stesso FullZit non può consentirlo la prima volta: usa un amministratore locale.</li>
+</ol>
+<p>La connessione vale 365 giorni, o 90 giorni se l'ha consentita un account di directory o di single sign-on. Per rinnovarla, premi di nuovo <b>Collega</b> in FullZit. Finisce prima se l'amministratore che l'ha consentita viene disattivato, non è più amministratore o riceve da un altro amministratore una nuova password o il ripristino dell'accesso a due fattori; in quel caso collega di nuovo.</p>
+<p><a href="/settings/fullzit">Impostazioni → Connessioni FullZit</a> mostra ogni connessione con i suoi diritti, chi l'ha consentita, fino a quando vale e quando è stata usata l'ultima volta. <b>Termina il collegamento</b> toglie tutto subito. Quando viene collegato un nuovo indirizzo, gli altri amministratori vedono un avviso nella console e ricevono un'e-mail se è configurato un server di posta. Ogni passo è nel registro di controllo.</p>
+
 <h2 id="endpoints">Endpoint</h2>
 <table>
   <tr><th>Richiesta</th><th>Risposta</th></tr>

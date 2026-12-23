@@ -1,0 +1,47 @@
+{{template "app" .}}
+{{define "content"}}
+{{$d := .Data}}
+<h1>{{.T "Connect FullZit"}}</h1>
+<section class="panel connect">
+  {{if $d.Known}}
+  <p>{{.T "This FullZit asks for access to WatchZit:"}}</p>
+  <p class="connect-host"><b>{{$d.Q.Host}}</b></p>
+  {{else}}
+  <div class="flash warn">{{template "icon" "alert"}}<span>{{.T "A FullZit this WatchZit does not know yet asks for access. Go on only if you just pressed Connect in your own FullZit."}}</span></div>
+  {{end}}
+  {{if $d.Q.Name}}<p class="small muted">{{.T "It calls itself: %s (anybody can write this)." $d.Q.Name}}</p>{{end}}
+  <form method="post" action="/connect" class="stack" autocomplete="off">
+    <input type="hidden" name="req" value="{{$d.Req}}">
+    {{if not $d.Known}}
+    <label>{{.T "Address of your FullZit"}}<input name="addr" value="{{$d.Addr}}" maxlength="300" required spellcheck="false" autocapitalize="off" class="mono" placeholder="fullzit.example.com"><small>{{.T "Type it as it stands in the address bar of your FullZit. The request must come from exactly that address."}}</small></label>
+    {{end}}
+    <fieldset class="box">
+      <legend>{{.T "What it may do"}}</legend>
+      <label class="check"><input type="checkbox" checked disabled>{{.T "Reading"}}</label>
+      <p class="small muted">{{.T "Devices, their state and inventory, problems and maintenance, as a viewer sees them. No passwords."}}</p>
+      {{if $d.Q.Act}}
+      <label class="check"><input type="checkbox" name="actions" value="1" {{if $d.Actions}}checked{{end}}>{{.T "Carry out actions"}}</label>
+      <p class="small muted">{{.T "Acknowledge problems, start and end maintenance, read configuration changes (secrets masked) and port forwards. Nothing else."}}</p>
+      <label class="check"><input type="checkbox" name="ops" value="1" {{if $d.Ops}}checked{{end}}>{{.T "Start network actions"}}</label>
+      <p class="small muted">{{.T "Switch ports off and on, restart and update network devices. Each device must allow it too."}}{{if $d.OpsOff}} {{.T "Network actions are switched off in this console now (Settings → Sign-in and security)."}}{{end}}</p>
+      {{end}}
+      {{with $d.Known}}{{if and .Actions (not $d.Q.Act)}}
+      <div class="flash warn">{{template "icon" "alert"}}<span>{{$.T "It may carry out actions now. This request does not ask for that any more: it loses them."}}</span></div>
+      {{else if .Ops}}
+      <div class="flash warn">{{template "icon" "alert"}}<span>{{$.T "It may start network actions now. Without the check mark it loses that."}}</span></div>
+      {{end}}{{end}}
+    </fieldset>
+    <p class="small muted">{{.T "Valid for %d days. You can end it any time under Settings → FullZit connections." $d.Days}}</p>
+    {{if eq $d.Confirm "code"}}<label>{{.T "Code from the app"}}<input name="confirm" required inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" class="code"></label>
+    {{else if eq $d.Confirm "password"}}<label>{{.T "Your password"}}<input type="password" name="confirm" required autocomplete="current-password"></label>
+    {{else if eq $d.Confirm "ldap"}}<label>{{.T "Your directory password"}}<input type="password" name="confirm" required autocomplete="current-password"></label>
+    {{else if $d.SelfSSO}}<div class="flash err">{{template "icon" "alert"}}<span>{{.T "You signed in through the FullZit that asks, so this sign-in cannot confirm it. Sign in with a local administrator account of WatchZit to allow it the first time."}}</span></div>
+    {{else if $d.Fresh}}<p class="small muted">{{.T "You signed in with single sign-on a moment ago; that confirms it."}}</p>
+    {{else}}<p class="small">{{.T "To confirm, sign in again with single sign-on and press Allow within 5 minutes."}} <a class="btn secondary sm" href="{{$d.Again}}">{{.T "Sign in again with single sign-on"}}</a></p>{{end}}
+    <div class="row">
+      {{if or (ne $d.Confirm "sso") $d.Fresh}}<button class="primary" name="action" value="allow">{{template "icon" "check"}}{{.T "Allow"}}</button>{{end}}
+      <button class="secondary" name="action" value="cancel" formnovalidate>{{.T "Cancel"}}</button>
+    </div>
+  </form>
+</section>
+{{end}}

@@ -16,6 +16,17 @@
 <p>Nesprávný, odvolaný nebo prošlý token dostane <code>401</code> s hlavičkou, která uvádí důvod: <code>WWW-Authenticate: Bearer error="invalid_token"</code>, nebo <code>error="expired_token"</code> u tokenu po datu konce platnosti (vytvořte nový). Požadavek bez tokenu dostane <code>WWW-Authenticate: Bearer</code>. Neplatné tokeny se počítají jako neúspěšná přihlášení a na čas adresu zablokují (<code>429</code> s <code>Retry-After</code>).</p>
 <p><b>Důvěryhodní klienti API</b> (<a href="/settings/security#trusted-api">Nastavení → Přihlášení a zabezpečení</a>) jsou jednotlivé adresy systémů, které používají API, například centrální konzole: jejich neplatné tokeny adresu nikdy nezablokují, takže jeden špatný token nemůže zablokovat lidi, kteří pracují za stejnou adresou. Místo toho se z takové adresy za minutu odpoví nejvýše na 30 neplatných tokenů; další požadavky dostanou <code>429</code>, dokud minuta neuplyne. Přihlášení v prohlížeči z těchto adres jsou chráněna jako obvykle.</p>
 
+<h2 id="connect">Připojení FullZitu jedním kliknutím</h2>
+<p>FullZit, centrální konzole pro všechny produkty Zit, nepotřebuje ručně vytvořený token: FullZit a WatchZit si tokeny vymění samy.</p>
+<ol>
+  <li>Ve FullZitu stiskněte u tohoto WatchZitu <b>Připojit</b>. Prohlížeč zde otevře stránku <b>Připojit FullZit</b> (jen pro správce; pokud nejste přihlášeni, nejprve se přihlaste).</li>
+  <li>Poprvé <b>napište adresu svého FullZitu</b> tak, jak je v jeho adresním řádku. Odkaz na tuto stránku s vlastní adresou vám může poslat kdokoli; WatchZit pokračuje jen tehdy, když napíšete právě tu adresu, která o přístup žádá. Později už adresu zná a ukáže ji.</li>
+  <li>Vyberte, co smí dělat. <b>Čtení</b> je vždy zahrnuto. <b>Provádět akce</b> mu dovolí potvrzovat problémy, zahajovat a ukončovat údržbu a číst změny konfigurace (se skrytými tajnými údaji) a přesměrování portů, nic jiného. <b>Spouštět síťové akce</b> je pokaždé vypnuté; musí je povolit i konzole (<a href="/settings/security#net-ops">Nastavení → Přihlášení a zabezpečení</a>) a každé zařízení.</li>
+  <li>Potvrďte kódem z ověřovací aplikace (nebo heslem, nebo jednotným přihlášením z posledních 5 minut) a stiskněte <b>Povolit</b>. <b>Zrušit</b> nedá FullZitu nic. Účet, který se přihlašuje přes tentýž FullZit, ho poprvé povolit nemůže: použijte místního správce.</li>
+</ol>
+<p>Připojení platí 365 dní, nebo 90 dní, pokud ho povolil účet z adresáře nebo jednotného přihlášení. Pro obnovení stiskněte ve FullZitu znovu <b>Připojit</b>. Skončí dříve, když je správce, který ho povolil, zakázán, přestane být správcem nebo mu jiný správce nastaví nové heslo či resetuje dvoufázové přihlášení; pak připojte znovu.</p>
+<p><a href="/settings/fullzit">Nastavení → Připojení FullZit</a> ukazuje každé připojení s jeho právy, kdo ho povolil, do kdy platí a kdy bylo naposledy použito. <b>Ukončit připojení</b> vše okamžitě odebere. Když je připojena nová adresa, ostatní správci vidí upozornění v konzoli a dostanou e-mail, pokud je nastaven poštovní server. Každý krok je v auditním protokolu.</p>
+
 <h2 id="endpoints">Koncové body</h2>
 <table>
   <tr><th>Požadavek</th><th>Odpověď</th></tr>

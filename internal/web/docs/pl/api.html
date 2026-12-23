@@ -16,6 +16,17 @@
 <p>Błędny, odwołany lub wygasły token otrzymuje <code>401</code> z nagłówkiem podającym przyczynę: <code>WWW-Authenticate: Bearer error="invalid_token"</code> albo <code>error="expired_token"</code> dla tokenu po dacie ważności (utwórz nowy). Żądanie bez tokenu otrzymuje <code>WWW-Authenticate: Bearer</code>. Nieudane tokeny liczą się jak nieudane logowania i na pewien czas blokują adres (<code>429</code> z <code>Retry-After</code>).</p>
 <p><b>Zaufani klienci API</b> (<a href="/settings/security#trusted-api">Ustawienia → Logowanie i bezpieczeństwo</a>) to pojedyncze adresy systemów korzystających z API, np. centralnej konsoli: ich nieudane tokeny nigdy nie blokują adresu, więc jeden zły token nie może zablokować osób pracujących za tym samym adresem. Zamiast tego z takiego adresu obsługiwanych jest najwyżej 30 nieudanych tokenów na minutę; kolejne żądania otrzymują <code>429</code> do końca tej minuty. Logowania w przeglądarce z tych adresów są chronione jak zwykle.</p>
 
+<h2 id="connect">Łączenie FullZit jednym kliknięciem</h2>
+<p>FullZit, centralna konsola wszystkich produktów Zit, nie potrzebuje ręcznie utworzonego tokenu: FullZit i WatchZit same wymieniają tokeny.</p>
+<ol>
+  <li>W FullZit naciśnij <b>Połącz</b> przy tym WatchZit. Przeglądarka otworzy tutaj stronę <b>Połącz FullZit</b> (tylko dla administratorów; najpierw się zaloguj, jeśli trzeba).</li>
+  <li>Za pierwszym razem <b>wpisz adres swojego FullZit</b> tak, jak widnieje w jego pasku adresu. Każdy może wysłać Ci link do tej strony z własnym adresem; WatchZit kontynuuje tylko wtedy, gdy wpisany adres jest tym, który prosi o dostęp. Później zna już adres i go pokazuje.</li>
+  <li>Wybierz, co mu wolno. <b>Odczyt</b> jest zawsze włączony. <b>Wykonywanie działań</b> pozwala potwierdzać problemy, rozpoczynać i kończyć konserwacje oraz czytać zmiany konfiguracji (z ukrytymi sekretami) i przekierowania portów, nic więcej. <b>Uruchamianie działań sieciowych</b> jest za każdym razem wyłączone; muszą na nie zezwalać także konsola (<a href="/settings/security#net-ops">Ustawienia → Logowanie i bezpieczeństwo</a>) i każde urządzenie.</li>
+  <li>Potwierdź kodem z aplikacji uwierzytelniającej (albo hasłem lub logowaniem jednokrotnym z ostatnich 5 minut) i naciśnij <b>Zezwól</b>. <b>Anuluj</b> nie daje FullZit niczego. Konto, które loguje się przez ten sam FullZit, nie może zezwolić za pierwszym razem: użyj lokalnego administratora.</li>
+</ol>
+<p>Połączenie jest ważne 365 dni albo 90 dni, jeśli zezwoliło na nie konto z katalogu lub logowania jednokrotnego. Aby je odnowić, ponownie naciśnij <b>Połącz</b> w FullZit. Kończy się wcześniej, gdy administrator, który na nie zezwolił, zostanie wyłączony, przestanie być administratorem albo inny administrator nada mu nowe hasło lub zresetuje logowanie dwuskładnikowe; wtedy połącz ponownie.</p>
+<p><a href="/settings/fullzit">Ustawienia → Połączenia FullZit</a> pokazuje każde połączenie z jego uprawnieniami, kto na nie zezwolił, do kiedy jest ważne i kiedy było ostatnio używane. <b>Zakończ połączenie</b> od razu odbiera wszystko. Gdy zostanie połączony nowy adres, pozostali administratorzy widzą komunikat w konsoli i dostają e-mail, jeśli skonfigurowano serwer poczty. Każdy krok jest w dzienniku audytu.</p>
+
 <h2 id="endpoints">Punkty końcowe</h2>
 <table>
   <tr><th>Żądanie</th><th>Odpowiedź</th></tr>

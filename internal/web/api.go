@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +49,7 @@ func (s *Server) apiHandler() http.Handler {
 	write("POST /api/v1/maintenance", s.apiMaintenanceCreate)
 	write("POST /api/v1/maintenance/{id}/end", s.apiMaintenanceEnd)
 	s.apiOpsRoutes(mux)
+	s.apiConnectRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { apiError(w, http.StatusNotFound, "unknown API path") })
 	return mux
 }
@@ -112,6 +114,10 @@ func (s *Server) apiAuth(minRole string, next http.HandlerFunc) http.Handler {
 		role := store.EffectiveRole(t.Role, u.Role)
 		if !store.RoleAtMost(minRole, role) {
 			apiError(w, http.StatusForbidden, "the role of this API token (or of its user) does not allow this")
+			return
+		}
+		if t.Kind == store.TokenAction && !slices.Contains(connectCalls, r.Pattern) {
+			apiError(w, http.StatusForbidden, "this token of a FullZit connection may not do this")
 			return
 		}
 		eu := *u

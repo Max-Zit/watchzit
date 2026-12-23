@@ -39,7 +39,7 @@
     <thead><tr><th>{{.T "Name"}}</th><th>{{.T "Role"}}</th><th class="hide-sm">{{.T "Created"}}</th><th>{{.T "Valid until"}}</th><th class="hide-sm">{{.T "Last used"}}</th><th></th></tr></thead>
     <tbody>{{range .Data.Tokens}}<tr>
       <td><b>{{.Name}}</b></td>
-      <td class="small">{{$.RoleName .Role}}{{if .Ops}} <span class="badge warn">{{$.T "network actions"}}</span>{{end}}</td>
+      <td class="small">{{$.RoleName .Role}}{{if .Ops}} <span class="badge warn">{{$.T "network actions"}}</span>{{end}}{{if .Kind}} <span class="badge">{{$.T "FullZit connection"}}</span>{{end}}</td>
       <td class="hide-sm muted">{{$.Time .CreatedAt}}</td>
       <td class="small">{{if .ExpiresAt}}{{$.Time .ExpiresAt}}{{else}}{{$.T "no limit"}}{{end}}</td>
       <td class="hide-sm muted small">{{if .LastUsed}}{{$.Ago .LastUsed}}{{with .LastIP}} · <span class="mono">{{.}}</span>{{end}}{{else}}{{$.T "never"}}{{end}}</td>

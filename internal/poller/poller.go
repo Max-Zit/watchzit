@@ -83,7 +83,8 @@ type entry struct {
 	c       *store.Check
 	next    time.Time
 	running bool
-	index   int // a collector: where the interface or storage is now, until the console sends it
+	index   int    // a collector: where the interface or storage is now, until the console sends it
+	root    string // a collector: the spanning tree root it saw, until the console sends it
 }
 
 // New creates a poller.
@@ -269,6 +270,7 @@ type outcome struct {
 	name  string
 	ifAt  string // or its index has this other name now: is it a renamed one?
 	ifMAC string // and its MAC address
+	root  string // a collector: the spanning tree root the console does not have yet
 }
 
 func (p *Poller) done(id int64) {
@@ -448,6 +450,8 @@ func (p *Poller) runSNMP(ctx context.Context, c *store.Check, addr netip.Addr, t
 	}
 	if r.Params != nil && c.Type == store.CheckSNMPStor {
 		c = p.moveCheck(ctx, c, *r.Params)
+	} else if r.Params != nil && c.Type == store.CheckSNMPSTP {
+		p.keepRoot(ctx, c, *r.Params)
 	} else if r.Params != nil && p.store != nil {
 		if err := p.store.UpdateCheckParams(ctx, c.ID, *r.Params); err != nil {
 			p.log.Warn("poller: cannot save check parameters", "check", c.ID, "err", err)

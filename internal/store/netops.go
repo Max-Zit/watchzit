@@ -193,7 +193,7 @@ func (s *Store) OpsTokenValid(ctx context.Context, tokenID int64) (bool, error) 
 	var ops, disabled bool
 	var role, userRole string
 	var ends *time.Time
-	err := s.db.QueryRow(ctx, `SELECT t.ops, t.role, t.expires_at, u.role, u.disabled FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.id=$1`, tokenID).
+	err := s.db.QueryRow(ctx, `SELECT t.ops AND (t.kind='' OR u.role='admin'), t.role, t.expires_at, u.role, u.disabled FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.id=$1`, tokenID).
 		Scan(&ops, &role, &ends, &userRole, &disabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
