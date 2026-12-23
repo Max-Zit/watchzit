@@ -325,6 +325,8 @@ Written by the PassZit routine (`maxzit-passzit`, repo `C:\Users\Mili\Ai\passzit
 - SSO: after the IdP the next page opens through bounce(): a 303 from a cross-site callback does not carry the new SameSite=Strict cookie.
 - Tests: TestConnectInBrowser (headless Chrome, two sites, testdata/connectui.js), review3_test.go. LDAP group search checked against the lab OpenLDAP.
 - CLA workflow: startup_failure on every Dependabot pull request in all repos since about 2026-12-08 (0 s, before any step; GitHub side, the token of Dependabot is read-only). Harmless: we take library updates ourselves.
+- Released 2026-12-23 (candidate b8b041a → promote, main fast-forwarded). Scans on the candidate: Semgrep 31 (as 1.12), Gitleaks 0, container Trivy 0, ZAP 0 FAIL / 7 WARN / 134 PASS, roles viewer 159 + operator 90 all refused, crawls 26/50/78/78 pages 0 problems, image 1.12.0→1.13.0 and fresh 1.13.0: 0 fixable, Lynis 75. .196 updated from 1.12.0 by itself in 25 s, the Windows agent too. CONNECT live against .195 with qa-lab/watchzit/connectlive.sh (FullZit's part played by the script).
+- New lab scripts: qa-lab/watchzit/zapstart.sh (start/show/clean), rolescans.sh (role probes + crawls), connectlive.sh.
 
 **Plan for the next version (start only on Stefan's word):**
 
