@@ -17,6 +17,7 @@ import (
 	"github.com/max-zit/watchzit/internal/checks"
 	"github.com/max-zit/watchzit/internal/hypervisor"
 	"github.com/max-zit/watchzit/internal/probe"
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/snmpmon"
 	"github.com/max-zit/watchzit/internal/store"
@@ -178,9 +179,7 @@ func (p *Poller) Run(ctx context.Context) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for c := range jobs {
-				results <- p.runCheck(ctx, c)
-			}
+			p.work(ctx, jobs, results)
 		}()
 	}
 	saved := make(chan struct{})
@@ -199,6 +198,7 @@ func (p *Poller) Run(ctx context.Context) {
 	topo := time.NewTicker(15 * time.Minute)
 	defer topo.Stop()
 	go func() {
+		defer safe.Recover(p.log, "reading the topology")
 		select {
 		case <-ctx.Done():
 		case <-time.After(2 * time.Minute):
@@ -237,6 +237,21 @@ func (p *Poller) Run(ctx context.Context) {
 			refreshing.Add(1)
 			go func() { defer refreshing.Done(); p.Refresh(ctx, 0) }()
 		}
+	}
+}
+
+// work runs checks until jobs is closed. When ctx ends (the server or the
+// agent stops), the checks that were running failed for that reason alone:
+// they say nothing about their devices, so they give no result.
+func (p *Poller) work(ctx context.Context, jobs <-chan *store.Check, results chan<- outcome) {
+	for c := range jobs {
+		if ctx.Err() == nil {
+			if o := p.runCheck(ctx, c); ctx.Err() == nil {
+				results <- o
+				continue
+			}
+		}
+		p.done(c.ID)
 	}
 }
 
@@ -288,6 +303,8 @@ func (p *Poller) saveLoop(ctx context.Context, results <-chan outcome) {
 		if len(batch) == 0 {
 			return
 		}
+		defer safe.Recover(p.log, "saving results")
+		defer func() { batch = batch[:0] }()
 		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		changes, err := p.store.SaveResults(c, batch)
 		cancel()
@@ -297,7 +314,6 @@ func (p *Poller) saveLoop(ctx context.Context, results <-chan outcome) {
 		if len(changes) > 0 && p.OnChange != nil {
 			p.OnChange(changes)
 		}
-		batch = batch[:0]
 	}
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
@@ -322,7 +338,12 @@ func (p *Poller) saveLoop(ctx context.Context, results <-chan outcome) {
 
 // round2 keeps two decimals (0.01 ms is finer than any network measures,
 // and decimal values are stored much smaller).
-func round2(v float64) float64 { return math.Round(v*100) / 100 }
+func round2(v float64) float64 {
+	if math.Abs(v) > 1e15 { // no decimals left, and v*100 could overflow
+		return v
+	}
+	return math.Round(v*100) / 100
+}
 
 func ms(d time.Duration) float64 { return round2(float64(d) / float64(time.Millisecond)) }
 
@@ -335,14 +356,30 @@ func seriesID(c *store.Check, metric string) int32 {
 	return 0
 }
 
-// runCheck runs one check (never longer than its interval).
-func (p *Poller) runCheck(ctx context.Context, c *store.Check) outcome {
+// runCheck runs one check. A device can answer anything: an answer that
+// makes the check panic fails this check, not the program.
+func (p *Poller) runCheck(ctx context.Context, c *store.Check) (o outcome) {
+	defer func() {
+		if r := recover(); r != nil {
+			safe.Log(p.log, fmt.Sprintf("check %d (%s) of %s", c.ID, c.Type, c.Device), r)
+			o = outcome{res: store.CheckResult{CheckID: c.ID, At: p.now(), Status: store.StatusDown, Values: map[string]float64{},
+				Text: "internal error while reading the answer (see the log)"}}
+		}
+	}()
+	return p.readCheck(ctx, c)
+}
+
+// readCheck does the work of runCheck (never longer than the interval).
+func (p *Poller) readCheck(ctx context.Context, c *store.Check) outcome {
 	limit := time.Duration(c.IntervalS) * time.Second
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	now := p.now()
 	o := outcome{res: store.CheckResult{CheckID: c.ID, At: now, Status: store.StatusDown, Values: map[string]float64{}}}
 	sample := func(metric string, v float64) {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return // no measured value; a collector could not send it either
+		}
 		o.res.Values[metric] = v
 		if id := seriesID(c, metric); id != 0 {
 			o.samples = append(o.samples, tsdb.Sample{Series: id, T: now, V: v})
@@ -579,6 +616,7 @@ func (p *Poller) Refresh(ctx context.Context, id int64) {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
+					defer safe.Recover(p.log, "reading "+d.Name+" through its collector")
 					if err := p.RemoteRefresh(ctx, d); err != nil {
 						p.log.Debug("poller: SNMP refresh through the collector failed", "device", d.Name, "err", err)
 					}
@@ -590,6 +628,7 @@ func (p *Poller) Refresh(ctx context.Context, id int64) {
 		sem <- struct{}{}
 		go func() {
 			defer func() { <-sem; wg.Done() }()
+			defer safe.Recover(p.log, "reading "+d.Name)
 			if err := p.refreshDevice(ctx, d); err != nil {
 				p.log.Debug("poller: SNMP refresh failed", "device", d.Name, "err", err)
 			}
