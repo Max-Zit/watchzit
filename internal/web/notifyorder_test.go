@@ -239,7 +239,9 @@ func TestNewNoticeWakesQueue(t *testing.T) {
 	q.set(0)
 	time.Sleep(50 * time.Millisecond)
 	_ = srv.Notify(ctx, []alert.Event{q.problem("B")})
-	srv.WaitNotifications()
+	for i := 0; i < 200 && q.waiting() > 0; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
 	q.want("woken", "problem A", "problem B")
 	if p, _ := q.st.ProblemByID(ctx, a.Problem.ID); p.NotifiedAt == nil {
 		t.Fatal("the problem is not marked as told")
