@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/store"
 )
 
@@ -153,6 +154,7 @@ func (c *Collector) serve(x net.PacketConn) {
 
 // Take decodes one datagram of an exporter and adds its flows.
 func (c *Collector) Take(exporter netip.Addr, b []byte) {
+	defer safe.Recover(c.log, "reading a flow datagram") // it can hold anything
 	// senders that are no device are dropped before anything is decoded or
 	// remembered (templates), unless flows of unknown exporters are wanted
 	c.mu.Lock()

@@ -34,6 +34,7 @@ import (
 	"github.com/max-zit/watchzit/internal/logrecv"
 	"github.com/max-zit/watchzit/internal/netacl"
 	"github.com/max-zit/watchzit/internal/poller"
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/store"
 	"github.com/max-zit/watchzit/internal/tlsutil"
 	"github.com/max-zit/watchzit/internal/tsdb"
@@ -346,17 +347,20 @@ func run() error {
 	done := make(chan struct{}, 3)
 	go func() { db.Run(ctx); done <- struct{}{} }()
 	go func() { pl.Run(ctx); done <- struct{}{} }()
-	go func() { alerts.Run(ctx); done <- struct{}{} }()
-	go srv.RunEscalation(ctx)
-	go srv.RunReportMail(ctx)
-	go logs.Run(ctx)
-	go flows.Run(ctx)
-	go srv.RunDiscovery(ctx)
-	go srv.RunCollectorSweep(ctx)
-	go srv.RunAgentSweep(ctx)
-	go srv.RunConfigBackups(ctx)
-	go srv.RunAutoMaps(ctx)
-	go func() {
+	// a panic in one of these is logged and the job starts again; db and pl
+	// keep the state of what is being written, there the whole server does
+	job := func(what string, run func(context.Context)) { go safe.Loop(ctx, log, what, run) }
+	go func() { safe.Loop(ctx, log, "alerts", alerts.Run); done <- struct{}{} }()
+	job("escalation", srv.RunEscalation)
+	job("report email", srv.RunReportMail)
+	job("syslog and traps", logs.Run)
+	job("flows", flows.Run)
+	job("discovery", srv.RunDiscovery)
+	job("collector sweep", srv.RunCollectorSweep)
+	job("agent sweep", srv.RunAgentSweep)
+	job("configuration backups", srv.RunConfigBackups)
+	job("automatic maps", srv.RunAutoMaps)
+	job("console backups", func(ctx context.Context) {
 		t := time.NewTicker(5 * time.Minute)
 		defer t.Stop()
 		for {
@@ -367,9 +371,9 @@ func run() error {
 				srv.RunConsoleBackups(ctx)
 			}
 		}
-	}()
-	go srv.RunUpdates(ctx)
-	go srv.RunFirmwareCheck(ctx)
+	})
+	job("updates", srv.RunUpdates)
+	job("firmware check", srv.RunFirmwareCheck)
 	// For the root helper: which version runs and where (it checks this after an update).
 	if err := helper.WriteServerInfo(*dataDir, helper.ServerInfo{Version: version, MgmtListen: net0.MgmtListen}); err != nil {
 		log.Warn("cannot write the helper information", "err", err)

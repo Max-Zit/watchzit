@@ -15,6 +15,7 @@ import (
 
 	"github.com/max-zit/watchzit/internal/cfgbackup"
 	"github.com/max-zit/watchzit/internal/netops"
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/store"
 )
 
@@ -593,6 +594,7 @@ func (s *Server) doOp(ctx context.Context, op *store.NetOp, l *opLog, user strin
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
+			defer safe.Recover(s.log, "reading a device after a network action")
 			c, stop := context.WithTimeout(s.life, 2*time.Minute)
 			defer stop()
 			s.poller.Refresh(c, op.DeviceID)
@@ -612,6 +614,12 @@ func (s *Server) backupForOp(ctx context.Context, b *store.DeviceBackup) (change
 	}
 	ch := make(chan answer, 1)
 	go func() {
+		defer func() {
+			if p := recover(); p != nil {
+				safe.Log(s.log, "configuration backup", p)
+				ch <- answer{err: errors.New("internal error during the backup")}
+			}
+		}()
 		c, t, err := s.backupWhole(ctx, b, true)
 		ch <- answer{c, t, err}
 	}()

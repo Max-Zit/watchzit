@@ -14,6 +14,7 @@ import (
 
 	"github.com/max-zit/watchzit/internal/cfgbackup"
 	"github.com/max-zit/watchzit/internal/launch"
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/store"
 	"github.com/max-zit/watchzit/internal/textcut"
 )
@@ -595,7 +596,11 @@ func (s *Server) handleDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 		s.auditOpsOff(r, dev.ID, ops, "the address of the device changed")
 	}
 	if d.In.SNMP != 0 && d.In.SNMP != dev.SNMPProfile {
-		go s.poller.Refresh(context.WithoutCancel(r.Context()), dev.ID)
+		ctx := context.WithoutCancel(r.Context())
+		go func() {
+			defer safe.Recover(s.log, "reading a device over SNMP")
+			s.poller.Refresh(ctx, dev.ID)
+		}()
 	}
 	if dev.Paused && !d.In.Paused {
 		s.agentUnpaused(r.Context(), dev.ID)

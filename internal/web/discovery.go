@@ -12,6 +12,7 @@ import (
 	"github.com/max-zit/watchzit/internal/discovery"
 	"github.com/max-zit/watchzit/internal/poller"
 	"github.com/max-zit/watchzit/internal/probe"
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/snmpmon"
 	"github.com/max-zit/watchzit/internal/store"
@@ -261,6 +262,7 @@ func (s *Server) handleDiscoveryRangeAdd(w http.ResponseWriter, r *http.Request)
 // startScan scans a range in the background.
 func (s *Server) startScan(id int64) {
 	go func() { // #nosec G118 -- the scan outlives the request; own timeout
+		defer safe.Recover(s.log, "discovery scan")
 		ctx := context.Background()
 		rs, err := s.store.DiscoveryRanges(ctx)
 		if err != nil {

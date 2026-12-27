@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/max-zit/watchzit/internal/safe"
 )
 
 // Ports tried on every address: SSH, Telnet, HTTP, HTTPS, RDP, WinBox,
@@ -149,6 +151,7 @@ func (p *Prober) Scan(ctx context.Context, addrs []netip.Addr) []Host {
 		go func(a netip.Addr) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer safe.Recover(nil, "looking at a host of a discovery range") // it can answer anything
 			h := Host{Address: a}
 			h.RTT, h.Ping = p.Ping(ctx, a)
 			for _, port := range Ports {

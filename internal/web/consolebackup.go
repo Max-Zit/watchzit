@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/max-zit/watchzit/internal/backup"
+	"github.com/max-zit/watchzit/internal/safe"
 )
 
 // Backups of the console itself: the database (with the metric history) and
@@ -111,6 +112,7 @@ func (s *Server) startBackup(by string) bool {
 			s.consoleBackups.running = false
 			s.consoleBackups.mu.Unlock()
 		}()
+		defer safe.Recover(s.log, "console backup")
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
 		defer cancel()
 		s.runBackup(ctx, by)
