@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/max-zit/watchzit/internal/helper"
 )
@@ -22,8 +23,12 @@ func TestRolledBackUpdateNotRepeated(t *testing.T) {
 	c.post("/settings/version/settings", "auto", "1", "hour", "3")
 	note, _ := json.Marshal(helper.FailedUpdate{Version: "1.0.1", Message: "the update to 1.0.1 failed (no answer)", At: e.now})
 	_ = os.MkdirAll(filepath.Join(e.srv.DataDir, "helper"), 0o750)
-	if err := os.WriteFile(filepath.Join(e.srv.DataDir, "helper", helper.FailedFile), note, 0o600); err != nil {
-		t.Fatal(err)
+	// (with a status of the system, or the page asks the helper for one)
+	status, _ := json.Marshal(helper.OSStatus{Checked: time.Now()})
+	for name, b := range map[string][]byte{helper.FailedFile: note, helper.OSStatusFile: status} {
+		if err := os.WriteFile(filepath.Join(e.srv.DataDir, "helper", name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if e.srv.AutoInstall(ctx, "1.0.1") || helper.Pending(e.srv.DataDir) {
 		t.Fatal("tries the version again that was rolled back")

@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"sync"
@@ -188,11 +187,11 @@ func (s *Server) collectorConfig(ctx context.Context, deviceID int64) (poller.Re
 	return cfg, allowed, nil
 }
 
-// errNotStored: a batch of results is not in the database. The channel is
+// notStored: a batch of results is not in the database. The channel is
 // closed then: an acknowledgement of a later batch would cover this one
 // too, and the collector sends everything unacknowledged again when it is
 // back.
-var errNotStored = errors.New("the results are not stored")
+type notStored struct{ error }
 
 // maxStoreFails is how often a collector may bring the same results in vain
 // before they are left out: they would keep all later ones from coming.
@@ -229,7 +228,7 @@ func (s *Server) storeResults(ctx context.Context, c *agentConn, rr *poller.Remo
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: %w", errNotStored, err)
+	return notStored{err}
 }
 
 var storeRetry = 2 * time.Second

@@ -272,7 +272,7 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.agentMessage(ctx, c, env, ip); err != nil {
 			s.log.Warn("agent message failed", "device", a.DeviceID, "type", env.Type, "err", err)
-			if errors.Is(err, errNotStored) {
+			if errors.As(err, new(notStored)) {
 				again = true
 				_ = ws.Close(websocket.StatusTryAgainLater, "the results were not stored")
 				return
