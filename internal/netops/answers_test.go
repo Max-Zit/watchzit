@@ -96,6 +96,7 @@ func TestCiscoAnswers(t *testing.T) {
 		{"no uptime", netops.Reboot, "show version", ios, nothing + ": the uptime cannot be read"},
 		{"strange uptime", netops.Reboot, "show version", ios + "SW1 uptime is a while\n", nothing + ": the uptime cannot be read: a while"},
 		{"IOS XR", netops.Reboot, "show version", "Cisco IOS XR Software\nCisco IOS Software\nSW1 uptime is 1 day\n", nothing + ": the device does not answer like Cisco IOS"},
+		{"restart scheduled already", netops.Reboot, "show reload", "Reload scheduled for 10:20:30 UTC Tue Dec 22 2026 (in 9 minutes)\n", nothing + ": a restart is already scheduled"},
 		{"restart not told", netops.Reboot, "show reload", "\n", nothing + ": the device does not tell whether a restart is scheduled"},
 		{"restart not accepted", netops.Reboot, "reload", "", nothing + ": the device did not accept the restart"},
 	} {
@@ -121,4 +122,49 @@ func TestCiscoAnswers(t *testing.T) {
 
 	d, r = netopstest.NewIOS(t, func(d *netopstest.IOS) { d.Ports[iosPort], d.Startup[iosPort], d.Stuck = true, true, true }), &rec{}
 	want(t, r.job("cisco", netops.PortEnable, iosPort, &d.Server).Run(context.Background()), netops.Failed, "it is still off")
+}
+
+// TestRefusedLater: a login that is refused after the first change is not
+// tried again and again (the device could lock it), and an error of the
+// download ends the wait for it.
+func TestRefusedLater(t *testing.T) {
+	quickly := func(j *netops.Job, text string) {
+		t.Helper()
+		j.Time.Safety, j.Time.Grace, j.Time.Boot, j.Time.Offer = 10*time.Second, 10*time.Second, 10*time.Second, 10*time.Second
+		start := time.Now()
+		want(t, j.Run(context.Background()), netops.Failed, text)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s of %s took %v", j.Op, j.Vendor, d)
+		}
+	}
+	ros := func(op string, change func(*netopstest.RouterOS)) (*netops.Job, *rec) {
+		d, r := netopstest.NewRouterOS(t), &rec{}
+		j, once := r.job("mikrotik", op, "ether5", &d.Server), false
+		first := func() {
+			if !once {
+				once = true
+				change(d)
+			}
+		}
+		j.Still = func(context.Context) error { first(); return nil }
+		safety := j.Safety
+		j.Safety = func(ctx context.Context, s string) error { first(); return safety(ctx, s) }
+		return j, r
+	}
+	locked := func(d *netopstest.RouterOS) { d.AddLogin("writer", "changed") }
+	j, r := ros(netops.PortDisable, locked)
+	quickly(j, "may still be on the device")
+	if r.left() == "" {
+		t.Error("the note about the safety entry is gone")
+	}
+	j, _ = ros(netops.Reboot, locked)
+	quickly(j, "could not be reached again")
+	j, _ = ros(netops.Firmware, func(d *netopstest.RouterOS) { d.With(func() { d.Status = "ERROR: not enough space" }) })
+	quickly(j, "was not downloaded completely")
+
+	d, r := netopstest.NewIOS(t), &rec{}
+	j = r.job("cisco", netops.PortDisable, iosPort, &d.Server)
+	safety := j.Safety
+	j.Safety = func(ctx context.Context, s string) error { d.AddLogin("writer", "changed"); return safety(ctx, s) }
+	quickly(j, "may still be scheduled")
 }

@@ -61,6 +61,14 @@ func FuzzMTQuote(f *testing.F) {
 	})
 }
 
+func TestQuoteRefuses(t *testing.T) {
+	for _, s := range []string{"a\nb", "a\x00", "\x7f", "é"} {
+		if q, err := mtQuote(s); err == nil {
+			t.Errorf("%q → %s", s, q)
+		}
+	}
+}
+
 func TestParse(t *testing.T) {
 	for s, want := range map[string]time.Duration{"1w2d03:04:05": 9*24*time.Hour + 3*time.Hour + 4*time.Minute + 5*time.Second, "00:00:07": 7 * time.Second, "5h3m2s": 5*time.Hour + 3*time.Minute + 2*time.Second, "3s": 3 * time.Second} {
 		if d, ok := parseMTUptime(s); !ok || d != want {
