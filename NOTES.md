@@ -237,6 +237,9 @@ A self-hosted web application for monitoring networks and devices: a mix of **Mi
   - index.json now compact (121 KB) with `vendor`; map.js loads it and the SVGs with `?v=<asset version>` (static files are cached an hour, an update showed the old index).
   - Picture panel: manufacturer list (default "Generic pictures"), search over all vendors by all words ("dl380 gen10"), lazy images, two-line labels without the vendor prefix.
   - Test TestDeviceLibrary (every index entry has its SVG, vendor counts, ports/U of sample models).
+- 2026-12-27 (Stefan: "kreni da radis na sledecoj verziji …"): **1.14.0 built on develop.** Several authenticator apps, security keys and passkeys per account (`internal/web/factors.go`, `internal/store/factors.go`, `internal/webauthn` from PassZit, migration 060), single sign-on accounts tied to the identity (061), SNMP profiles per discovery range (064), one notification queue per channel in the database (065, `notifyqueue.go`), planned parts of outages + late samples (066), incomplete configurations (067), `internal/safe` (recover for checks and jobs), helper: PostgreSQL programs as the console's user, `state: starting` in server.json, `update-failed.json`. All items of the private plan are in. Comment guard workflow added (Stefan's ok 2026-12-27; same file in every Max-Zit repository, change it only through the BackupZit routine).
+  - Tests now run on the lab machine zap2 (.199): `qa-lab/watchzit/rt.sh` (`-all` ~75 s, `-race` too); browser walk of the second factors with a virtual security key: `qa-lab/watchzit/factorwalk`; update test on wz-pkg: `updtest.sh`, `upd-build.sh`.
+  - Update test on .196: 1.13.0 → test build (old helper), a version that does not start (rolled back, not repeated), a slow start of 150 s, a full disk, password only in `.pgpass`.
 
 ## Request from the PassZit routine: one shared launcher (Stefan, 2026-10-30)
 

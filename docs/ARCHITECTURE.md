@@ -77,7 +77,7 @@ Browsers cannot start local programs. Proposal:
 
 ## 7. Console, security, operations (reuse from BackupZit/RMMZit)
 
-Layout, sidebar, cards, light/dark with the moon button, 14 languages, user guide (/docs), roles (admin / operator / viewer, plus map/device-group scope later), argon2id, TOTP 2FA with recovery codes, sessions, CSRF via Origin, login rate limits and lockout, IP allow-lists for console and agent ports, hash-chained audit log, CSP without inline scripts/styles, Secure/HttpOnly/SameSite cookies, certificate page (self-signed / upload / ACME, **shipped**), REST API with tokens, LDAP/AD + OIDC/SAML (**shipped**), diagnostics page, Report a bug / Contact support links.
+Layout, sidebar, cards, light/dark with the moon button, 14 languages, user guide (/docs), roles (admin / operator / viewer, plus map/device-group scope later), argon2id, TOTP 2FA (several apps per account) with recovery codes, WebAuthn security keys and passkeys (own code, internal/webauthn), sessions, CSRF via Origin, login rate limits and lockout, IP allow-lists for console and agent ports, hash-chained audit log, CSP without inline scripts/styles, Secure/HttpOnly/SameSite cookies, certificate page (self-signed / upload / ACME, **shipped**), REST API with tokens, LDAP/AD + OIDC/SAML (**shipped**), diagnostics page, Report a bug / Contact support links.
 
 ## 8. Packaging and releases
 

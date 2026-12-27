@@ -135,7 +135,14 @@ func main() {
 			ui.fail(appName, err.Error())
 			os.Exit(1)
 		}
-		l := &launcher{cfg: cfg, ui: ui, now: time.Now, find: func(t string) string { return findProgram(cfg, t) },
+		l := &launcher{cfg: cfg, ui: ui, now: time.Now, find: func(t string) string {
+			p := findProgram(cfg, t)
+			if u := unsignedWinBox(); p == "" && t == "winbox" && u != "" && !quiet &&
+				ui.ask(appName, "This WinBox does not carry MikroTik's signature. Any web page can put a file with this name into Downloads:\n\n"+u+"\n\nStart it anyway?") {
+				return u
+			}
+			return p
+		},
 			temp: filepath.Join(os.TempDir(), appName), run: start, log: logf}
 		if err := l.handle(args[0]); err != nil {
 			logf("refused: %v", err)
@@ -220,7 +227,6 @@ func findProgram(cfg *config, tool string) string {
 	if p, ok := cfg.Paths[tool]; ok && exists(expand(p)) {
 		return expand(p)
 	}
-	home, _ := os.UserHomeDir()
 	switch tool {
 	case "putty":
 		if p, err := exec.LookPath("putty.exe"); err == nil {
@@ -241,18 +247,40 @@ func findProgram(cfg *config, tool string) string {
 		}
 		// WinBox is one file without an installer and many keep it where it
 		// was downloaded to. Any web page can put a file with its name there,
-		// so in these folders only MikroTik's own is started.
-		for _, n := range []string{"winbox64.exe", "winbox.exe"} {
-			for _, d := range []string{"Desktop", "Downloads"} {
-				if p := filepath.Join(home, d, n); exists(p) && signedBy(p, "mikrotikls") {
-					return p
-				}
+		// so in these folders only MikroTik's own is started without asking.
+		for _, p := range looseWinBox() {
+			if signedBy(p, "mikrotikls") {
+				return p
 			}
 		}
 		return ""
 	case "vnc":
 		return firstExisting(`%ProgramFiles%\TightVNC\tvnviewer.exe`, `%ProgramFiles%\TigerVNC\vncviewer.exe`, `%ProgramFiles%\RealVNC\VNC Viewer\vncviewer.exe`,
 			`%ProgramFiles(x86)%\TightVNC\tvnviewer.exe`, `%ProgramFiles(x86)%\TigerVNC\vncviewer.exe`)
+	}
+	return ""
+}
+
+// looseWinBox are the WinBox files on the Desktop and in Downloads.
+func looseWinBox() (out []string) {
+	home, _ := os.UserHomeDir()
+	for _, n := range []string{"winbox64.exe", "winbox.exe"} {
+		for _, d := range []string{"Desktop", "Downloads"} {
+			if p := filepath.Join(home, d, n); exists(p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// unsignedWinBox is one of them that does not carry MikroTik's signature
+// ("" = none).
+func unsignedWinBox() string {
+	for _, p := range looseWinBox() {
+		if !signedBy(p, "mikrotikls") {
+			return p
+		}
 	}
 	return ""
 }
