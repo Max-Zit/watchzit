@@ -98,6 +98,7 @@ type Server struct {
 	// notification (nil: 30 s, 2 min, 10 min; empty: no retries).
 	NotifyRetry []time.Duration
 	out         outbox          // the queues of the notification channels
+	reportNext  time.Time       // no try of the report email before this (RunReportMail)
 	life        context.Context // ends when the server stops (retries of notifications give up)
 }
 

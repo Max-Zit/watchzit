@@ -284,7 +284,8 @@ type notifyEvent struct {
 // (migration 006); shown translated, while names people type stay as typed.
 var builtinTriggers = []string{"Device down", "Check down", "High CPU load", "Memory almost full", "Disk almost full", "Disk full", "Packet loss",
 	"Certificate expires soon", "Certificate expires", "High temperature", "Disk full within two weeks", "Toner or ink low", "UPS runtime short",
-	"Clock off", "Clock far off", "Spanning tree root bridge changed", "Many spanning tree changes", "Port security violation", "Port shut down by port security", "Access point down"}
+	"Clock off", "Clock far off", "Hypervisor host down", "Datastore almost full", "Loss on the network path", "HA group without redundancy",
+	"Spanning tree root bridge changed", "Many spanning tree changes", "Port security violation", "Port shut down by port security", "Access point down"}
 
 func toNotifyEvent(ev alert.Event, base string) notifyEvent {
 	p := ev.Problem

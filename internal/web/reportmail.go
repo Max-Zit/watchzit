@@ -25,27 +25,41 @@ type ReportMail struct {
 	Last    string `json:"last,omitempty"` // the period last sent, e.g. 2026-W44 or 2026-10
 }
 
-// due returns the key and period of the report due at now ("" if none).
-func (m ReportMail) due(now time.Time) (key, period string) {
+// current is the key and time of the last report day at now: Monday or the
+// 1st, 07:00.
+func (m ReportMail) current(now time.Time) (key, period string, at time.Time) {
 	now = now.Local()
-	if now.Hour() < 7 {
-		return "", ""
-	}
 	switch m.Every {
 	case "week":
-		if now.Weekday() != time.Monday {
-			return "", ""
-		}
-		y, w := now.ISOWeek()
-		return fmt.Sprintf("%d-W%02d", y, w), "7d"
+		at = time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7, 7, 0, 0, 0, now.Location())
+		y, w := at.ISOWeek()
+		return fmt.Sprintf("%d-W%02d", y, w), "7d", at
 	case "month":
-		if now.Day() != 1 {
-			return "", ""
-		}
-		return now.Format("2006-01"), "lastmonth"
+		at = time.Date(now.Year(), now.Month(), 1, 7, 0, 0, 0, now.Location())
+		return at.Format("2006-01"), "lastmonth", at
 	}
-	return "", ""
+	return "", "", at
 }
+
+// due returns the key and period of the report due at now ("" if none) and
+// the time it is made for. A report that could not be sent on its day is
+// due on the days after it, for the time it should have been sent.
+func (m ReportMail) due(now time.Time) (key, period string, at time.Time) {
+	key, period, at = m.current(now)
+	switch {
+	case key == "" || key == m.Last || now.Before(at):
+		return "", "", at
+	case now.Local().YearDay() == at.YearDay():
+		return key, period, now
+	case m.Last == "": // never sent: the first one goes out on its day
+		return "", "", at
+	}
+	return key, period, at
+}
+
+// reportPause is the time between two tries on the days after the report's
+// own day.
+const reportPause = 3 * time.Hour
 
 // RunReportMail sends the report when it is due (checked every 10 minutes).
 func (s *Server) RunReportMail(ctx context.Context) {
@@ -69,11 +83,15 @@ func (s *Server) SendDueReport(ctx context.Context) error {
 	if err := s.store.GetSetting(ctx, settingReportMail, &m); err != nil || m.Every == "" {
 		return nil
 	}
-	key, period := m.due(s.now())
-	if key == "" || key == m.Last {
+	now := s.now()
+	key, period, at := m.due(now)
+	if key == "" || now.Before(s.reportNext) {
 		return nil
 	}
-	if err := s.mailReport(ctx, m, period); err != nil {
+	if err := s.mailReport(ctx, m, period, at); err != nil {
+		if at.Before(now) {
+			s.reportNext = now.Add(reportPause)
+		}
 		_ = s.store.Audit(ctx, "-", "server", "report.mail.failed", "settings", "availability report email failed: "+err.Error())
 		return err
 	}
@@ -85,18 +103,17 @@ func (s *Server) SendDueReport(ctx context.Context) error {
 	if fresh.Every != m.Every {
 		return nil // switched off, or another period: its own key decides
 	}
-	fresh.Last = key
-	return s.store.SetSetting(ctx, settingReportMail, fresh)
+	return s.store.SetSettingField(ctx, settingReportMail, "last", key)
 }
 
-// mailReport builds and sends the report of a period.
-func (s *Server) mailReport(ctx context.Context, m ReportMail, period string) error {
+// mailReport builds and sends the report of a period, as of at.
+func (s *Server) mailReport(ctx context.Context, m ReportMail, period string, at time.Time) error {
 	n := s.notifySettings(ctx)
 	to, err := parseRecipients(m.To)
 	if err != nil {
 		return err
 	}
-	d, err := s.buildReport(ctx, period, m.GroupID)
+	d, err := s.buildReport(ctx, period, m.GroupID, at)
 	if err != nil {
 		return err
 	}
@@ -175,7 +192,7 @@ func (s *Server) handleReportMail(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
-		if err := s.mailReport(ctx, m, period); err != nil {
+		if err := s.mailReport(ctx, m, period, s.now()); err != nil {
 			s.redirectErr(w, r, back, err.Error())
 			return
 		}
@@ -186,6 +203,13 @@ func (s *Server) handleReportMail(w http.ResponseWriter, r *http.Request) {
 	var old ReportMail
 	_ = s.store.GetSetting(r.Context(), settingReportMail, &old)
 	m.Last = old.Last
+	if m.Every != old.Every {
+		// set up in the middle of a week or month: the first report goes out
+		// on its next day, not at once
+		if key, _, at := m.current(s.now()); key != "" && s.now().Local().YearDay() != at.YearDay() {
+			m.Last = key
+		}
+	}
 	if err := s.store.SetSetting(r.Context(), settingReportMail, m); err != nil {
 		s.serverError(w, r, err)
 		return

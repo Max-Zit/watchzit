@@ -32,6 +32,18 @@ func (s *Store) SetSetting(ctx context.Context, key string, v any) error {
 	return err
 }
 
+// SetSettingField changes one field of a JSON setting and leaves the others
+// as they are: a background job must not write back what a person may have
+// changed meanwhile.
+func (s *Store) SetSettingField(ctx context.Context, key, field string, v any) error {
+	raw, err := json.Marshal(map[string]any{field: v})
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `INSERT INTO settings(key, value) VALUES($1,$2) ON CONFLICT (key) DO UPDATE SET value=settings.value || EXCLUDED.value`, key, raw)
+	return err
+}
+
 // ---- sign-in blocks
 
 // Block is a blocked client address.

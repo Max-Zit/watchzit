@@ -178,11 +178,11 @@ func (s *Server) kioskMap(w http.ResponseWriter, r *http.Request) (*store.Kiosk,
 }
 
 func (s *Server) handleKioskLayout(w http.ResponseWriter, r *http.Request) {
-	_, m := s.kioskMap(w, r)
+	k, m := s.kioskMap(w, r)
 	if m == nil {
 		return
 	}
-	s.writeMapJSON(w, r, m, false, s.lang(r, nil))
+	s.writeMapJSON(w, r, m, false, s.lang(r, nil), slices.Clone(k.Maps)) // no names of other maps
 }
 
 func (s *Server) handleKioskLive(w http.ResponseWriter, r *http.Request) {

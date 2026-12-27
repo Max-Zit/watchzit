@@ -77,16 +77,16 @@ func (d *reportData) NotWatched() int { return len(d.Rows) - d.Watched }
 
 func (s *Server) report(r *http.Request) (*reportData, error) {
 	group, _ := strconv.ParseInt(r.FormValue("group"), 10, 64)
-	return s.buildReport(r.Context(), r.FormValue("period"), group)
+	return s.buildReport(r.Context(), r.FormValue("period"), group, s.now())
 }
 
-// buildReport makes the availability report of a period and group.
-func (s *Server) buildReport(ctx context.Context, period string, group int64) (*reportData, error) {
+// buildReport makes the availability report of a period and group, as of at.
+func (s *Server) buildReport(ctx context.Context, period string, group int64, at time.Time) (*reportData, error) {
 	d := &reportData{Period: period, Periods: reportPeriods, GroupID: group}
 	if d.Period == "" {
 		d.Period = "30d"
 	}
-	d.From, d.To = reportRange(d.Period, s.now())
+	d.From, d.To = reportRange(d.Period, at)
 	d.Query = "period=" + d.Period + "&group=" + strconv.FormatInt(d.GroupID, 10)
 	var err error
 	if d.Groups, err = s.store.Groups(ctx); err != nil {

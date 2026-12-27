@@ -75,7 +75,6 @@ type queueEnv struct {
 	status int
 	heard  []string
 	posts  int
-	p      store.Problem
 }
 
 func newQueueEnv(t *testing.T) *queueEnv {

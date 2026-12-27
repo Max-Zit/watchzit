@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,8 +59,12 @@ func (h *hookServer) take() []string {
 	return out
 }
 
+// smtpHangsUp makes fakeSMTP end the connection without an answer to QUIT.
+var smtpHangsUp atomic.Bool
+
 // fakeSMTP accepts messages without TLS or sign-in and keeps their text.
 func fakeSMTP(t *testing.T) (port int, mails chan string) {
+	smtpHangsUp.Store(false)
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -102,6 +107,8 @@ func fakeSMTP(t *testing.T) (port int, mails chan string) {
 						}
 						mails <- data.String()
 						say("250 queued")
+					case cmd == "QUIT" && smtpHangsUp.Load():
+						return
 					case cmd == "QUIT":
 						say("221 bye")
 						return

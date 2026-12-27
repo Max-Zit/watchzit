@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -164,11 +165,12 @@ func (s *Server) handleMapLayout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := userFrom(r)
-	s.writeMapJSON(w, r, m, u.CanWrite(), s.lang(r, u))
+	s.writeMapJSON(w, r, m, u.CanWrite(), s.lang(r, u), nil)
 }
 
-// writeMapJSON sends a map's layout with what map.js needs to draw it.
-func (s *Server) writeMapJSON(w http.ResponseWriter, r *http.Request, m *store.Map, canEdit bool, lang string) {
+// writeMapJSON sends a map's layout with what map.js needs to draw it, and
+// the names of the maps in only (nil: of all).
+func (s *Server) writeMapJSON(w http.ResponseWriter, r *http.Request, m *store.Map, canEdit bool, lang string, only []int64) {
 	ctx := r.Context()
 	l, err := s.store.MapLayout(ctx, m.ID)
 	if err != nil {
@@ -190,8 +192,15 @@ func (s *Server) writeMapJSON(w http.ResponseWriter, r *http.Request, m *store.M
 		s.serverError(w, r, err)
 		return
 	}
+	for _, n := range l.Nodes { // what the map itself shows
+		if only != nil && n.SubmapID != 0 {
+			only = append(only, n.SubmapID)
+		}
+	}
 	for _, x := range ms {
-		out.Maps = append(out.Maps, mapRef{x.ID, x.Name})
+		if only == nil || slices.Contains(only, x.ID) {
+			out.Maps = append(out.Maps, mapRef{x.ID, x.Name})
+		}
 	}
 	// sizes of the uploaded pictures on this map
 	for _, kind := range []string{"icon", "background"} {

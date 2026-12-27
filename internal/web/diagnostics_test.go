@@ -3,12 +3,15 @@ package web_test
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/max-zit/watchzit/internal/store"
 )
 
 // TestDiagnostics: the page shows the newest log lines and the zip has the
@@ -28,6 +31,10 @@ func TestDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.post("/devices/new", "name", "router", "address", "10.0.0.1")
+	c.post("/devices/new", "name", "=1+1", "address", "10.0.0.2")
+	if _, err := e.st.OpenProblem(context.Background(), store.NewProblem{Key: "k", DeviceID: 2, Severity: "info", Title: "@x", Detail: "-1", At: e.now}); err != nil {
+		t.Fatal(err)
+	}
 
 	p := c.get("/settings/diagnostics?level=warn")
 	if p.code != http.StatusOK || !strings.Contains(p.body, "msg=&#34;login&#34;") || strings.Contains(p.body, "poller started") {
@@ -55,6 +62,9 @@ func TestDiagnostics(t *testing.T) {
 	}
 	if !strings.Contains(files["devices.csv"], "router,10.0.0.1") || !strings.Contains(files["server.log"], "poller started") {
 		t.Fatalf("zip content: %q / %q", files["devices.csv"], files["server.log"])
+	}
+	if !strings.Contains(files["devices.csv"], ",'=1+1,") || !strings.Contains(files["problems.csv"], ",'=1+1,") || !strings.Contains(files["problems.csv"], "'@x,'-1") {
+		t.Fatalf("cells read as formulas: %q / %q", files["devices.csv"], files["problems.csv"])
 	}
 	for _, s := range secrets {
 		if strings.Contains(p.body, s) {
