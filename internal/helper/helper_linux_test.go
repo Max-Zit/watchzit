@@ -222,3 +222,20 @@ func TestToolsHome(t *testing.T) {
 		t.Fatalf("%v %+v", err, cmd)
 	}
 }
+
+func TestSystemTimeZone(t *testing.T) {
+	for target, want := range map[string]string{"/usr/share/zoneinfo/Europe/Belgrade": "Europe/Belgrade", "../usr/share/zoneinfo/UTC": "UTC",
+		"/usr/share/zoneinfo/No/Where": "UTC", "/srv/clock": "UTC"} {
+		root := t.TempDir()
+		_ = os.MkdirAll(filepath.Join(root, "etc"), 0o755)
+		if err := os.Symlink(target, filepath.Join(root, "etc/localtime")); err != nil {
+			t.Fatal(err)
+		}
+		if z := SystemTimeZone(root); z != want {
+			t.Errorf("%s: %s", target, z)
+		}
+	}
+	if z := SystemTimeZone(t.TempDir()); z != "UTC" {
+		t.Errorf("none set: %s", z)
+	}
+}

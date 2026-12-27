@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,7 +48,7 @@ func backups(h *Helper) (out []string) {
 
 // The version that was rolled back is remembered until one is installed.
 func TestFailedUpdateRemembered(t *testing.T) {
-	h, fs := updateTo(t, true)
+	h, _ := updateTo(t, true)
 	h.Healthy = func(context.Context) error { return errors.New("no answer") }
 	noted := false
 	run := h.Run
@@ -73,7 +74,6 @@ func TestFailedUpdateRemembered(t *testing.T) {
 	if _, err := ReadFailedUpdate(h.DataDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("still remembered after it was installed: %v", err)
 	}
-	_ = fs
 }
 
 // An installation the package manager refused changed nothing: the console
@@ -240,15 +240,14 @@ func uploadRelease(t *testing.T, h *Helper, src string) string {
 		t.Fatal(err)
 	}
 	get := func(name string) []byte {
-		w := httptest.NewRecorder()
 		r, err := http.Get(src + "/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer r.Body.Close()
-		_, _ = w.Body.ReadFrom(r.Body)
-		_ = os.WriteFile(filepath.Join(dir, name), w.Body.Bytes(), 0o600)
-		return w.Body.Bytes()
+		b, _ := io.ReadAll(r.Body)
+		_ = os.WriteFile(filepath.Join(dir, name), b, 0o600)
+		return b
 	}
 	var m struct {
 		Files []struct{ Name string }
@@ -260,7 +259,7 @@ func uploadRelease(t *testing.T, h *Helper, src string) string {
 }
 
 func TestUploadedRelease(t *testing.T) {
-	h, fs := updateTo(t, false)
+	h, _ := updateTo(t, false)
 	src, done := releaseServer(t, "0.4.0", []byte("new package"))
 	defer done()
 	uploadRelease(t, h, src)
@@ -271,7 +270,7 @@ func TestUploadedRelease(t *testing.T) {
 		t.Fatal("the uploaded files stay")
 	}
 	// the release is another one than was asked for
-	h, fs = updateTo(t, false)
+	h, fs := updateTo(t, false)
 	src2, done2 := releaseServer(t, "0.4.0", []byte("new package"))
 	defer done2()
 	uploadRelease(t, h, src2)

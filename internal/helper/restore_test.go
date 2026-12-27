@@ -207,7 +207,7 @@ func TestRestoreDBEmptyBackupNeverRuns(t *testing.T) {
 	record := fakePG(t, "ok")
 	empty := filepath.Join(t.TempDir(), "empty.dump")
 	_ = os.WriteFile(empty, nil, 0o600)
-	if err := h.restoreDB(context.Background(), fakeDB, empty); err == nil {
+	if err := h.restoreDB(context.Background(), fakeDB, empty); err == nil || !strings.Contains(err.Error(), "missing or empty") {
 		t.Fatal("restored from an empty backup")
 	}
 	if _, err := os.Stat(record); err == nil {
