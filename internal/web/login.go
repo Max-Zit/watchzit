@@ -458,7 +458,7 @@ type enrollData struct {
 	Next   string
 }
 
-const msgNewSecret = "The code shown before is no longer valid. Scan the new one; remove the old entry from the app."
+const msgScanAgain = "The code shown before is no longer valid. Scan the new one; remove the old entry from the app."
 
 // handleEnroll sets up the mandatory authenticator app.
 func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
@@ -496,7 +496,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		p.Error = p.T("The code is wrong. Check that the time of your phone is correct and try again.")
 		if secret == "" {
-			p.Error = p.T(msgNewSecret)
+			p.Error = p.T(msgScanAgain)
 		}
 		s.pending.wrong(x.Hash, waitEnroll)
 		show(http.StatusBadRequest)

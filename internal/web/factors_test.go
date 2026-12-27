@@ -190,7 +190,7 @@ func TestSecurityKeyFactor(t *testing.T) {
 	}
 	// the same answer for another sign-in, and one for another site
 	p := signIn(e, "192.168.1.11", "admin", adminPass)
-	page = p.get("/login/2fa").body
+	p.get("/login/2fa")
 	if r := p.post("/login/2fa", "key", string(ans)); r.code != http.StatusUnauthorized {
 		t.Fatalf("an old answer: %d", r.code)
 	}
