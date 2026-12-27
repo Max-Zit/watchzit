@@ -33,6 +33,8 @@ type Store struct {
 	box *box
 	now func() time.Time
 	log *slog.Logger
+
+	names nameBook // addresses of devices added by name
 }
 
 // Open connects to PostgreSQL and applies pending migrations.

@@ -343,14 +343,14 @@ func run() error {
 	}
 	log.Info("WatchZit server started", "version", version)
 
-	done := make(chan struct{}, 3)
+	done := make(chan struct{}, 5)
 	go func() { db.Run(ctx); done <- struct{}{} }()
 	go func() { pl.Run(ctx); done <- struct{}{} }()
 	go func() { alerts.Run(ctx); done <- struct{}{} }()
 	go srv.RunEscalation(ctx)
 	go srv.RunReportMail(ctx)
-	go logs.Run(ctx)
-	go flows.Run(ctx)
+	go func() { logs.Run(ctx); done <- struct{}{} }() // both store what they still hold at the end
+	go func() { flows.Run(ctx); done <- struct{}{} }()
 	go srv.RunDiscovery(ctx)
 	go srv.RunCollectorSweep(ctx)
 	go srv.RunAgentSweep(ctx)
@@ -402,9 +402,9 @@ func run() error {
 	for _, h := range servers {
 		_ = h.Shutdown(shut)
 	}
-	<-done
-	<-done
-	<-done
+	for range cap(done) {
+		<-done
+	}
 	srv.WaitNotifications()
 	log.Info("stopped")
 	return nil

@@ -20,6 +20,9 @@ func (f *fakeStore) AddFlows(_ context.Context, rows []store.FlowRow) error {
 func (f *fakeStore) DeviceAddresses(context.Context) (map[netip.Addr]int64, error) {
 	return map[netip.Addr]int64{exp: 3}, nil
 }
+func (f *fakeStore) SenderAddresses(ctx context.Context) (map[netip.Addr]int64, error) {
+	return f.DeviceAddresses(ctx)
+}
 func (f *fakeStore) PruneFlows(context.Context, time.Time) (int64, error) { return 0, nil }
 
 func v5(src, dst string, bytes uint32, sp, dp uint16) []byte {
