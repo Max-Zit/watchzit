@@ -1040,3 +1040,15 @@ fieldset.box legend { padding: 0 6px; font-weight: 600; }
 .connection { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 14px 16px; margin-top: 14px; }
 .connection .facts { margin: 12px 0; }
 .connection-host { font-size: 17px; overflow-wrap: anywhere; }
+
+/* ---- second factors of the account */
+.factors { list-style: none; margin: 0 0 14px; padding: 0; border: 1px solid var(--line); border-radius: 10px; }
+.factors li { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 10px 14px; }
+.factors li + li { border-top: 1px solid var(--line); }
+.factors li > .ic { width: 24px; height: 24px; flex: none; color: var(--accent); }
+.factors .who { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.factors .who small { display: block; }
+.factors details.rename summary { list-style: none; }
+.factors details.rename summary::-webkit-details-marker { display: none; }
+.factors details.rename[open] { flex-basis: 100%; order: 9; }
+.factors details.rename[open] summary { display: none; }

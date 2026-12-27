@@ -16,6 +16,7 @@
   <dl class="facts">
     <dt>{{.T "Sign-in"}}</dt><dd>{{if eq .Data.U.Source "ldap"}}Active Directory / LDAP{{else if eq .Data.U.Source "sso"}}{{.T "Single sign-on"}}{{else}}{{.T "Local account"}}{{end}}{{with .Data.U.Email}} · {{.}}{{end}}</dd>
     <dt>{{.T "Two-factor"}}</dt><dd>{{if .Data.U.TOTPEnabled}}<span class="badge ok"><i></i>{{.T "On"}}</span>{{else if eq .Data.U.Source "sso"}}<span class="badge">{{.T "At the identity provider"}}</span>{{else}}<span class="badge warn">{{.T "At next sign-in"}}</span>{{end}}</dd>
+    {{if .Data.U.Linked}}<dt>{{.T "Identity"}}</dt><dd>{{.T "Linked to an account at the identity provider"}}</dd>{{end}}
     <dt>{{.T "Last sign-in"}}</dt><dd>{{.Time .Data.U.LastLoginAt}}</dd>
     <dt>{{.T "Added"}}</dt><dd>{{.Time .Data.U.CreatedAt}}</dd>
   </dl>
@@ -28,6 +29,11 @@
   {{if .Data.U.TOTPEnabled}}
   <form method="post" action="/users/{{.Data.U.ID}}/reset-2fa" class="mt" data-confirm="{{.T "Reset two-factor sign-in of this user?"}}">
     <button class="danger">{{.T "Reset two-factor sign-in"}}</button> <small class="muted">{{.T "For a user who lost the phone and the recovery codes."}}</small>
+  </form>
+  {{end}}
+  {{if .Data.U.Linked}}
+  <form method="post" action="/users/{{.Data.U.ID}}/unlink" class="mt" data-confirm="{{.T "Remove the link? Whoever signs in next with this user name at the identity provider gets this account."}}">
+    <button class="secondary">{{.T "Remove the link"}}</button> <small class="muted">{{.T "Only when the person got a new account with the same name at the identity provider."}}</small>
   </form>
   {{end}}
   {{else}}<p class="muted mt">{{.T "Change your own password on"}} <a href="/account">{{.T "My account"}}</a>.</p>{{end}}

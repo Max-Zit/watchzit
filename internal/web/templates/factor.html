@@ -1,0 +1,48 @@
+{{template "app" .}}
+{{define "content"}}
+{{$d := .Data}}
+<p class="back"><a href="/account#2fa">{{.T "My account"}}</a></p>
+<h1>{{if eq $d.Do "add-app"}}{{.T "Add an authenticator app"}}{{else if eq $d.Do "add-key"}}{{.T "Add a security key"}}{{else}}{{.T "Remove %s" $d.Name}}{{end}}</h1>
+<section class="panel">
+{{if $d.Secret}}
+  <p>{{.T "Scan the code with the authenticator app of the other phone or tablet, then enter the code it shows."}}</p>
+  <div class="enroll">
+    {{with $d.QR}}{{template "qr" .}}{{end}}
+    <div>
+      <p class="small muted">{{.T "Or enter this key by hand:"}}</p>
+      <p><code class="secret" id="app-secret">{{$d.Secret}}</code></p>
+      <p><button type="button" class="secondary sm" data-copy="#app-secret">{{template "icon" "copy"}}{{.T "Copy"}}</button></p>
+    </div>
+  </div>
+  <form method="post" action="/account/2fa/app" class="stack">
+    <label>{{.T "Name"}}<input name="name" value="{{$d.Name}}" maxlength="60" placeholder="{{.T "Name, for example Work phone"}}"></label>
+    <label>{{.T "Code from the app"}}<input name="code" required autofocus inputmode="numeric" autocomplete="one-time-code" maxlength="7" class="code"></label>
+    <div class="row"><button class="primary">{{.T "Add"}}</button> <a class="btn secondary" href="/account#2fa">{{.T "Cancel"}}</a></div>
+  </form>
+{{else if $d.Reg}}
+  <p>{{.T "Give the key a name, press the button and follow your browser: touch the security key, or use Windows Hello, your fingerprint or your phone."}}</p>
+  <form method="post" action="/account/2fa/key" class="stack" data-key-create data-challenge="{{$d.Reg.Challenge}}" data-rp="{{$d.Reg.RPID}}" data-user-id="{{$d.Reg.UserID}}" data-user="{{$d.Reg.UserName}}" data-ids="{{$d.Reg.Exclude}}" data-algs="{{$d.Reg.Algs}}" data-failed="{{.T "The browser did not get an answer from the security key. Try again."}}">
+    <input type="hidden" name="registration">
+    <label>{{.T "Name"}}<input name="name" required maxlength="60" autofocus placeholder="{{.T "Name, for example YubiKey"}}"></label>
+    <p class="small bad" role="alert" data-key-error hidden></p>
+    <div class="row"><button class="primary">{{template "icon" "usb"}}{{.T "Register the security key"}}</button> <a class="btn secondary" href="/account#2fa">{{.T "Cancel"}}</a></div>
+  </form>
+{{else}}
+  <p>{{if eq $d.Do "add-app"}}{{.T "The new app gets a key of its own; the apps you have keep working."}}{{else if eq $d.Do "add-key"}}{{.T "A security key (for example a YubiKey), Windows Hello or a passkey of your phone then replaces the code at sign-in. It works only at the address %s." .Host}}{{else}}{{.T "It can no longer be used to sign in. Your other apps and keys keep working."}}{{end}}</p>
+  <form method="post" action="/account/2fa" class="stack" {{with $d.Key}}data-key-get data-challenge="{{.Challenge}}" data-rp="{{.RPID}}" data-ids="{{.IDs}}" data-failed="{{$.T "The browser did not get an answer from the security key. Try again."}}"{{end}}>
+    <input type="hidden" name="do" value="{{$d.Do}}"><input type="hidden" name="id" value="{{$d.ID}}"><input type="hidden" name="key">
+    {{if eq $d.Confirm "password"}}<label>{{.T "Your password"}}<input type="password" name="password" required autofocus autocomplete="current-password"></label>
+    {{else if eq $d.Confirm "ldap"}}<label>{{.T "Your directory password"}}<input type="password" name="password" required autofocus autocomplete="current-password"></label>
+    {{else if $d.SSOOk}}<p class="small muted">{{.T "You signed in with single sign-on a moment ago; that confirms the change together with the code."}}</p>
+    {{else}}<p class="small">{{.T "Sign in again with single sign-on first, then make the change within 10 minutes."}} <a class="btn secondary sm" href="/login/sso?next=%2Faccount%232fa">{{.T "Sign in again with single sign-on"}}</a></p>{{end}}
+    {{if or (ne $d.Confirm "sso") $d.SSOOk}}
+    <label>{{.T "Code from an app you have"}}<input name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="12" spellcheck="false" class="code"><small>{{.T "A code of an authenticator app you use already, or a recovery code."}}</small></label>
+    <p class="small bad" role="alert" data-key-error hidden></p>
+    <div class="row"><button class="{{if or (eq $d.Do "remove-app") (eq $d.Do "remove-key")}}danger{{else}}primary{{end}}">{{if or (eq $d.Do "remove-app") (eq $d.Do "remove-key")}}{{.T "Remove"}}{{else}}{{.T "Continue"}}{{end}}</button>
+      {{if $d.Key}}<button type="button" class="secondary" data-use-key hidden>{{template "icon" "usb"}}{{.T "Use a security key instead of the code"}}</button>{{end}}
+      <a class="btn secondary" href="/account#2fa">{{.T "Cancel"}}</a></div>
+    {{end}}
+  </form>
+{{end}}
+</section>
+{{end}}

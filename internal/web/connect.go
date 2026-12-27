@@ -243,8 +243,9 @@ func (s *Server) showConnect(w http.ResponseWriter, r *http.Request, status int,
 	u := userFrom(r)
 	c, err := s.store.ConnectionByOrigin(r.Context(), d.Q.Origin)
 	switch {
-	case err == nil:
+	case err == nil && c.Active: // (one that ended vouches for nothing any more)
 		d.Known = c
+	case err == nil:
 	case !errors.Is(err, store.ErrNotFound):
 		s.serverError(w, r, err)
 		return
@@ -293,12 +294,12 @@ func (s *Server) handleConnectDecide(w http.ResponseWriter, r *http.Request) {
 	}
 	d := &connectData{Q: q, Addr: strings.TrimSpace(r.PostFormValue("addr")), Actions: q.Act && r.PostFormValue("actions") == "1"}
 	d.Ops = q.Act && r.PostFormValue("ops") == "1"
-	_, err := s.store.ConnectionByOrigin(r.Context(), q.Origin)
+	conn, err := s.store.ConnectionByOrigin(r.Context(), q.Origin)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.serverError(w, r, err)
 		return
 	}
-	known := err == nil
+	known := err == nil && conn.Active
 	confirmed := known || typedOrigin(d.Addr) == q.Origin
 	target := "connection:" + q.Host
 	switch r.PostFormValue("action") {
@@ -588,7 +589,9 @@ func (s *Server) connectNotice(x *store.Exchange) {
 			s.log.Warn("connection notice", "err", err)
 			return
 		}
-		if l, err := parseRecipients(s.consoleBackupSettings(ctx).MailTo); err == nil {
+		if b, err := s.consoleBackupSettings(ctx); err != nil {
+			s.log.Warn("connection notice", "err", err)
+		} else if l, err := parseRecipients(b.MailTo); err == nil {
 			to = append(to, l...)
 		}
 		slices.Sort(to)

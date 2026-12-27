@@ -388,3 +388,61 @@ document.addEventListener("click", function (ev) {
     inner[0].click();
   });
 })();
+
+// Security keys and passkeys (WebAuthn). The page holds the challenge; the
+// answer of the key goes into a hidden field of the form, and the server
+// checks it. Browsers use keys only over HTTPS and for a host name.
+(function () {
+  "use strict";
+  var usable = !!(window.PublicKeyCredential && window.isSecureContext && navigator.credentials) && !/^[\d.]+$|^\[/.test(window.location.hostname);
+  function bytes(s) {
+    var b = window.atob(s.replace(/-/g, "+").replace(/_/g, "/")), a = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+    return a;
+  }
+  function text(buf) {
+    var a = new Uint8Array(buf), s = "";
+    for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
+    return window.btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function creds(f) {
+    return (f.getAttribute("data-ids") || "").split(" ").filter(Boolean).map(function (id) { return { type: "public-key", id: bytes(id) }; });
+  }
+  function failed(f) {
+    var e = f.querySelector("[data-key-error]");
+    if (e) { e.textContent = f.getAttribute("data-failed"); e.hidden = false; }
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-needs-keys]"), function (e) { e.hidden = !usable; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-no-keys]"), function (e) { e.hidden = usable; });
+
+  Array.prototype.forEach.call(document.querySelectorAll("form[data-key-get]"), function (f) {
+    var b = f.querySelector("[data-use-key]");
+    if (!b || !usable) return;
+    b.hidden = false;
+    b.addEventListener("click", function () {
+      var pw = f.querySelector("input[type=password]");
+      if (pw && !pw.reportValidity()) return;
+      b.disabled = true;
+      navigator.credentials.get({ publicKey: { challenge: bytes(f.getAttribute("data-challenge")), rpId: f.getAttribute("data-rp"), allowCredentials: creds(f),
+        userVerification: "preferred", timeout: 120000 } }).then(function (c) {
+        f.querySelector("input[name=key]").value = JSON.stringify({ id: text(c.rawId), client_data: text(c.response.clientDataJSON),
+          authenticator_data: text(c.response.authenticatorData), signature: text(c.response.signature) });
+        f.submit(); // (without the checks of the empty code field)
+      }).catch(function () { b.disabled = false; failed(f); });
+    });
+  });
+
+  var make = document.querySelector("form[data-key-create]");
+  if (make) make.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var b = make.querySelector("button");
+    b.disabled = true;
+    navigator.credentials.create({ publicKey: { challenge: bytes(make.getAttribute("data-challenge")), rp: { id: make.getAttribute("data-rp"), name: "WatchZit" },
+      user: { id: bytes(make.getAttribute("data-user-id")), name: make.getAttribute("data-user"), displayName: make.getAttribute("data-user") },
+      pubKeyCredParams: make.getAttribute("data-algs").split(" ").map(function (a) { return { type: "public-key", alg: Number(a) }; }),
+      excludeCredentials: creds(make), authenticatorSelection: { userVerification: "preferred", residentKey: "discouraged" }, attestation: "none", timeout: 120000 } }).then(function (c) {
+      make.querySelector("input[name=registration]").value = JSON.stringify({ id: text(c.rawId), client_data: text(c.response.clientDataJSON), attestation: text(c.response.attestationObject) });
+      make.submit();
+    }).catch(function () { b.disabled = false; failed(make); });
+  });
+})();

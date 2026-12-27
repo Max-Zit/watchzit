@@ -558,6 +558,10 @@ func (s *Server) handleSSH(w http.ResponseWriter, r *http.Request) {
 	s.redirect(w, r, back, "The SSH setting is being applied; reload the page in a few seconds.")
 }
 
+// uploadTime is how long the upload of a release may take: a package of
+// 100 MB at 30 KB/s.
+const uploadTime = time.Hour
+
 // handleVersionUpload installs a release uploaded as files (servers without
 // internet access): the signed manifest, its signature and the server
 // package. The console checks them, the helper checks them again.
@@ -568,6 +572,10 @@ func (s *Server) handleVersionUpload(w http.ResponseWriter, r *http.Request) {
 		s.redirectErr(w, r, back, "This installation has no WatchZit helper (it comes with the Linux packages). Install the new version with install.sh or the package of the release.")
 		return
 	}
+	// the package over a slow line takes longer than the usual request
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(uploadTime))
+	_ = rc.SetWriteDeadline(time.Now().Add(uploadTime + 5*time.Minute))
 	r.Body = http.MaxBytesReader(w, r.Body, 400<<20)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		s.redirectErr(w, r, back, "Upload manifest.json, manifest.json.sig and the server package of the release.")

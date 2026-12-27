@@ -184,7 +184,13 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		fail("Too many failed attempts from your address. Try again later.")
 		return
 	}
-	if tok := s.setupTok(); tok != "" && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(r.FormValue("token"))), []byte(tok)) != 1 {
+	tok := s.setupTok()
+	if s.setupDone.Load() {
+		// used a moment ago by another set-up
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if tok != "" && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(r.FormValue("token"))), []byte(tok)) != 1 {
 		s.guard.fail(r.Context(), ip, "", "setup token")
 		fail("The setup token is wrong. It is in the file setup-token.txt in the server's data directory.")
 		return
@@ -193,11 +199,16 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		fail("The passwords do not match.")
 		return
 	}
-	u, err := s.store.CreateUser(r.Context(), store.NewUser{Username: d.Username, Password: r.FormValue("password"), Role: store.RoleAdmin, DisplayName: r.FormValue("display_name")})
+	u, err := s.store.CreateFirstAdmin(r.Context(), store.NewUser{Username: d.Username, Password: r.FormValue("password"), DisplayName: r.FormValue("display_name")})
+	if errors.Is(err, store.ErrConflict) {
+		http.Redirect(w, r, "/login", http.StatusSeeOther) // somebody else was first
+		return
+	}
 	if err != nil {
 		fail(err.Error())
 		return
 	}
+	s.setupDone.Store(true)
 	s.setupToken.Store("")
 	if s.SetupTokenFile != "" {
 		_ = os.Remove(s.SetupTokenFile)
@@ -205,12 +216,12 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	s.auditAs(r, u.Username, "setup", "user:"+u.Username, "first administrator created")
 	s.log.Info("first administrator created", "user", u.Username, "ip", ip)
 	// The administrator must set up the second factor before the session is full.
-	tok, _, err := s.store.CreateSession(r.Context(), u.ID, store.StageMFA, store.MFATimeout, ip, r.UserAgent())
+	stok, _, err := s.store.CreateSession(r.Context(), u.ID, store.StageMFA, store.MFATimeout, ip, r.UserAgent())
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	s.setSessionCookie(w, r, tok, store.MFATimeout)
+	s.setSessionCookie(w, r, stok, store.MFATimeout)
 	http.Redirect(w, r, "/login/enroll", http.StatusSeeOther)
 }
 
@@ -304,7 +315,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.DevNo2FA {
-		x := &store.Session{UserID: u.ID, IP: ip, UserAgent: r.UserAgent()}
+		_, x, err := s.store.CreateSession(r.Context(), u.ID, store.StageMFA, store.MFATimeout, ip, r.UserAgent())
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
 		if s.finishLogin(w, r, x, u, "password only, development mode") {
 			http.Redirect(w, r, d.Next, http.StatusSeeOther)
 		}
@@ -341,6 +356,11 @@ func (s *Server) finishLogin(w http.ResponseWriter, r *http.Request, x *store.Se
 	sec := s.security(r.Context())
 	life := time.Duration(sec.SessionHours) * time.Hour
 	tok, err := s.store.PromoteSession(r.Context(), x, life)
+	if errors.Is(err, store.ErrNotFound) { // the account was reset or disabled, or the password changed, meanwhile
+		s.clearSessionCookie(w, r)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return false
+	}
 	if err != nil {
 		s.serverError(w, r, err)
 		return false
@@ -352,7 +372,10 @@ func (s *Server) finishLogin(w http.ResponseWriter, r *http.Request, x *store.Se
 	return true
 }
 
-type twoFAData struct{ Next string }
+type twoFAData struct {
+	Next string
+	Key  *keyAsk // a security key works too
+}
 
 func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 	x, u := s.mfaUser(r)
@@ -366,37 +389,61 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 	}
 	d := &twoFAData{Next: safeNext(r.FormValue("next"))}
 	p := &Page{Title: "Two-factor sign-in", Data: d, Lang: s.lang(r, u)}
-	if r.Method == http.MethodGet {
-		s.render(w, r, http.StatusOK, "login2fa", p)
-		return
-	}
-	ip := clientIP(r)
-	if until := s.guard.blocked(r.Context(), ip); !until.IsZero() || s.guard.userThrottled(u.Username) {
-		_ = s.store.DeleteSession(r.Context(), x.Hash)
-		s.clearSessionCookie(w, r)
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	code := strings.TrimSpace(r.FormValue("code"))
-	ok, how := false, "authenticator code"
-	if len(strings.ReplaceAll(code, " ", "")) == 6 {
-		tf, err := s.store.GetTwoFactor(r.Context(), u.ID)
+	show := func(status int) {
+		k, err := s.askKey(r, u, x.Hash, waitLogin)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
-		if step, good := auth.TOTPVerify(tf.Secret, code, s.now(), tf.LastStep); good {
-			ok, _ = s.store.UseTOTPStep(r.Context(), u.ID, step)
-		}
-	} else if code != "" {
-		ok, _ = s.store.UseRecoveryCode(r.Context(), u.ID, code)
-		how = "recovery code"
+		d.Key = k
+		s.render(w, r, status, "login2fa", p)
 	}
-	if !ok {
-		s.guard.fail(r.Context(), ip, u.Username, "second factor")
+	if r.Method == http.MethodGet {
+		show(http.StatusOK)
+		return
+	}
+	ip := clientIP(r)
+	stop := func() {
+		_ = s.store.DeleteSession(r.Context(), x.Hash)
+		s.clearSessionCookie(w, r)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}
+	if until := s.guard.blocked(r.Context(), ip); !until.IsZero() || s.guard.userThrottled(u.Username) {
+		stop()
+		return
+	}
+	if a := r.FormValue("key"); a != "" {
+		how, err := s.checkKey(r, u, x.Hash, waitLogin, a)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		if how == "" {
+			s.guard.fail(r.Context(), ip, u.Username, "security key")
+			s.auditAs(r, u.Username, "login.failed", "user:"+u.Username, "security key refused")
+			p.Error = p.T("The security key was not accepted.")
+			show(http.StatusUnauthorized)
+			return
+		}
+		if s.finishLogin(w, r, x, u, how) {
+			http.Redirect(w, r, d.Next, http.StatusSeeOther)
+		}
+		return
+	}
+	res, how, err := s.tryCode(r, u, r.FormValue("code"), "second factor", false)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	switch res {
+	case codeRight:
+	case codeBlocked:
+		stop()
+		return
+	default:
 		s.auditAs(r, u.Username, "login.failed", "user:"+u.Username, "wrong second-factor code")
-		p.Error = p.T("The code is wrong or was already used.")
-		s.render(w, r, http.StatusUnauthorized, "login2fa", p)
+		p.Error = p.T(res.text())
+		show(http.StatusUnauthorized)
 		return
 	}
 	if s.finishLogin(w, r, x, u, how) {
@@ -411,6 +458,8 @@ type enrollData struct {
 	Next   string
 }
 
+const msgNewSecret = "The code shown before is no longer valid. Scan the new one; remove the old entry from the app."
+
 // handleEnroll sets up the mandatory authenticator app.
 func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	x, u := s.mfaUser(r)
@@ -424,44 +473,47 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 	d := &enrollData{Next: safeNext(r.FormValue("next"))}
 	p := &Page{Title: "Set up two-factor sign-in", Data: d, Lang: s.lang(r, u)}
+	// The secret belongs to this sign-in and is kept in memory: one that was
+	// shown and not used is worth nothing later.
+	secret := s.pending.get(x.Hash, waitEnroll, s.now())
 	show := func(status int) {
-		tf, err := s.store.GetTwoFactor(r.Context(), u.ID)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
+		if secret == "" {
+			secret = auth.NewTOTPSecret()
+			s.pending.put(x.Hash, waitEnroll, secret, s.now())
 		}
-		if tf.Secret == "" {
-			tf.Secret = auth.NewTOTPSecret()
-			if err := s.store.SetPendingTOTP(r.Context(), u.ID, tf.Secret); err != nil {
-				s.serverError(w, r, err)
-				return
-			}
-		}
-		d.Secret = tf.Secret
-		d.QR, _ = auth.QRFor(auth.TOTPURI(tf.Secret, u.Username))
+		d.Secret = secret
+		d.QR, _ = auth.QRFor(auth.TOTPURI(secret, u.Username))
 		s.render(w, r, status, "enroll", p)
 	}
 	if r.Method == http.MethodGet {
 		show(http.StatusOK)
 		return
 	}
-	tf, err := s.store.GetTwoFactor(r.Context(), u.ID)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
+	step, ok := int64(0), false
+	if secret != "" {
+		step, ok = auth.TOTPVerify(secret, r.FormValue("code"), s.now(), 0)
 	}
-	step, ok := auth.TOTPVerify(tf.Secret, r.FormValue("code"), s.now(), 0)
-	if tf.Secret == "" || !ok {
-		s.guard.fail(r.Context(), clientIP(r), u.Username, "second factor setup")
+	if !ok {
 		p.Error = p.T("The code is wrong. Check that the time of your phone is correct and try again.")
+		if secret == "" {
+			p.Error = p.T(msgNewSecret)
+		}
+		s.pending.wrong(x.Hash, waitEnroll)
 		show(http.StatusBadRequest)
 		return
 	}
 	plain, hashed := auth.NewRecoveryCodes()
-	if err := s.store.EnableTOTP(r.Context(), u.ID, step, hashed); err != nil {
+	err := s.store.EnableTOTP(r.Context(), u.ID, x.Hash, "", secret, step, hashed)
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrConflict) { // reset or set up meanwhile
+		s.clearSessionCookie(w, r)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
+	s.pending.drop(x.Hash, waitEnroll, secret)
 	s.auditAs(r, u.Username, "2fa.enable", "user:"+u.Username, "authenticator app set up")
 	if !s.finishLogin(w, r, x, u, "new authenticator") {
 		return
@@ -517,12 +569,16 @@ type loginGuard struct {
 	mu    sync.Mutex
 	ips   map[string][]time.Time
 	users map[string][]time.Time
+	// wrong authenticator codes of the last 24 hours, and when the user was
+	// told (factors.go)
+	codes  map[string][]time.Time
+	warned map[string]time.Time
 }
 
 const maxBlock = 7 * 24 * time.Hour
 
 func newLoginGuard(st *store.Store, now func() time.Time) *loginGuard {
-	return &loginGuard{store: st, now: now, ips: map[string][]time.Time{}, users: map[string][]time.Time{}}
+	return &loginGuard{store: st, now: now, ips: map[string][]time.Time{}, users: map[string][]time.Time{}, codes: map[string][]time.Time{}, warned: map[string]time.Time{}}
 }
 
 func (g *loginGuard) settings(ctx context.Context) SecuritySettings {
@@ -555,7 +611,7 @@ func (g *loginGuard) blocked(ctx context.Context, ip string) time.Time {
 	if isLoopback(ip) {
 		return time.Time{}
 	}
-	until, err := g.store.BlockedUntil(ctx, ip)
+	until, err := g.store.BlockedUntil(ctx, clientKey(ip))
 	if err != nil {
 		return time.Time{}
 	}
@@ -584,6 +640,8 @@ func (g *loginGuard) fail(ctx context.Context, ip, username, reason string) {
 	}
 	var block bool
 	if !isLoopback(ip) {
+		// an IPv6 client has a whole /64 to pick addresses from
+		ip = clientKey(ip)
 		g.ips[ip] = append(prune(g.ips[ip], since), g.now())
 		if len(g.ips[ip]) >= cfg.MaxAttempts {
 			block = true
@@ -607,7 +665,7 @@ func (g *loginGuard) fail(ctx context.Context, ip, username, reason string) {
 func (g *loginGuard) success(ip, username string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	delete(g.ips, ip)
+	delete(g.ips, clientKey(ip))
 	delete(g.users, strings.ToLower(username))
 }
 

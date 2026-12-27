@@ -32,6 +32,34 @@ func (s *Store) SetSetting(ctx context.Context, key string, v any) error {
 	return err
 }
 
+// UpdateSetting changes a JSON setting while nobody else can: it reads the
+// stored value into v (a missing key leaves v), calls change and stores v.
+// When the value cannot be read or change fails, nothing is stored. Jobs
+// use it to write their own fields without touching what an administrator
+// saved meanwhile.
+func (s *Store) UpdateSetting(ctx context.Context, key string, v any, change func() error) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var raw []byte
+		err := tx.QueryRow(ctx, `SELECT value FROM settings WHERE key=$1 FOR UPDATE`, key).Scan(&raw)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			if err := json.Unmarshal(raw, v); err != nil {
+				return err
+			}
+		}
+		if err := change(); err != nil {
+			return err
+		}
+		if raw, err = json.Marshal(v); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO settings(key, value) VALUES($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, key, raw)
+		return err
+	})
+}
+
 // ---- sign-in blocks
 
 // Block is a blocked client address.
@@ -92,7 +120,7 @@ func (s *Store) Unblock(ctx context.Context, ip string) (int64, error) {
 	if ip == "all" {
 		tag, err = s.db.Exec(ctx, `DELETE FROM login_blocks`)
 	} else {
-		tag, err = s.db.Exec(ctx, `DELETE FROM login_blocks WHERE ip=$1`, ip)
+		tag, err = s.db.Exec(ctx, `DELETE FROM login_blocks WHERE ip=$1 OR ip LIKE '%/%' AND $1 NOT LIKE '%/%' AND $1::inet <<= ip::inet`, ip)
 	}
 	if err != nil {
 		return 0, err

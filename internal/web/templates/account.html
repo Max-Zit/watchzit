@@ -23,14 +23,34 @@
   <p class="muted">{{.T "You sign in with your directory account; change its password there."}}</p>
 </section>{{end}}
 {{if not .User.MustChangePassword}}
-<section class="panel">
-  <h2>{{.T "Recovery codes"}}</h2>
-  <p class="muted">{{.T "Make new recovery codes if you used most of them or think someone saw them. Enter a code from your authenticator app to confirm."}}</p>
+{{if .User.TOTPEnabled}}<section class="panel" id="2fa">
+  <h2>{{template "icon" "shield"}}{{.T "Two-factor sign-in"}}</h2>
+  <p class="muted">{{.T "At sign-in, a code of any of these apps or one of these security keys is enough. Add your other phone or a tablet too: then a lost phone does not lock you out."}}</p>
+  <ul class="factors">
+    {{range .Data.Factors.Apps}}{{$name := or .Name ($.T "Authenticator app")}}<li>{{template "icon" "phone"}}
+      <span class="who"><b>{{$name}}</b><small class="muted">{{$.T "Authenticator app"}}{{with .CreatedAt}} · {{$.T "added %s" ($.Time .)}}{{end}} · {{with .LastUsedAt}}{{$.T "last used %s" ($.Time .)}}{{else}}{{$.T "not used yet"}}{{end}}</small></span>
+      <details class="rename"><summary class="btn ghost sm" aria-label="{{$.T "Rename"}}: {{$name}}">{{$.T "Rename"}}</summary>
+        <form method="post" action="/account/2fa/rename" class="row"><input type="hidden" name="kind" value="app"><input type="hidden" name="id" value="{{.ID}}"><input name="name" value="{{.Name}}" maxlength="60" placeholder="{{$.T "Name, for example Work phone"}}" aria-label="{{$.T "Name"}}"><button class="secondary sm">{{$.T "Save"}}</button></form></details>
+      {{if gt (len $.Data.Factors.Apps) 1}}<a class="btn ghost sm" href="/account/2fa?do=remove-app&amp;id={{.ID}}" aria-label="{{$.T "Remove"}}: {{$name}}">{{$.T "Remove"}}</a>{{end}}</li>{{end}}
+    {{range .Data.Keys}}<li>{{template "icon" "usb"}}
+      <span class="who"><b>{{.Name}}</b><small class="muted">{{$.T "Security key or passkey"}} · {{$.T "for %s" .RPID}} · {{$.T "added %s" ($.Time .CreatedAt)}} · {{with .LastUsedAt}}{{$.T "last used %s" ($.Time .)}}{{else}}{{$.T "not used yet"}}{{end}}</small></span>
+      <details class="rename"><summary class="btn ghost sm" aria-label="{{$.T "Rename"}}: {{.Name}}">{{$.T "Rename"}}</summary>
+        <form method="post" action="/account/2fa/rename" class="row"><input type="hidden" name="kind" value="key"><input type="hidden" name="id" value="{{.ID}}"><input name="name" value="{{.Name}}" required maxlength="60" aria-label="{{$.T "Name"}}"><button class="secondary sm">{{$.T "Save"}}</button></form></details>
+      <a class="btn ghost sm" href="/account/2fa?do=remove-key&amp;id={{.ID}}" aria-label="{{$.T "Remove"}}: {{.Name}}">{{$.T "Remove"}}</a></li>{{end}}
+  </ul>
+  <div class="row">
+    {{if lt (len .Data.Factors.Apps) .Data.MaxApps}}<a class="btn secondary" href="/account/2fa?do=add-app">{{template "icon" "phone"}}{{.T "Add an authenticator app"}}</a>
+    {{else}}<span class="small muted">{{.T "You have as many authenticator apps as possible. Remove one first."}}</span>{{end}}
+    {{if and .Data.KeysOK (lt (len .Data.Keys) .Data.MaxKeys)}}<a class="btn secondary" href="/account/2fa?do=add-key" data-needs-keys hidden>{{template "icon" "usb"}}{{.T "Add a security key"}}</a>{{end}}
+  </div>
+  <p class="small muted" data-no-keys{{if .Data.KeysOK}} hidden{{end}}>{{.T "Security keys and passkeys do not work here: the browser needs an HTTPS address with a name, not an IP address, and a certificate it trusts."}}</p>
+  <h3>{{.T "Recovery codes"}}</h3>
+  <p class="muted">{{.T "Unused recovery codes: %d. Make new ones if you used most of them or think someone saw them; enter a code from your authenticator app to confirm." .Data.Factors.Codes}}</p>
   <form method="post" action="/account/recovery" class="row">
     <input name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" aria-label="{{.T "Code from the app"}}" class="code">
     <button class="secondary">{{.T "Make new recovery codes"}}</button>
   </form>
-</section>
+</section>{{end}}
 <section class="panel">
   <h2>{{.T "Active sessions"}}</h2>
   <div class="table-wrap"><table>

@@ -110,11 +110,20 @@ func isLocalHost(h string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// notifySettings loads the settings with the SMTP password decrypted.
+// notifySettings loads the settings with the SMTP password decrypted; what
+// cannot be read counts as not set up (readNotifySettings tells).
 func (s *Server) notifySettings(ctx context.Context) NotifySettings {
+	n, err := s.readNotifySettings(ctx)
+	if err != nil {
+		s.log.Error("cannot read the notification settings", "err", err)
+	}
+	return n
+}
+
+func (s *Server) readNotifySettings(ctx context.Context) (NotifySettings, error) {
 	n := NotifySettings{Email: EmailSettings{Port: 587, Security: "starttls"}}
 	if err := s.store.GetSetting(ctx, settingNotify, &n); err != nil {
-		return n
+		return n, err
 	}
 	if n.Email.Password != "" {
 		p, err := s.store.OpenSecret("settings.email.password", n.Email.Password)
@@ -124,7 +133,7 @@ func (s *Server) notifySettings(ctx context.Context) NotifySettings {
 		}
 		n.Email.Password = p
 	}
-	return n
+	return n, nil
 }
 
 // saveNotifySettings stores the settings; an empty password keeps the old one.
@@ -133,7 +142,11 @@ func (s *Server) saveNotifySettings(ctx context.Context, n NotifySettings) error
 		return err
 	}
 	if n.Email.Password == "" {
-		n.Email.Password = s.notifySettings(ctx).Email.Password
+		old, err := s.readNotifySettings(ctx)
+		if err != nil {
+			return err // saving now would lose the password
+		}
+		n.Email.Password = old.Email.Password
 	}
 	if n.Email.Host == "" {
 		n.Email.Password = ""

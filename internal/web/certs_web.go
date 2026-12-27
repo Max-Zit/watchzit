@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"crypto/tls"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -51,9 +50,17 @@ func (s *Server) StartConsoleTLS(ctx context.Context, dataDir string, self tls.C
 
 // certSettings reads the settings with the Cloudflare token opened.
 func (s *Server) certSettings(ctx context.Context) CertSettings {
+	c, err := s.readCertSettings(ctx)
+	if err != nil {
+		s.log.Error("cannot read the certificate settings", "err", err)
+	}
+	return c
+}
+
+func (s *Server) readCertSettings(ctx context.Context) (CertSettings, error) {
 	c := CertSettings{Mode: "self", RedirectHTTP: true, Challenge: "http"}
 	if err := s.store.GetSetting(ctx, settingCert, &c); err != nil {
-		return c
+		return c, err
 	}
 	if c.CloudflareToken != "" {
 		t, err := s.store.OpenSecret(cfTokenPurpose, c.CloudflareToken)
@@ -62,7 +69,7 @@ func (s *Server) certSettings(ctx context.Context) CertSettings {
 		}
 		c.CloudflareToken = t
 	}
-	return c
+	return c, nil
 }
 
 func (s *Server) saveCertSettings(ctx context.Context, c CertSettings) error {
@@ -117,7 +124,11 @@ func (s *Server) handleCertificateSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseMultipartForm(4 << 20)
-	old := s.certSettings(r.Context())
+	old, err := s.readCertSettings(r.Context())
+	if err != nil { // saving now would lose the token
+		s.serverError(w, r, err)
+		return
+	}
 	c := CertSettings{Mode: r.FormValue("mode"), Hostname: strings.ToLower(strings.TrimSpace(r.FormValue("hostname"))),
 		RedirectHTTP: r.FormValue("redirect_http") == "1", ACMEEmail: strings.TrimSpace(r.FormValue("acme_email")), Challenge: r.FormValue("challenge"),
 		CloudflareToken: strings.TrimSpace(r.FormValue("cloudflare_token"))}
@@ -147,7 +158,7 @@ func (s *Server) handleCertificateSave(w http.ResponseWriter, r *http.Request) {
 			s.redirectErr(w, r, back, sentence(translate(lang, err.Error())))
 			return
 		}
-		if err := s.tlsc.saveCert(certPEM, keyPEM); err != nil {
+		if _, err := s.tlsc.install(c, nil, certPEM, keyPEM); err != nil {
 			s.serverError(w, r, err)
 			return
 		}
@@ -161,7 +172,7 @@ func (s *Server) handleCertificateSave(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if err := s.tlsc.obtainACME(r.Context(), c, nil); err != nil {
+		if err := s.tlsc.obtainACME(r.Context(), c, nil, nil); err != nil {
 			_ = s.tlsc.apply(old)
 			s.tlsc.setErr(err.Error())
 			s.redirectErr(w, r, back, sentence(translate(lang, err.Error())))
@@ -197,14 +208,14 @@ func (s *Server) handleCertificateRenew(w http.ResponseWriter, r *http.Request) 
 		s.redirectErr(w, r, back, "No Let's Encrypt certificate is set up.")
 		return
 	}
-	if err := s.tlsc.obtainACME(r.Context(), c, nil); err != nil {
+	was := s.tlsc.current()
+	if err := s.tlsc.obtainACME(r.Context(), c, &was, nil); err != nil {
 		s.tlsc.setErr(err.Error())
 		s.redirectErr(w, r, back, sentence(translate(lang, err.Error())))
 		return
 	}
-	s.tlsc.setErr("")
-	if err := s.tlsc.apply(c); err != nil {
-		s.redirectErr(w, r, back, fmt.Sprint(err))
+	if !s.tlsc.reload(was) {
+		s.redirectErr(w, r, back, "The certificate settings were changed meanwhile.")
 		return
 	}
 	s.audit(r, "settings.certificate", "settings", "Let's Encrypt certificate for %s renewed", c.Hostname)

@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/max-zit/watchzit/internal/backup"
+	"github.com/max-zit/watchzit/internal/store"
 )
 
 // Backups of the console itself: the database (with the metric history) and
@@ -60,13 +63,19 @@ type ConsoleBackupSettings struct {
 	LastCopy  string    `json:"last_copy,omitempty"` // SFTP result of the last backup
 }
 
-func (s *Server) consoleBackupSettings(ctx context.Context) ConsoleBackupSettings {
-	b := ConsoleBackupSettings{Hour: 2, Keep: 7}
-	_ = s.store.GetSetting(ctx, settingConsoleBackup, &b)
+func defaultConsoleBackup() ConsoleBackupSettings { return ConsoleBackupSettings{Hour: 2, Keep: 7} }
+
+// consoleBackupSettings reads the settings. An error is never "defaults": a
+// backup written with them would be unencrypted and not copied.
+func (s *Server) consoleBackupSettings(ctx context.Context) (ConsoleBackupSettings, error) {
+	b := defaultConsoleBackup()
+	if err := s.store.GetSetting(ctx, settingConsoleBackup, &b); err != nil {
+		return b, fmt.Errorf("the backup settings cannot be read: %w", err)
+	}
 	if b.Keep < 1 {
 		b.Keep = 7
 	}
-	return b
+	return b, nil
 }
 
 // consoleBackupRunner allows one backup at a time.
@@ -82,7 +91,11 @@ func (s *Server) RunConsoleBackups(ctx context.Context) {
 	if s.DataDir == "" {
 		return
 	}
-	b := s.consoleBackupSettings(ctx)
+	b, err := s.consoleBackupSettings(ctx)
+	if err != nil {
+		s.log.Error("console backup", "err", err) // tried again in a minute
+		return
+	}
 	now := s.now().Local()
 	// at the set hour, or later the same day when the server was off then (or
 	// the clock change skipped it); not at once when it was just set up
@@ -127,17 +140,20 @@ func (s *Server) backupRunning() bool {
 // runBackup writes one backup, prunes the old ones, copies it to SFTP and
 // records the outcome (audit log; an alert email when it fails).
 func (s *Server) runBackup(ctx context.Context, by string) {
-	b := s.consoleBackupSettings(ctx)
 	start := s.now()
-	name, size, err := s.writeBackup(ctx, b, start)
+	name, size := "", int64(0)
+	b, err := s.consoleBackupSettings(ctx)
+	if err == nil {
+		name, size, err = s.writeBackup(ctx, b, start)
+	}
 	b.LastRun, b.LastOK, b.LastError, b.LastCopy = start, err == nil, "", ""
 	if err != nil {
 		b.LastError = clipText(err.Error(), 500)
 	} else {
 		b.LastFile, b.LastSize = name, size
-		s.pruneBackups(b.Keep)
+		pruned := s.pruneBackups(b.Keep)
 		if b.SFTP.Enabled {
-			if cerr := s.copyBackup(ctx, b, name); cerr != nil {
+			if cerr := s.copyBackup(ctx, b, name, pruned); cerr != nil {
 				b.LastOK, b.LastCopy = false, clipText("SFTP: "+cerr.Error(), 500)
 			} else {
 				b.LastCopy = "ok"
@@ -147,9 +163,15 @@ func (s *Server) runBackup(ctx context.Context, by string) {
 	// a backup that ran into its time limit must still be told
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 	defer cancel()
-	fresh := s.consoleBackupSettings(ctx) // keep settings saved meanwhile
-	fresh.LastRun, fresh.LastOK, fresh.LastError, fresh.LastFile, fresh.LastSize, fresh.LastCopy = b.LastRun, b.LastOK, b.LastError, b.LastFile, b.LastSize, b.LastCopy
-	if serr := s.store.SetSetting(ctx, settingConsoleBackup, fresh); serr != nil {
+	fresh := defaultConsoleBackup() // keep settings saved meanwhile
+	serr := s.store.UpdateSetting(ctx, settingConsoleBackup, &fresh, func() error {
+		fresh.LastRun, fresh.LastOK, fresh.LastError, fresh.LastCopy = b.LastRun, b.LastOK, b.LastError, b.LastCopy
+		if name != "" {
+			fresh.LastFile, fresh.LastSize = b.LastFile, b.LastSize
+		}
+		return nil
+	})
+	if serr != nil {
 		s.log.Error("cannot save the result of the console backup", "err", serr)
 	}
 	switch {
@@ -169,7 +191,12 @@ func (s *Server) runBackup(ctx context.Context, by string) {
 // an SMTP server is set up.
 func (s *Server) mailAdmins(ctx context.Context, subject, body string) {
 	n := s.notifySettings(ctx)
-	to, err := parseRecipients(s.consoleBackupSettings(ctx).MailTo)
+	b, err := s.consoleBackupSettings(ctx)
+	if err != nil {
+		s.log.Warn("notice email failed", "err", err)
+		return
+	}
+	to, err := parseRecipients(b.MailTo)
 	if err != nil || len(to) == 0 || !n.Email.Configured() {
 		return
 	}
@@ -255,11 +282,14 @@ func (s *Server) localBackups() []consoleBackupFile {
 	return out
 }
 
-// pruneBackups keeps the newest keep backups (and removes left-over parts).
-func (s *Server) pruneBackups(keep int) {
+// pruneBackups keeps the newest keep backups (and removes left-over parts);
+// it returns the names it deleted.
+func (s *Server) pruneBackups(keep int) (gone []string) {
 	list := s.localBackups()
 	for i := keep; i < len(list); i++ {
-		_ = os.Remove(filepath.Join(s.backupDir(), list[i].Name))
+		if os.Remove(filepath.Join(s.backupDir(), list[i].Name)) == nil {
+			gone = append(gone, list[i].Name)
+		}
 	}
 	if ents, err := os.ReadDir(s.backupDir()); err == nil {
 		for _, e := range ents {
@@ -270,6 +300,7 @@ func (s *Server) pruneBackups(keep int) {
 			}
 		}
 	}
+	return gone
 }
 
 // sftpOf opens the sealed SFTP secrets of the settings.
@@ -289,7 +320,10 @@ func (s *Server) sftpOf(b ConsoleBackupSettings) (backup.SFTP, error) {
 	return c, nil
 }
 
-func (s *Server) copyBackup(ctx context.Context, b ConsoleBackupSettings, name string) error {
+// copyBackup copies a backup to the SFTP folder. pruned are the local
+// backups just deleted: before 1.14 copies had the same names, and those of
+// this server go together with them.
+func (s *Server) copyBackup(ctx context.Context, b ConsoleBackupSettings, name string, pruned []string) error {
 	c, err := s.sftpOf(b)
 	if err != nil {
 		return err
@@ -299,7 +333,18 @@ func (s *Server) copyBackup(ctx context.Context, b ConsoleBackupSettings, name s
 		return err
 	}
 	defer f.Close()
-	return backup.UploadSFTP(ctx, c, name, backupPrefix, b.Keep, f)
+	id, err := s.store.InstanceID(ctx)
+	if err != nil {
+		return err
+	}
+	return backup.UploadSFTP(ctx, c, copyPrefix(id)+strings.TrimPrefix(name, backupPrefix), copyPrefix(id), b.Keep, f, pruned...)
+}
+
+// copyPrefix starts the names of this server's copies: several servers may
+// share an SFTP folder, and each deletes only its own old copies there.
+func copyPrefix(instance string) string {
+	sum := sha256.Sum256([]byte("watchzit-backup-copy:" + instance))
+	return backupPrefix + hex.EncodeToString(sum[:4]) + "-"
 }
 
 // ---- pages
@@ -315,7 +360,11 @@ type consoleBackupData struct {
 }
 
 func (s *Server) handleConsoleBackup(w http.ResponseWriter, r *http.Request) {
-	b := s.consoleBackupSettings(r.Context())
+	b, err := s.consoleBackupSettings(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	hours := make([]int, 24)
 	for i := range hours {
 		hours[i] = i
@@ -328,7 +377,11 @@ func (s *Server) handleConsoleBackup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleConsoleBackupSave(w http.ResponseWriter, r *http.Request) {
 	const back = "/settings/console-backup"
-	b := s.consoleBackupSettings(r.Context())
+	b, err := s.consoleBackupSettings(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	// the copy leaves the server with the stored passwords of the devices:
 	// new SFTP copies need a passphrase (a set-up from before keeps working,
 	// with a warning on the page, until the passphrase is removed or it is
@@ -402,7 +455,15 @@ func (s *Server) handleConsoleBackupSave(w http.ResponseWriter, r *http.Request)
 		s.redirectErr(w, r, back, "Unknown action.")
 		return
 	}
-	if err := s.store.SetSetting(r.Context(), settingConsoleBackup, b); err != nil {
+	// a backup may have finished meanwhile: its outcome stays
+	saved := b
+	fresh := defaultConsoleBackup()
+	err = s.store.UpdateSetting(r.Context(), settingConsoleBackup, &fresh, func() error {
+		saved.LastRun, saved.LastOK, saved.LastError, saved.LastFile, saved.LastSize, saved.LastCopy = fresh.LastRun, fresh.LastOK, fresh.LastError, fresh.LastFile, fresh.LastSize, fresh.LastCopy
+		fresh = saved
+		return nil
+	})
+	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
@@ -427,7 +488,11 @@ func (s *Server) handleConsoleBackupRun(w http.ResponseWriter, r *http.Request) 
 // trusts the server's host key (the administrator sees its fingerprint).
 func (s *Server) handleConsoleBackupTest(w http.ResponseWriter, r *http.Request) {
 	const back = "/settings/console-backup"
-	b := s.consoleBackupSettings(r.Context())
+	b, err := s.consoleBackupSettings(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	c, err := s.sftpOf(b)
 	if err != nil {
 		s.redirectErr(w, r, back, s.errText(r, err))
@@ -454,13 +519,19 @@ func (s *Server) handleConsoleBackupTest(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if b.SFTP.HostKey != fp {
-		fresh := s.consoleBackupSettings(r.Context()) // keep settings saved meanwhile
-		if fresh.SFTP.Host != b.SFTP.Host || fresh.SFTP.Port != b.SFTP.Port {
+		fresh := defaultConsoleBackup() // keep settings saved meanwhile
+		err := s.store.UpdateSetting(r.Context(), settingConsoleBackup, &fresh, func() error {
+			if fresh.SFTP.Host != b.SFTP.Host || fresh.SFTP.Port != b.SFTP.Port {
+				return store.ErrConflict
+			}
+			fresh.SFTP.HostKey = fp
+			return nil
+		})
+		if errors.Is(err, store.ErrConflict) {
 			s.redirect(w, r, back, "") // another server by now: test that one
 			return
 		}
-		fresh.SFTP.HostKey = fp
-		if err := s.store.SetSetting(r.Context(), settingConsoleBackup, fresh); err != nil {
+		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}

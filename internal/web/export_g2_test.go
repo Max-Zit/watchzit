@@ -22,7 +22,8 @@ func HoldPasswordChecks(ip string) func() {
 
 // ConsoleBackupSettingsForTest reads the saved console backup settings.
 func (s *Server) ConsoleBackupSettingsForTest(ctx context.Context) ConsoleBackupSettings {
-	return s.consoleBackupSettings(ctx)
+	b, _ := s.consoleBackupSettings(ctx)
+	return b
 }
 
 // PasswordCheckKey is what the per-client limit of password checks counts by.
@@ -49,4 +50,16 @@ func (s *Server) IdempotentForTest(tokenID int64, h http.HandlerFunc) http.Handl
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		inner(w, r.WithContext(context.WithValue(r.Context(), ctxAPIKey{}, &store.APIToken{ID: tokenID})))
 	})
+}
+
+// RunBackupNow runs a console backup and waits for it.
+func (s *Server) RunBackupNow(ctx context.Context) { s.runBackup(ctx, "test") }
+
+// LocalBackupsEncrypted tells for each local backup, newest first, whether
+// it is encrypted.
+func (s *Server) LocalBackupsEncrypted() (out []bool) {
+	for _, f := range s.localBackups() {
+		out = append(out, f.Encrypted)
+	}
+	return out
 }

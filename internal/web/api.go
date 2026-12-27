@@ -545,11 +545,15 @@ func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.stepUp(w, r, "API token", r.FormValue("confirm"), fail) {
 		return
 	}
-	create, extra := s.store.CreateAPIToken, ""
+	extra := ""
 	if ops {
-		create, extra = s.store.CreateOpsToken, ", may start network actions"
+		extra = ", may start network actions"
 	}
-	id, tok, err := create(r.Context(), u.ID, name, role, days)
+	id, tok, err := s.store.CreateSessionToken(r.Context(), sessionFrom(r).Hash, u.ID, name, role, ops, days)
+	if errors.Is(err, store.ErrNotFound) { // signed out or reset while confirming
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	if err != nil {
 		fail(storeErr(err))
 		return

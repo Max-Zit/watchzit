@@ -4,6 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/max-zit/watchzit/internal/auth"
 	"github.com/max-zit/watchzit/internal/textcut"
 )
@@ -32,12 +35,21 @@ type Session struct {
 // CreateSession starts a session and returns the cookie value.
 func (s *Store) CreateSession(ctx context.Context, userID int64, stage string, life time.Duration, ip, ua string) (string, *Session, error) {
 	tok := auth.RandomToken(32)
+	x := s.newSession(tok, userID, stage, life, ip, ua)
+	return tok, x, putSession(ctx, s.db, x)
+}
+
+func (s *Store) newSession(tok string, userID int64, stage string, life time.Duration, ip, ua string) *Session {
 	now := s.now()
-	ua = textcut.Cut(ua, 300)
-	x := &Session{Hash: auth.HashToken("session", tok), UserID: userID, Stage: stage, CreatedAt: now, LastSeen: now, ExpiresAt: now.Add(life), IP: ip, UserAgent: ua}
-	_, err := s.db.Exec(ctx, `INSERT INTO sessions(token_hash, user_id, stage, created_at, last_seen, expires_at, ip, user_agent) VALUES($1,$2,$3,$4,$4,$5,$6,$7)`,
-		x.Hash, userID, stage, now, x.ExpiresAt, ip, ua)
-	return tok, x, err
+	return &Session{Hash: auth.HashToken("session", tok), UserID: userID, Stage: stage, CreatedAt: now, LastSeen: now, ExpiresAt: now.Add(life), IP: ip, UserAgent: textcut.Cut(ua, 300)}
+}
+
+func putSession(ctx context.Context, db interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}, x *Session) error {
+	_, err := db.Exec(ctx, `INSERT INTO sessions(token_hash, user_id, stage, created_at, last_seen, expires_at, ip, user_agent) VALUES($1,$2,$3,$4,$4,$5,$6,$7)`,
+		x.Hash, x.UserID, x.Stage, x.CreatedAt, x.ExpiresAt, x.IP, x.UserAgent)
+	return err
 }
 
 // SessionByToken loads a session by cookie value; expired or idle sessions
@@ -73,12 +85,19 @@ func (s *Store) TouchSession(ctx context.Context, x *Session) error {
 
 // PromoteSession turns a second-factor-pending sign-in into a full session
 // under a NEW token (the pre-auth token must not become a session token).
+// ErrNotFound: the sign-in ended meanwhile (a reset, a new password, a
+// disabled account, or the same request twice).
 func (s *Store) PromoteSession(ctx context.Context, x *Session, life time.Duration) (string, error) {
-	if err := s.DeleteSession(ctx, x.Hash); err != nil {
-		return "", err
-	}
-	tok, _, err := s.CreateSession(ctx, x.UserID, StageFull, life, x.IP, x.UserAgent)
-	return tok, err
+	tok := auth.RandomToken(32)
+	return tok, pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := lockSession(ctx, tx, x.UserID, x.Hash, x.Stage); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE token_hash=$1`, x.Hash); err != nil {
+			return err
+		}
+		return putSession(ctx, tx, s.newSession(tok, x.UserID, StageFull, life, x.IP, x.UserAgent))
+	})
 }
 
 // DeleteSession signs a session out.

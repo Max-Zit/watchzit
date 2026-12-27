@@ -113,7 +113,7 @@ func (s *Store) checkAPIToken(ctx context.Context, userID int64, name, role stri
 // CreateAPIToken makes a token for a user; the plain token is returned once.
 // role "" makes a viewer token; it may not be above the user's role.
 func (s *Store) CreateAPIToken(ctx context.Context, userID int64, name, role string, validDays int) (int64, string, error) {
-	return s.createAPIToken(ctx, userID, name, role, false, validDays)
+	return s.createAPIToken(ctx, "", userID, name, role, false, validDays)
 }
 
 // CreateOpsToken makes a token that may also start network actions.
@@ -121,7 +121,19 @@ func (s *Store) CreateOpsToken(ctx context.Context, userID int64, name, role str
 	if !CanOps(role) {
 		return 0, "", ErrOpsRole
 	}
-	return s.createAPIToken(ctx, userID, name, role, true, validDays)
+	return s.createAPIToken(ctx, "", userID, name, role, true, validDays)
+}
+
+// CreateSessionToken makes a token for the user of a session. ErrNotFound:
+// the session ended while the user confirmed (a reset, a new password).
+func (s *Store) CreateSessionToken(ctx context.Context, session string, userID int64, name, role string, ops bool, validDays int) (int64, string, error) {
+	if session == "" {
+		return 0, "", ErrNotFound
+	}
+	if ops && !CanOps(role) {
+		return 0, "", ErrOpsRole
+	}
+	return s.createAPIToken(ctx, session, userID, name, role, ops, validDays)
 }
 
 // ErrOpsRole: only these roles may get network actions.
@@ -130,7 +142,7 @@ var ErrOpsRole = errors.New("network actions need a token with the operator or a
 // CanOps tells whether a token of this role may get network actions.
 func CanOps(role string) bool { return ValidRole(role) && RoleAtMost(RoleOperator, role) }
 
-func (s *Store) createAPIToken(ctx context.Context, userID int64, name, role string, ops bool, validDays int) (int64, string, error) {
+func (s *Store) createAPIToken(ctx context.Context, session string, userID int64, name, role string, ops bool, validDays int) (int64, string, error) {
 	name, role, err := s.checkAPIToken(ctx, userID, name, role, validDays)
 	if err != nil {
 		return 0, "", err
@@ -142,8 +154,15 @@ func (s *Store) createAPIToken(ctx context.Context, userID int64, name, role str
 		exp = &t
 	}
 	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO api_tokens(user_id, name, role, token_hash, expires_at, created_at, ops) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		userID, name, role, auth.HashToken("api", tok), exp, s.now(), ops).Scan(&id)
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if session != "" {
+			if _, err := lockSession(ctx, tx, userID, session, StageFull); err != nil {
+				return err
+			}
+		}
+		return tx.QueryRow(ctx, `INSERT INTO api_tokens(user_id, name, role, token_hash, expires_at, created_at, ops) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+			userID, name, role, auth.HashToken("api", tok), exp, s.now(), ops).Scan(&id)
+	})
 	return id, tok, err
 }
 

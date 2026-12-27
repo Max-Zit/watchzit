@@ -184,9 +184,12 @@ func (s *Server) handleReportMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var old ReportMail
-	_ = s.store.GetSetting(r.Context(), settingReportMail, &old)
-	m.Last = old.Last
-	if err := s.store.SetSetting(r.Context(), settingReportMail, m); err != nil {
+	err := s.store.UpdateSetting(r.Context(), settingReportMail, &old, func() error {
+		m.Last = old.Last
+		old = m
+		return nil
+	})
+	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}

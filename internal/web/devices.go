@@ -547,6 +547,40 @@ var (
 
 const errInsecureSecret = "Only an administrator can accept untrusted certificates on a check with a saved password: the password would go to any server that answers."
 
+// movedSecret tells what changed of the place a check with a saved password
+// signs in to ("" = nothing): the port, the user, the platform, the way it
+// signs in or the SSH host key it trusts. Another host is another matter:
+// the saved password is dropped then.
+func movedSecret(c *store.Check, in store.CheckInput) string {
+	if c.Params.Secret == "" || !store.HasSecret(c.Type) {
+		return ""
+	}
+	in.Type = c.Type
+	if in.Clean() != nil {
+		return "" // saving refuses it with the reason
+	}
+	a, b := c.Params, in.Params
+	out := ""
+	if a.Port != b.Port {
+		out += ", port " + strconv.Itoa(a.Port) + " → " + strconv.Itoa(b.Port)
+	}
+	if a.User != b.User {
+		out += ", user " + strconv.Quote(a.User) + " → " + strconv.Quote(b.User)
+	}
+	if a.HV != b.HV || a.Vendor != b.Vendor {
+		out += ", another platform"
+	}
+	if a.Auth != b.Auth {
+		out += ", another way to sign in"
+	}
+	if c.Type == store.CheckSSH && a.HostKey != "" && (in.NewKey || b.HostKey != "" && b.HostKey != a.HostKey) {
+		out += ", another SSH host key"
+	}
+	return out
+}
+
+const errMovedSecret = "Only an administrator can change the port, the user or the trusted host key of a check with a saved password. Type the password again to change them."
+
 const errPlainSecret = "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted."
 
 func (s *Server) secretsGuard(r *http.Request, dev *store.Device, in store.DeviceInput) string {
@@ -716,6 +750,13 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		s.redirectErr(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), errPlainSecret)
 		return
 	}
+	// and for where and as whom it signs in: another service on that address
+	// would get the saved password
+	moved := movedSecret(c, in)
+	if moved != "" && in.Params.Secret == "" && !userFrom(r).IsAdmin() {
+		s.redirectErr(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), errMovedSecret)
+		return
+	}
 	if err := s.store.UpdateCheck(r.Context(), c.ID, in); err != nil {
 		s.redirectErr(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), storeErr(err))
 		return
@@ -724,7 +765,7 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		s.agentUnpaused(r.Context(), c.DeviceID)
 	}
 	s.poller.Reload()
-	s.audit(r, "check.update", "device:"+strconv.FormatInt(c.DeviceID, 10), "check #%d %s: interval %ds, paused %v", c.ID, in.Name, in.IntervalS, in.Paused)
+	s.audit(r, "check.update", "device:"+strconv.FormatInt(c.DeviceID, 10), "check #%d %s: interval %ds, paused %v%s", c.ID, in.Name, in.IntervalS, in.Paused, moved)
 	s.redirect(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), "Saved.")
 }
 

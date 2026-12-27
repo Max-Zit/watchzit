@@ -95,6 +95,10 @@ func (c *client) do(method, path string, form url.Values, hdr map[string]string)
 		r.Header.Set("Origin", "http://wz.test")
 	}
 	for k, v := range hdr {
+		if k == "Host" {
+			r.Host = v
+			continue
+		}
 		if v == "" {
 			r.Header.Del(k)
 		} else {

@@ -473,8 +473,9 @@ func TestSFTP(ctx context.Context, c SFTP) (string, error) {
 }
 
 // UploadSFTP copies r to the folder as name and removes the oldest backups
-// there (prefix-YYYYMMDD-HHMMSS.wzb, nothing else) beyond keep.
-func UploadSFTP(ctx context.Context, c SFTP, name, prefix string, keep int, r io.Reader) error {
+// there (prefix, YYYYMMDD-HHMMSS, .wzb: nothing else) beyond keep, and the
+// files named in old.
+func UploadSFTP(ctx context.Context, c SFTP, name, prefix string, keep int, r io.Reader, old ...string) error {
 	cl, err := dialSFTP(ctx, c, nil)
 	if err != nil {
 		return err
@@ -487,7 +488,7 @@ func UploadSFTP(ctx context.Context, c SFTP, name, prefix string, keep int, r io
 	if err != nil {
 		return nil // the copy is there; pruning can wait for the next one
 	}
-	for _, n := range pruneNames(names, prefix, keep) {
+	for _, n := range append(pruneNames(names, prefix, keep), slices.DeleteFunc(old, func(n string) bool { return !slices.Contains(names, n) })...) {
 		_ = cl.remove(path.Join(c.Dir, n))
 	}
 	return nil

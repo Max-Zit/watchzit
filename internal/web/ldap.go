@@ -72,11 +72,20 @@ func (c *LDAPSettings) Validate() error {
 	return c.Groups.validate()
 }
 
-// LDAP loads the settings (the bind password sealed).
+// LDAP loads the settings (the bind password sealed); what cannot be read
+// counts as switched off.
 func (s *Server) LDAP(ctx context.Context) LDAPSettings {
-	c := LDAPSettings{UserFilter: adUserFilter, NestedGroups: true, Groups: GroupMapping{}}
-	_ = s.store.GetSetting(ctx, settingLDAP, &c)
+	c, err := s.readLDAP(ctx)
+	if err != nil {
+		s.log.Error("cannot read the directory settings", "err", err)
+	}
 	return c
+}
+
+func (s *Server) readLDAP(ctx context.Context) (LDAPSettings, error) {
+	c := LDAPSettings{UserFilter: adUserFilter, NestedGroups: true, Groups: GroupMapping{}}
+	err := s.store.GetSetting(ctx, settingLDAP, &c)
+	return c, err
 }
 
 func (s *Server) ldapPassword(c LDAPSettings) string {
@@ -282,7 +291,11 @@ func (s *Server) showLDAP(w http.ResponseWriter, r *http.Request, test *ldapTest
 }
 
 func (s *Server) handleLDAPSave(w http.ResponseWriter, r *http.Request) {
-	old := s.LDAP(r.Context())
+	old, err := s.readLDAP(r.Context())
+	if err != nil { // saving now would lose the password
+		s.serverError(w, r, err)
+		return
+	}
 	c := LDAPSettings{Enabled: r.FormValue("enabled") == "1", URL: strings.TrimSpace(r.FormValue("url")), StartTLS: r.FormValue("starttls") == "1",
 		CACert: strings.TrimSpace(r.FormValue("ca_cert")), BindDN: strings.TrimSpace(r.FormValue("bind_dn")), BaseDN: strings.TrimSpace(r.FormValue("base_dn")),
 		UserFilter: strings.TrimSpace(r.FormValue("user_filter")), NestedGroups: r.FormValue("nested") == "1", BindPassword: old.BindPassword,
@@ -305,7 +318,14 @@ func (s *Server) handleLDAPSave(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "settings.ldap", "settings", "directory sign-in: %v, %s, base %s, groups admin %q operator %q viewer %q default %q",
 		c.Enabled, c.URL, c.BaseDN, c.Groups.AdminGroup, c.Groups.OperatorGroup, c.Groups.ViewerGroup, c.Groups.DefaultRole)
-	s.redirect(w, r, "/settings/ldap", "Saved.")
+	msg := "Saved."
+	if old.Enabled && !c.Enabled {
+		if msg = s.endSource(r, store.SourceLDAP); msg == "" {
+			s.serverError(w, r, errors.New("cannot end the sessions of directory users"))
+			return
+		}
+	}
+	s.redirect(w, r, "/settings/ldap", msg)
 }
 
 // handleLDAPTest signs a user in against the directory without opening a

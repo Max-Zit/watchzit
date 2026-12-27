@@ -48,7 +48,10 @@ func (s *Server) handleLogSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if s.Receivers.Set() {
 		// receivers and ports are the command line's: keep the saved ones
 		saved := logrecv.Defaults()
-		_ = s.store.GetSetting(r.Context(), settingLogs, &saved)
+		if err := s.store.GetSetting(r.Context(), settingLogs, &saved); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
 		c.Syslog, c.SyslogPort, c.Traps, c.TrapPort = saved.Syslog, saved.SyslogPort, saved.Traps, saved.TrapPort
 	}
 	for _, x := range strings.FieldsFunc(r.FormValue("communities"), func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {

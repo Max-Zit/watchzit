@@ -50,7 +50,10 @@ func (s *Server) handleFlowSettingsSave(w http.ResponseWriter, r *http.Request) 
 	if s.Receivers.Set() {
 		// receiving and ports are the command line's: keep the saved ones
 		saved := flow.Defaults()
-		_ = s.store.GetSetting(r.Context(), settingFlows, &saved)
+		if err := s.store.GetSetting(r.Context(), settingFlows, &saved); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
 		c.Enabled, c.NetFlowPort, c.SFlowPort = saved.Enabled, saved.NetFlowPort, saved.SFlowPort
 	}
 	if c.NetFlowPort < 1 || c.NetFlowPort > 65535 || c.SFlowPort < 1 || c.SFlowPort > 65535 || c.NetFlowPort == c.SFlowPort {

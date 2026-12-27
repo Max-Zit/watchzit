@@ -1,7 +1,9 @@
 package web
 
 import (
+	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -117,7 +119,7 @@ func (s *Server) handleSecuritySave(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUnblock(w http.ResponseWriter, r *http.Request) {
 	ip := strings.TrimSpace(r.FormValue("ip"))
-	if _, ok := netacl.AddrOf(ip); !ok && ip != "all" {
+	if _, err := netip.ParsePrefix(ip); err != nil && net.ParseIP(ip) == nil && ip != "all" {
 		s.showSecurity(w, r, http.StatusBadRequest, s.security(r.Context()), "Not an IP address.")
 		return
 	}

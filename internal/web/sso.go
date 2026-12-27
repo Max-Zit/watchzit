@@ -101,11 +101,19 @@ func (c *SSOSettings) Validate() error {
 	return c.Groups.validate()
 }
 
-// SSO loads the settings (secrets sealed).
+// SSO loads the settings (secrets sealed); what cannot be read counts as
+// switched off.
 func (s *Server) SSO(ctx context.Context) SSOSettings {
-	var c SSOSettings
-	_ = s.store.GetSetting(ctx, settingSSO, &c)
+	c, err := s.readSSO(ctx)
+	if err != nil {
+		s.log.Error("cannot read the single sign-on settings", "err", err)
+	}
 	return c
+}
+
+func (s *Server) readSSO(ctx context.Context) (c SSOSettings, err error) {
+	err = s.store.GetSetting(ctx, settingSSO, &c)
+	return c, err
 }
 
 func (s *Server) ssoSecret(sealed, purpose string) string {
@@ -358,7 +366,10 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	userClaim := orDefault(c.UsernameClaim, "preferred_username")
 	name := claimString(claims, userClaim, "preferred_username", "upn", "email")
 	groups := claimStrings(claims[orDefault(c.GroupsClaim, "groups")])
-	s.ssoSignIn(w, r, c, name, claimString(claims, "name"), claimString(claims, "email"), groups, v[4])
+	// sub never changes for this user and this client (some providers give
+	// each client its own)
+	id := ssoIdentity{Issuer: idt.Issuer + " " + c.ClientID, Subject: idt.Subject}
+	s.ssoSignIn(w, r, c, id, name, claimString(claims, "name"), claimString(claims, "email"), groups, v[4])
 }
 
 func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
@@ -442,7 +453,12 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 	}
 	display := first("http://schemas.microsoft.com/identity/claims/displayname", "displayName", "name", "cn")
 	email := first("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress", "email", "mail")
-	s.ssoSignIn(w, r, c, name, display, email, groups, v[3])
+	// only a persistent NameID names the user for good
+	var id ssoIdentity
+	if a.Subject != nil && a.Subject.NameID != nil && a.Subject.NameID.Format == string(saml.PersistentNameIDFormat) {
+		id = ssoIdentity{Issuer: a.Issuer.Value, Subject: a.Subject.NameID.Value}
+	}
+	s.ssoSignIn(w, r, c, id, name, display, email, groups, v[3])
 }
 
 // handleSAMLMetadata is the console's SAML metadata for the identity
@@ -467,11 +483,14 @@ func (s *Server) handleSAMLMetadata(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+// ssoIdentity names a user of a provider by values that never change.
+type ssoIdentity struct{ Issuer, Subject string }
+
 // ssoSignIn creates or updates the user and starts the session. The browser
 // comes from the identity provider's site, so it would not send the new
 // (SameSite=Strict) session cookie with a redirect: bounce opens the next
 // page from this console.
-func (s *Server) ssoSignIn(w http.ResponseWriter, r *http.Request, c SSOSettings, name, display, email string, groups []string, next string) {
+func (s *Server) ssoSignIn(w http.ResponseWriter, r *http.Request, c SSOSettings, id ssoIdentity, name, display, email string, groups []string, next string) {
 	ctx := r.Context()
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 64 {
@@ -484,7 +503,13 @@ func (s *Server) ssoSignIn(w http.ResponseWriter, r *http.Request, c SSOSettings
 		s.ssoFailed(w, r, err)
 		return
 	}
-	u, err := s.store.UpsertDirectoryUser(ctx, store.DirectoryUser{Source: store.SourceSSO, Username: name, DisplayName: display, Email: email, Role: role})
+	u, err := s.store.UpsertDirectoryUser(ctx, store.DirectoryUser{Source: store.SourceSSO, Username: name, DisplayName: display, Email: email, Role: role,
+		Issuer: id.Issuer, Subject: id.Subject})
+	if errors.Is(err, store.ErrOtherIdentity) {
+		s.auditAs(r, name, "login.failed", "user:"+name, "single sign-on by another identity of the provider with the name of a linked account")
+		s.ssoFailed(w, r, uiErrf("The user %s in WatchZit belongs to another account at the identity provider. An administrator can remove the link on the user's page.", name))
+		return
+	}
 	if errors.Is(err, store.ErrOtherSource) {
 		s.auditAs(r, name, "login.failed", "user:"+name, "single sign-on for an account of another sign-in method")
 		s.ssoFailed(w, r, uiErrf("The user %s exists in WatchZit with another sign-in method.", name))
@@ -626,8 +651,27 @@ func (s *Server) handleSSOSettings(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "sso", &Page{Title: "Single sign-on", Nav: "settings", Data: d})
 }
 
+// endSource ends the sessions and API tokens of the accounts of a sign-in
+// method that was switched off, and returns what to tell ("" = failed).
+func (s *Server) endSource(r *http.Request, source string) string {
+	n, err := s.store.EndSource(r.Context(), source)
+	if err != nil {
+		s.log.Error("cannot end the sessions of a sign-in method that is off", "source", source, "err", err)
+		return ""
+	}
+	if n == 0 {
+		return "Saved."
+	}
+	s.audit(r, "session.end", "settings", "sign-in method %s switched off: sessions and API tokens of %d users ended", source, n)
+	return "Saved. The sessions and API tokens of these users ended."
+}
+
 func (s *Server) handleSSOSave(w http.ResponseWriter, r *http.Request) {
-	old := s.SSO(r.Context())
+	old, err := s.readSSO(r.Context())
+	if err != nil { // saving now would lose the secret and the key
+		s.serverError(w, r, err)
+		return
+	}
 	c := SSOSettings{Protocol: r.FormValue("protocol"), Label: strings.TrimSpace(r.FormValue("label")), Issuer: strings.TrimSpace(r.FormValue("issuer")),
 		ClientID: strings.TrimSpace(r.FormValue("client_id")), ClientSecret: old.ClientSecret, MetadataURL: strings.TrimSpace(r.FormValue("metadata_url")),
 		MetadataXML: strings.TrimSpace(r.FormValue("metadata_xml")), CACert: strings.TrimSpace(r.FormValue("ca_cert")), SPKey: old.SPKey, SPCert: old.SPCert,
@@ -658,5 +702,12 @@ func (s *Server) handleSSOSave(w http.ResponseWriter, r *http.Request) {
 	s.sso.mu.Unlock()
 	s.audit(r, "settings.sso", "settings", "single sign-on: %q %s%s, groups admin %q operator %q viewer %q default %q, own second factor %v",
 		c.Protocol, c.Issuer, c.MetadataURL, c.Groups.AdminGroup, c.Groups.OperatorGroup, c.Groups.ViewerGroup, c.Groups.DefaultRole, c.RequireTOTP)
-	s.redirect(w, r, "/settings/sso", "Saved.")
+	msg := "Saved."
+	if old.Protocol != "" && c.Protocol == "" {
+		if msg = s.endSource(r, store.SourceSSO); msg == "" {
+			s.serverError(w, r, errors.New("cannot end the sessions of single sign-on users"))
+			return
+		}
+	}
+	s.redirect(w, r, "/settings/sso", msg)
 }

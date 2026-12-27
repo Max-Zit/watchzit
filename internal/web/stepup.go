@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"sync"
@@ -143,56 +142,69 @@ var (
 	errStepBusy      = uiErr("The server is busy; try again in a moment.")
 )
 
-// checkTOTP verifies an authenticator code and uses up its time step, so
-// the same code never works twice.
-func (s *Server) checkTOTP(ctx context.Context, u *store.User, code string) (bool, error) {
-	tf, err := s.store.GetTwoFactor(ctx, u.ID)
-	if err != nil {
-		return false, err
-	}
-	if !tf.Enabled {
-		return false, nil
-	}
-	step, ok := auth.TOTPVerify(tf.Secret, code, s.now(), tf.LastStep)
-	if ok {
-		ok, _ = s.store.UseTOTPStep(ctx, u.ID, step)
-	}
-	return ok, nil
+// checked is the outcome of one confirmation.
+type checked struct {
+	ok      bool
+	msg     string // why not
+	counted bool   // the guard counted a wrong answer already
+	slip    bool   // not a guess (a code used twice, a blocked address): not counted
 }
 
-// checkStep checks an answer. A uiErr means the answer could not be
-// checked (not counted); other errors are server errors.
-func (s *Server) checkStep(r *http.Request, u *store.User, answer string) (bool, error) {
+// checkIdentity checks a local or directory password of the user. A uiErr
+// means that it could not be checked (not counted).
+func (s *Server) checkIdentity(r *http.Request, u *store.User, answer string) (checked, error) {
+	wrong := checked{msg: "The password is wrong."}
+	ip := clientIP(r)
+	if !passwordChecks.take(ip) {
+		return checked{}, errStepBusy
+	}
+	defer passwordChecks.done(ip)
 	ctx := r.Context()
-	switch stepKind(u) {
-	case stepCode:
-		return s.checkTOTP(ctx, u, answer)
-	case stepPassword:
-		_, err := s.store.CheckPassword(ctx, u.Username, answer)
-		if errors.Is(err, store.ErrNotFound) {
-			return false, nil
-		}
-		if errors.Is(err, auth.ErrBusy) {
-			return false, errStepBusy
-		}
-		return err == nil, err
-	case stepLDAP:
+	if u.Source == store.SourceLDAP {
 		lu, viaLDAP, err := s.ldapSignIn(ctx, u.Username, answer)
 		if !viaLDAP {
-			return false, errStepDirectory
+			return checked{}, errStepDirectory
 		}
 		if err != nil {
 			var ue1 uiErr
 			var ue2 *uiError
 			if errors.Is(err, errLDAPCredentials) || errors.As(err, &ue1) || errors.As(err, &ue2) {
-				return false, nil // a wrong password, or the directory no longer lets the user in
+				return wrong, nil // a wrong password, or the directory no longer lets the user in
 			}
 			s.log.Warn("directory confirmation failed", "user", u.Username, "err", err)
-			return false, errStepDirectory
+			return checked{}, errStepDirectory
 		}
-		return lu.ID == u.ID, nil
+		if lu.ID != u.ID {
+			return wrong, nil
+		}
+		return checked{ok: true}, nil
 	}
-	return false, errStepSSO
+	_, err := s.store.CheckPassword(ctx, u.Username, answer)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return wrong, nil
+	case errors.Is(err, auth.ErrBusy):
+		return checked{}, errStepBusy
+	}
+	return checked{ok: err == nil}, err
+}
+
+// checkStep checks an answer. A uiErr means the answer could not be
+// checked (not counted); other errors are server errors.
+func (s *Server) checkStep(r *http.Request, u *store.User, reason, answer string) (checked, error) {
+	switch stepKind(u) {
+	case stepCode:
+		return s.checkCode(r, u, reason, answer)
+	case stepPassword, stepLDAP:
+		return s.checkIdentity(r, u, answer)
+	}
+	return checked{}, errStepSSO
+}
+
+// checkCode checks a code of an authenticator app.
+func (s *Server) checkCode(r *http.Request, u *store.User, reason, answer string) (checked, error) {
+	res, _, err := s.tryCode(r, u, answer, reason+" confirmation", true)
+	return checked{ok: res == codeRight, msg: res.text(), counted: true, slip: res != codeWrong}, err
 }
 
 // stepUp asks for the confirmation of a sensitive action and reports
@@ -200,11 +212,7 @@ func (s *Server) checkStep(r *http.Request, u *store.User, answer string) (bool,
 // reason, or the session has ended and the browser goes to the sign-in.
 // reason names the action in the logs.
 func (s *Server) stepUp(w http.ResponseWriter, r *http.Request, reason, answer string, fail func(msg string)) bool {
-	u, x := userFrom(r), sessionFrom(r)
-	if x == nil {
-		fail("Sign in again.")
-		return false
-	}
+	u := userFrom(r)
 	if stepKind(u) == stepSSO {
 		if s.freshSignIn(r) {
 			return true
@@ -212,8 +220,30 @@ func (s *Server) stepUp(w http.ResponseWriter, r *http.Request, reason, answer s
 		fail(string(errStepSSO))
 		return false
 	}
+	return s.counted(w, r, reason, fail, func() (checked, error) { return s.checkStep(r, u, reason, answer) })
+}
+
+// counted runs check with the limit of wrong confirmations of the session:
+// an attempt is counted before it is checked, and above the limit nothing
+// is checked any more, however many requests come at once. It answers the
+// request unless it reports true.
+func (s *Server) counted(w http.ResponseWriter, r *http.Request, reason string, fail func(msg string), check func() (checked, error)) bool {
+	u, x := userFrom(r), sessionFrom(r)
+	if x == nil {
+		fail("Sign in again.")
+		return false
+	}
+	end := func() {
+		_ = s.store.DeleteSession(r.Context(), x.Hash)
+		s.clearSessionCookie(w, r)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}
 	n := s.steps.reserve(x.Hash)
-	ok, err := s.checkStep(r, u, answer)
+	if n > stepUpMax {
+		end() // (the count stays: requests still under way get nothing either)
+		return false
+	}
+	c, err := check()
 	if err != nil {
 		s.steps.release(x.Hash)
 		var ue uiErr
@@ -224,26 +254,25 @@ func (s *Server) stepUp(w http.ResponseWriter, r *http.Request, reason, answer s
 		s.serverError(w, r, err)
 		return false
 	}
-	if ok {
+	if c.ok {
 		s.steps.clear(x.Hash)
 		return true
 	}
-	ip := clientIP(r)
-	s.guard.fail(r.Context(), ip, u.Username, reason+" confirmation")
-	s.audit(r, "account.confirm.failed", "user:"+u.Username, "wrong confirmation for %s", reason)
-	if n >= stepUpMax {
-		_ = s.store.DeleteSession(r.Context(), x.Hash)
-		s.steps.clear(x.Hash)
-		s.audit(r, "session.end", "user:"+u.Username, "session ended after %d wrong confirmations (%s)", stepUpMax, reason)
-		s.clearSessionCookie(w, r)
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	if c.slip {
+		s.steps.release(x.Hash)
+		s.audit(r, "account.confirm.failed", "user:"+u.Username, "wrong confirmation for %s", reason)
+		fail(c.msg)
 		return false
 	}
-	switch stepKind(u) {
-	case stepCode:
-		fail("The code is wrong or was already used.")
-	default:
-		fail("The password is wrong.")
+	if !c.counted {
+		s.guard.fail(r.Context(), clientIP(r), u.Username, reason+" confirmation")
 	}
+	s.audit(r, "account.confirm.failed", "user:"+u.Username, "wrong confirmation for %s", reason)
+	if n >= stepUpMax {
+		s.audit(r, "session.end", "user:"+u.Username, "session ended after %d wrong confirmations (%s)", stepUpMax, reason)
+		end()
+		return false
+	}
+	fail(c.msg)
 	return false
 }

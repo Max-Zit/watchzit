@@ -40,7 +40,9 @@ type Server struct {
 	tmpl        map[string]*template.Template
 	now         func() time.Time
 	guard       *loginGuard
-	steps       stepCounter // wrong confirmations (step-up) per session
+	steps       stepCounter    // wrong confirmations (step-up) per session
+	pending     pendingStore   // secrets and challenges between two requests of a session
+	codeLocks   [64]sync.Mutex // the codes of an account are checked one after the other
 	// apiFails counts failed API tokens of trusted API clients
 	apiFails apiFailLimit
 	// badCodes counts wrong codes of the FullZit connection
@@ -70,7 +72,8 @@ type Server struct {
 	DevNo2FA bool
 	// Container: the server runs in the container image (updated by pulling a new image).
 	Container  bool
-	setupToken atomic.Value // string: the first-start token ("" once used); requests read it concurrently
+	setupToken atomic.Value // string: the first-start token ("" = none asked); requests read it concurrently
+	setupDone  atomic.Bool  // the first administrator was created by this process
 	// DataDir is the server's data directory (the root helper's requests).
 	DataDir string
 	// HelperAvailable replaces the check for the root helper (tests).
@@ -233,7 +236,7 @@ func (s *Server) SaveNetwork(ctx context.Context, n NetworkSettings) error {
 	mg, _ := netacl.Parse(n.MgmtAllowed)
 	s.MgmtACL.Set(mg)
 	ag, _ := netacl.Parse(n.AgentAllowed)
-	s.AgentACL.Set(ag)
+	s.AgentACL.SetOptional(ag) // an empty list lets every address in
 	return nil
 }
 
@@ -489,6 +492,11 @@ func (s *Server) Handler() http.Handler {
 	app("GET /account", s.handleAccount)
 	app("POST /account/password", s.handleAccountPassword)
 	app("POST /account/recovery", s.handleAccountRecovery)
+	app("GET /account/2fa", s.handleFactor)
+	app("POST /account/2fa", s.handleFactorConfirm)
+	app("POST /account/2fa/app", s.handleFactorApp)
+	app("POST /account/2fa/key", s.handleFactorKey)
+	app("POST /account/2fa/rename", s.handleFactorRename)
 	app("POST /account/sessions/signout", s.handleAccountSignout)
 	app("POST /account/tokens", s.handleAPITokenCreate)
 	app("POST /account/tokens/{id}/delete", s.handleAPITokenDelete)
@@ -498,6 +506,7 @@ func (s *Server) Handler() http.Handler {
 	admin("POST /users/{id}", s.handleUserUpdate)
 	admin("POST /users/{id}/password", s.handleUserPassword)
 	admin("POST /users/{id}/reset-2fa", s.handleUserReset2FA)
+	admin("POST /users/{id}/unlink", s.handleUserUnlink)
 	admin("POST /users/{id}/tokens/{tid}/delete", s.handleUserTokenRevoke)
 	admin("GET /audit", s.handleAudit)
 	admin("GET /settings", func(w http.ResponseWriter, r *http.Request) {

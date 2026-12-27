@@ -133,6 +133,7 @@ func (s *Server) handleUserPassword(w http.ResponseWriter, r *http.Request) {
 		s.showUser(w, r, http.StatusBadRequest, u, storeErr(err))
 		return
 	}
+	s.guard.forgetCodes(u.Username)
 	s.audit(r, "user.password", "user:"+u.Username, "password set by an administrator; all sessions and API tokens of the user ended")
 	s.redirect(w, r, "/users/"+strconv.FormatInt(u.ID, 10), "Password set. The user must change it at the next sign-in; the user's sessions and API tokens no longer work.")
 }
@@ -150,8 +151,29 @@ func (s *Server) handleUserReset2FA(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	s.guard.forgetCodes(u.Username)
 	s.audit(r, "2fa.reset", "user:"+u.Username, "two-factor sign-in reset by an administrator; the user's sessions and API tokens ended")
 	s.redirect(w, r, "/users/"+strconv.FormatInt(u.ID, 10), "Two-factor sign-in reset. The user sets it up again at the next sign-in; the user's sessions and API tokens no longer work.")
+}
+
+// handleUserUnlink forgets which identity of the single sign-on provider
+// the account belongs to (the person got a new one there): the next sign-in
+// with its user name links it again.
+func (s *Server) handleUserUnlink(w http.ResponseWriter, r *http.Request) {
+	u := s.loadUser(w, r)
+	if u == nil {
+		return
+	}
+	to := "/users/" + strconv.FormatInt(u.ID, 10)
+	err := s.store.UnlinkIdentity(r.Context(), u.ID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.serverError(w, r, err)
+		return
+	}
+	if err == nil {
+		s.audit(r, "user.unlink", "user:"+u.Username, "link to the identity of the single sign-on provider removed")
+	}
+	s.redirect(w, r, to, "Link removed. The next single sign-on with this user name belongs to this account.")
 }
 
 // ---- own account
@@ -162,6 +184,12 @@ type accountData struct {
 	Codes    []string
 	Tokens   []store.APIToken
 	NewToken string // shown once after it is created
+	// the second factor
+	Factors  store.TwoFactor
+	Keys     []store.SecurityKey
+	KeysOK   bool // this address has a name, as security keys need
+	MaxApps  int
+	MaxKeys  int
 	HomeMaps []homeChoice
 	HomeDash []homeChoice
 	// a new token: what confirms it (stepCode, stepPassword, stepLDAP,
@@ -189,6 +217,15 @@ func (s *Server) showAccount(w http.ResponseWriter, r *http.Request, status int,
 		s.serverError(w, r, err)
 		return
 	}
+	if d.Factors, err = s.store.GetTwoFactor(r.Context(), u.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if d.Keys, err = s.store.SecurityKeys(r.Context(), u.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	d.KeysOK, d.MaxApps, d.MaxKeys = keysPossible(r), store.MaxAuthenticators, store.MaxSecurityKeys
 	d.HomeMaps, d.HomeDash = s.homeChoices(r)
 	d.Confirm, d.SSOFresh, d.MaxDays = stepKind(u), s.freshSignIn(r), 3650
 	if u.Source != store.SourceLocal {
@@ -227,13 +264,16 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 	if s.accountLocked(w, r) {
 		return
 	}
-	if _, err := s.store.CheckPassword(r.Context(), u.Username, r.FormValue("current")); err != nil {
-		if errors.Is(err, auth.ErrBusy) {
-			s.showAccount(w, r, http.StatusServiceUnavailable, &accountData{}, "The server is busy; try again in a moment.")
-			return
-		}
-		s.guard.fail(r.Context(), clientIP(r), u.Username, "password change")
-		s.showAccount(w, r, http.StatusBadRequest, &accountData{}, "The current password is wrong.")
+	if u.Source != store.SourceLocal {
+		s.showAccount(w, r, http.StatusBadRequest, &accountData{}, "You sign in with your directory account; change its password there.")
+		return
+	}
+	fail := func(msg string) { s.showAccount(w, r, http.StatusBadRequest, &accountData{}, msg) }
+	if !s.counted(w, r, "password change", fail, func() (checked, error) {
+		c, err := s.checkIdentity(r, u, r.FormValue("current"))
+		c.msg = "The current password is wrong."
+		return c, err
+	}) {
 		return
 	}
 	if r.FormValue("password") != r.FormValue("password2") {
@@ -248,6 +288,7 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 		s.showAccount(w, r, http.StatusBadRequest, &accountData{}, storeErr(err))
 		return
 	}
+	s.guard.forgetCodes(u.Username)
 	s.audit(r, "account.password", "user:"+u.Username, "password changed; other sessions ended")
 	s.redirect(w, r, "/account", "Password changed. Your other sessions were signed out.")
 }
@@ -259,18 +300,19 @@ func (s *Server) handleAccountRecovery(w http.ResponseWriter, r *http.Request) {
 	if s.accountLocked(w, r) {
 		return
 	}
-	ok, err := s.checkTOTP(r.Context(), u, r.FormValue("code"))
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	if !ok {
-		s.guard.fail(r.Context(), clientIP(r), u.Username, "recovery codes")
-		s.showAccount(w, r, http.StatusBadRequest, &accountData{}, "The code is wrong or was already used.")
+	fail := func(msg string) { s.showAccount(w, r, http.StatusBadRequest, &accountData{}, msg) }
+	if !s.counted(w, r, "recovery codes", fail, func() (checked, error) {
+		return s.checkCode(r, u, "recovery codes", r.FormValue("code"))
+	}) {
 		return
 	}
 	plain, hashed := auth.NewRecoveryCodes()
-	if err := s.store.SetRecoveryCodes(r.Context(), u.ID, hashed); err != nil {
+	err := s.store.SetRecoveryCodes(r.Context(), u.ID, sessionFrom(r).Hash, hashed)
+	if errors.Is(err, store.ErrNotFound) { // reset meanwhile
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}

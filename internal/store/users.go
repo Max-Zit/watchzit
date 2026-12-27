@@ -37,6 +37,7 @@ type User struct {
 	Source             string // local, ldap or sso
 	Email              string
 	Home               string // start page: "" (overview), "map:<id>" or "dashboard:<id>"
+	Linked             bool   // to an identity of the single sign-on provider
 }
 
 // IsAdmin reports the admin role.
@@ -55,12 +56,12 @@ func ValidUsername(u string) error {
 	return nil
 }
 
-const userCols = `id, username, display_name, role, totp_enabled, must_change_password, disabled, lang, created_at, last_login_at, source, email, home`
+const userCols = `id, username, display_name, role, totp_enabled, must_change_password, disabled, lang, created_at, last_login_at, source, email, home, sso_subject<>''`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	u := &User{}
 	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.TOTPEnabled, &u.MustChangePassword,
-		&u.Disabled, &u.Lang, &u.CreatedAt, &u.LastLoginAt, &u.Source, &u.Email, &u.Home)
+		&u.Disabled, &u.Lang, &u.CreatedAt, &u.LastLoginAt, &u.Source, &u.Email, &u.Home, &u.Linked)
 	return u, err
 }
 
@@ -77,8 +78,20 @@ type NewUser struct {
 	MustChangePassword                    bool
 }
 
+// CreateFirstAdmin creates the first administrator, only while there is no
+// account at all (ErrConflict otherwise: two set-ups at the same moment
+// make one administrator).
+func (s *Store) CreateFirstAdmin(ctx context.Context, n NewUser) (*User, error) {
+	n.Role = RoleAdmin
+	return s.createUser(ctx, n, true)
+}
+
 // CreateUser adds an account. The second factor is set up at the first sign-in.
 func (s *Store) CreateUser(ctx context.Context, n NewUser) (*User, error) {
+	return s.createUser(ctx, n, false)
+}
+
+func (s *Store) createUser(ctx context.Context, n NewUser, first bool) (*User, error) {
 	n.Username = strings.TrimSpace(n.Username)
 	if err := ValidUsername(n.Username); err != nil {
 		return nil, err
@@ -94,8 +107,22 @@ func (s *Store) CreateUser(ctx context.Context, n NewUser) (*User, error) {
 		return nil, err
 	}
 	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO users(username, display_name, password_hash, role, must_change_password)
-		VALUES($1,$2,$3,$4,$5) RETURNING id`, n.Username, strings.TrimSpace(n.DisplayName), h, n.Role, n.MustChangePassword).Scan(&id)
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if first {
+			if _, err := tx.Exec(ctx, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+				return err
+			}
+			var any bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users)`).Scan(&any); err != nil {
+				return err
+			}
+			if any {
+				return ErrConflict
+			}
+		}
+		return tx.QueryRow(ctx, `INSERT INTO users(username, display_name, password_hash, role, must_change_password)
+			VALUES($1,$2,$3,$4,$5) RETURNING id`, n.Username, strings.TrimSpace(n.DisplayName), h, n.Role, n.MustChangePassword).Scan(&id)
+	})
 	if isUnique(err) {
 		return nil, ErrConflict
 	}
@@ -255,100 +282,6 @@ func (s *Store) MarkLogin(ctx context.Context, userID int64) error {
 	return err
 }
 
-// ---- second factor
-
-// TwoFactor is a user's second factor state.
-type TwoFactor struct {
-	Enabled  bool
-	Secret   string // decrypted
-	LastStep int64
-	Codes    []string // hashes of unused recovery codes
-}
-
-// GetTwoFactor loads and decrypts the TOTP state.
-func (s *Store) GetTwoFactor(ctx context.Context, userID int64) (TwoFactor, error) {
-	var t TwoFactor
-	var sealed string
-	err := s.db.QueryRow(ctx, `SELECT totp_enabled, totp_secret, totp_last_step, recovery_codes FROM users WHERE id=$1`, userID).
-		Scan(&t.Enabled, &sealed, &t.LastStep, &t.Codes)
-	if err != nil {
-		return t, notFound(err)
-	}
-	t.Secret, err = s.box.open("users.totp_secret", sealed)
-	return t, err
-}
-
-// SetPendingTOTP stores a new secret that is not confirmed yet. It refuses
-// to replace an enabled factor (use ResetTwoFactor first).
-func (s *Store) SetPendingTOTP(ctx context.Context, userID int64, secret string) error {
-	tag, err := s.db.Exec(ctx, `UPDATE users SET totp_secret=$2, totp_last_step=0 WHERE id=$1 AND NOT totp_enabled`,
-		userID, s.box.seal("users.totp_secret", secret))
-	if err == nil && tag.RowsAffected() == 0 {
-		return errors.New("two-factor sign-in is already set up")
-	}
-	return err
-}
-
-// EnableTOTP confirms the pending secret with a valid code and stores the
-// hashes of new recovery codes.
-func (s *Store) EnableTOTP(ctx context.Context, userID, step int64, recoveryHashes []string) error {
-	tag, err := s.db.Exec(ctx, `UPDATE users SET totp_enabled=true, totp_last_step=$2, recovery_codes=$3 WHERE id=$1 AND NOT totp_enabled AND totp_secret<>''`,
-		userID, step, recoveryHashes)
-	if err == nil && tag.RowsAffected() == 0 {
-		return errors.New("no pending two-factor setup")
-	}
-	return err
-}
-
-// UseTOTPStep records the last accepted step; it fails when another
-// request used the same or a later step in the meantime (no replay).
-func (s *Store) UseTOTPStep(ctx context.Context, userID, step int64) (bool, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE users SET totp_last_step=$2 WHERE id=$1 AND totp_last_step<$2`, userID, step)
-	return err == nil && tag.RowsAffected() == 1, err
-}
-
-// UseRecoveryCode consumes a recovery code.
-func (s *Store) UseRecoveryCode(ctx context.Context, userID int64, code string) (bool, error) {
-	h := auth.HashRecoveryCode(code)
-	tag, err := s.db.Exec(ctx, `UPDATE users SET recovery_codes=array_remove(recovery_codes,$2) WHERE id=$1 AND $2=ANY(recovery_codes)`, userID, h)
-	return err == nil && tag.RowsAffected() == 1, err
-}
-
-// SetRecoveryCodes replaces the recovery codes.
-func (s *Store) SetRecoveryCodes(ctx context.Context, userID int64, hashes []string) error {
-	_, err := s.db.Exec(ctx, `UPDATE users SET recovery_codes=$2 WHERE id=$1 AND totp_enabled`, userID, hashes)
-	return err
-}
-
-// ResetTwoFactor removes the second factor (an administrator does this for
-// a user who lost the phone); the user sets it up again at the next sign-in.
-// The sessions and API tokens of the account end (it may be in wrong hands).
-// All three happen together or not at all.
-func (s *Store) ResetTwoFactor(ctx context.Context, userID int64) error {
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockConnections(ctx, tx); err != nil {
-		return err
-	}
-	tag, err := tx.Exec(ctx, `UPDATE users SET totp_enabled=false, totp_secret='', totp_last_step=0, recovery_codes='{}' WHERE id=$1`, userID)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	if _, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
-		return err
-	}
-	if err := endTokens(ctx, tx, userID); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
 // Account sources.
 const (
 	SourceLocal = "local"
@@ -365,7 +298,15 @@ type DirectoryUser struct {
 	Source                       string
 	Username, DisplayName, Email string
 	Role                         string
+	// Issuer and Subject name the identity at a single sign-on provider by
+	// a value that never changes ("" = the provider gives none)
+	Issuer, Subject string
 }
+
+// ErrOtherIdentity: the user name belongs to an account that is linked to
+// another identity of the same provider (somebody renamed, or a new person
+// with an old name). An administrator removes the link.
+var ErrOtherIdentity = errors.New("the account belongs to another identity of the provider")
 
 // UpsertDirectoryUser creates a directory account at its first sign-in and
 // refreshes its name and role at every later one (the directory decides).
@@ -380,11 +321,24 @@ func (s *Store) UpsertDirectoryUser(ctx context.Context, d DirectoryUser) (*User
 	}
 	display, email := cutText(strings.TrimSpace(d.DisplayName), 200), cutText(strings.TrimSpace(d.Email), 200)
 	var id int64
-	var source string
-	err := s.db.QueryRow(ctx, `SELECT id, source FROM users WHERE lower(username)=lower($1)`, d.Username).Scan(&id, &source)
+	var source, issuer, subject string
+	if d.Issuer == "" || d.Subject == "" {
+		d.Issuer, d.Subject = "", ""
+	}
+	// the identity decides, whatever the provider calls the user today;
+	// without one, or for an account not linked yet, the user name does
+	err := pgx.ErrNoRows
+	if d.Subject != "" {
+		err = s.db.QueryRow(ctx, `SELECT id, source, sso_issuer, sso_subject FROM users WHERE sso_issuer=$1 AND sso_subject=$2`, d.Issuer, d.Subject).Scan(&id, &source, &issuer, &subject)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = s.db.QueryRow(ctx, `SELECT id, source, sso_issuer, sso_subject FROM users WHERE lower(username)=lower($1)`, d.Username).Scan(&id, &source, &issuer, &subject)
+	}
 	switch {
 	case err == nil && source != d.Source:
 		return nil, ErrOtherSource
+	case err == nil && d.Subject != "" && subject != "" && issuer == d.Issuer && subject != d.Subject:
+		return nil, ErrOtherIdentity
 	case err == nil:
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 			if err := lockConnections(ctx, tx); err != nil {
@@ -393,12 +347,22 @@ func (s *Store) UpsertDirectoryUser(ctx context.Context, d DirectoryUser) (*User
 			if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2, email=$3, role=$4 WHERE id=$1`, id, display, email, d.Role); err != nil {
 				return err
 			}
+			if d.Subject != "" {
+				// link it, unless another sign-in linked it to somebody else meanwhile
+				tag, err := tx.Exec(ctx, `UPDATE users SET sso_issuer=$2, sso_subject=$3 WHERE id=$1 AND sso_issuer=$4 AND sso_subject=$5`, id, d.Issuer, d.Subject, issuer, subject)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() == 0 {
+					return ErrOtherIdentity
+				}
+			}
 			return endDemoted(ctx, tx, id)
 		})
 	case errors.Is(err, pgx.ErrNoRows):
 		// no password of its own: the directory checks it
-		err = s.db.QueryRow(ctx, `INSERT INTO users(username, display_name, email, password_hash, role, source) VALUES($1,$2,$3,'!',$4,$5)
-			ON CONFLICT (lower(username)) DO NOTHING RETURNING id`, d.Username, display, email, d.Role, d.Source).Scan(&id)
+		err = s.db.QueryRow(ctx, `INSERT INTO users(username, display_name, email, password_hash, role, source, sso_issuer, sso_subject) VALUES($1,$2,$3,'!',$4,$5,$6,$7)
+			ON CONFLICT DO NOTHING RETURNING id`, d.Username, display, email, d.Role, d.Source, d.Issuer, d.Subject).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return s.UpsertDirectoryUser(ctx, d) // created meanwhile by another sign-in
 		}
@@ -407,6 +371,53 @@ func (s *Store) UpsertDirectoryUser(ctx context.Context, d DirectoryUser) (*User
 		return nil, err
 	}
 	return s.UserByID(ctx, id)
+}
+
+// UnlinkIdentity forgets which identity of the single sign-on provider an
+// account belongs to: the next sign-in with its user name links it again.
+func (s *Store) UnlinkIdentity(ctx context.Context, userID int64) error {
+	tag, err := s.db.Exec(ctx, `UPDATE users SET sso_issuer='', sso_subject='' WHERE id=$1 AND sso_subject<>''`, userID)
+	if err == nil && tag.RowsAffected() == 0 {
+		err = ErrNotFound
+	}
+	return err
+}
+
+// EndSource ends all sessions and API tokens of the accounts of a sign-in
+// method that is switched off, and returns how many accounts had one.
+func (s *Store) EndSource(ctx context.Context, source string) (int, error) {
+	n := 0
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockConnections(ctx, tx); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id FROM users WHERE source=$1 ORDER BY id FOR UPDATE`, source)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			var had bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE user_id=$1) OR EXISTS(SELECT 1 FROM api_tokens WHERE user_id=$1)`, id).Scan(&had); err != nil {
+				return err
+			}
+			if !had {
+				continue
+			}
+			n++
+			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
+				return err
+			}
+			if err := endTokens(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return n, err
 }
 
 // UserSource is the sign-in method of a username ("" when there is none).

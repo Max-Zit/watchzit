@@ -2,10 +2,12 @@
 {{define "content"}}
 <h1>{{.T "Two-factor sign-in"}}</h1>
 <p class="muted">{{.T "Enter the 6-digit code from your authenticator app, or one of your recovery codes."}}</p>
-<form method="post" action="/login/2fa" class="stack">
-  <input type="hidden" name="next" value="{{.Data.Next}}">
+<form method="post" action="/login/2fa" class="stack" {{with .Data.Key}}data-key-get data-challenge="{{.Challenge}}" data-rp="{{.RPID}}" data-ids="{{.IDs}}" data-failed="{{$.T "The browser did not get an answer from the security key. Try again."}}"{{end}}>
+  <input type="hidden" name="next" value="{{.Data.Next}}"><input type="hidden" name="key">
   <label>{{.T "Code"}}<input name="code" required autofocus inputmode="numeric" autocomplete="one-time-code" maxlength="12" spellcheck="false" class="code"></label>
   <button class="primary">{{.T "Sign in"}}</button>
+  {{if .Data.Key}}<button type="button" class="secondary" data-use-key hidden>{{template "icon" "usb"}}{{.T "Use a security key"}}</button>
+  <p class="small bad" role="alert" data-key-error hidden></p>{{end}}
 </form>
 <form method="post" action="/logout" class="mt"><button class="link">{{.T "Cancel"}}</button></form>
 {{end}}

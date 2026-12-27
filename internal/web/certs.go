@@ -199,6 +199,24 @@ func (w *consoleTLS) loadCert() *tls.Certificate {
 	return &c
 }
 
+// install stores a certificate and key for cfg. For a renewal, was is the
+// set-up it was started for: when an administrator changed that meanwhile,
+// the new certificate is dropped instead of replacing an uploaded one.
+func (w *consoleTLS) install(cfg CertSettings, was *CertSettings, certPEM, keyPEM []byte) (bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if was != nil && w.cfg != *was {
+		return false, nil
+	}
+	if err := w.saveCert(certPEM, keyPEM); err != nil {
+		return false, err
+	}
+	if was == nil {
+		w.cfg = cfg
+	}
+	return true, nil
+}
+
 // saveCert writes a certificate chain and its key (readable only by the service).
 func (w *consoleTLS) saveCert(certPEM, keyPEM []byte) error {
 	if err := os.MkdirAll(w.dir, 0o700); err != nil {
@@ -347,13 +365,43 @@ func (w *consoleTLS) accountKey() (crypto.Signer, error) {
 	return k, os.WriteFile(p, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), 0o600)
 }
 
-// obtainACME gets a certificate for cfg.Hostname and stores it.
-func (w *consoleTLS) obtainACME(ctx context.Context, cfg CertSettings, hc *http.Client) error {
+// current is the set-up in use.
+func (w *consoleTLS) current() CertSettings {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.cfg
+}
+
+// reload serves the stored certificate, unless the set-up is another one by
+// now.
+func (w *consoleTLS) reload(was CertSettings) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.cfg != was {
+		return false
+	}
+	w.cert, w.lastErr = w.loadCert(), ""
+	return true
+}
+
+// obtainACME gets a certificate for cfg.Hostname and stores it (was: see
+// install).
+func (w *consoleTLS) obtainACME(ctx context.Context, cfg CertSettings, was *CertSettings, hc *http.Client) error {
+	certPEM, keyPEM, err := w.askACME(ctx, cfg, hc)
+	if err != nil {
+		return err
+	}
+	_, err = w.install(cfg, was, certPEM, keyPEM)
+	return err
+}
+
+// askACME gets a certificate and its new key.
+func (w *consoleTLS) askACME(ctx context.Context, cfg CertSettings, hc *http.Client) (certPEM, keyPEM []byte, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	key, err := w.accountKey()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	cl := &acme.Client{Key: key, DirectoryURL: cfg.directory(), UserAgent: "watchzit"}
 	if hc != nil {
@@ -361,39 +409,39 @@ func (w *consoleTLS) obtainACME(ctx context.Context, cfg CertSettings, hc *http.
 	}
 	if _, err := cl.Register(ctx, &acme.Account{Contact: []string{"mailto:" + cfg.ACMEEmail}}, acme.AcceptTOS); err != nil && !errors.Is(err, acme.ErrAccountAlreadyExists) {
 		//lint:ignore ST1005 Let's Encrypt and Cloudflare are names
-		return fmt.Errorf("Let's Encrypt account: %w", err)
+		return nil, nil, fmt.Errorf("Let's Encrypt account: %w", err)
 	}
 	order, err := cl.AuthorizeOrder(ctx, acme.DomainIDs(cfg.Hostname))
 	if err != nil {
-		return fmt.Errorf("order: %w", err)
+		return nil, nil, fmt.Errorf("order: %w", err)
 	}
 	for _, u := range order.AuthzURLs {
 		z, err := cl.GetAuthorization(ctx, u)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		if z.Status == acme.StatusValid {
 			continue
 		}
 		if err := w.solve(ctx, cl, cfg, z, hc); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	finalize, orderURI := order.FinalizeURL, order.URI
 	if order, err = cl.WaitOrder(ctx, order.URI); err != nil {
-		return fmt.Errorf("order: %w", err)
+		return nil, nil, fmt.Errorf("order: %w", err)
 	}
 	if order.FinalizeURL != "" {
 		finalize = order.FinalizeURL
 	}
 	certKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
 		Subject: pkix.Name{CommonName: cfg.Hostname}, DNSNames: []string{cfg.Hostname}}, certKey)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	der, _, err := cl.CreateOrderCert(ctx, finalize, csr, true)
 	if err != nil && orderURI != "" {
@@ -404,18 +452,18 @@ func (w *consoleTLS) obtainACME(ctx context.Context, cfg CertSettings, hc *http.
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("issue certificate: %w", err)
+		return nil, nil, fmt.Errorf("issue certificate: %w", err)
 	}
 	kb, err := x509.MarshalECPrivateKey(certKey)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb})
-	certPEM := pemEncode(der)
+	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb})
+	certPEM = pemEncode(der)
 	if _, err := parseKeyPair(certPEM, keyPEM, cfg.Hostname, time.Now()); err != nil {
-		return err
+		return nil, nil, err
 	}
-	return w.saveCert(certPEM, keyPEM)
+	return certPEM, keyPEM, nil
 }
 
 func (w *consoleTLS) solve(ctx context.Context, cl *acme.Client, cfg CertSettings, z *acme.Authorization, hc *http.Client) error {
@@ -494,12 +542,12 @@ func (w *consoleTLS) renewIfNeeded(ctx context.Context) error {
 	if cfg.Mode != "acme" || (cur != nil && cur.Leaf != nil && time.Until(cur.Leaf.NotAfter) > renewBefore) {
 		return nil
 	}
-	if err := w.obtainACME(ctx, cfg, nil); err != nil {
+	if err := w.obtainACME(ctx, cfg, &cfg, nil); err != nil {
 		w.setErr(err.Error())
 		return err
 	}
-	w.setErr("")
-	return w.apply(cfg)
+	w.reload(cfg)
+	return nil
 }
 
 // cloudflare adds and removes DNS TXT records through the Cloudflare API.

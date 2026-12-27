@@ -28,6 +28,7 @@ type fakeOIDC struct {
 	nonce  string
 	groups []string
 	user   string
+	sub    string // "" = one of the user name
 }
 
 func newFakeOIDC(t *testing.T) *fakeOIDC {
@@ -56,7 +57,7 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 			return
 		}
 		now := time.Now()
-		claims, _ := json.Marshal(map[string]any{"iss": iss, "aud": "watchzit", "sub": "abc", "exp": now.Add(5 * time.Minute).Unix(), "iat": now.Unix(),
+		claims, _ := json.Marshal(map[string]any{"iss": iss, "aud": "watchzit", "sub": orElse(f.sub, "sub of "+f.user), "exp": now.Add(5 * time.Minute).Unix(), "iat": now.Unix(),
 			"nonce": f.nonce, "preferred_username": f.user, "name": "Ana Admin", "email": "ana@example.com", "groups": f.groups})
 		obj, _ := sig.Sign(claims)
 		tok, _ := obj.CompactSerialize()
@@ -64,6 +65,13 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "at", "token_type": "Bearer", "expires_in": 300, "id_token": tok})
 	})
 	return f
+}
+
+func orElse(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func (f *fakeOIDC) caPEM() string {
