@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"slices"
@@ -614,7 +615,7 @@ func (s *Server) handleFactorKey(w http.ResponseWriter, r *http.Request) {
 	rp, origins := relyingParty(r)
 	var reg webauthn.Registration
 	raw := r.FormValue("registration")
-	err := errors.New("unreadable registration")
+	err := fmt.Errorf("unreadable registration") // (for the log only)
 	var cred *webauthn.Credential
 	if len(raw) <= 64<<10 && json.Unmarshal([]byte(raw), &reg) == nil {
 		cred, err = webauthn.VerifyRegistration(reg, ch, rp, origins)

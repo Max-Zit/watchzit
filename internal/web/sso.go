@@ -705,7 +705,7 @@ func (s *Server) handleSSOSave(w http.ResponseWriter, r *http.Request) {
 	msg := "Saved."
 	if old.Protocol != "" && c.Protocol == "" {
 		if msg = s.endSource(r, store.SourceSSO); msg == "" {
-			s.serverError(w, r, errors.New("cannot end the sessions of single sign-on users"))
+			s.serverError(w, r, fmt.Errorf("cannot end the sessions of single sign-on users"))
 			return
 		}
 	}

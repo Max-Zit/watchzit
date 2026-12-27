@@ -321,7 +321,7 @@ func (s *Server) handleLDAPSave(w http.ResponseWriter, r *http.Request) {
 	msg := "Saved."
 	if old.Enabled && !c.Enabled {
 		if msg = s.endSource(r, store.SourceLDAP); msg == "" {
-			s.serverError(w, r, errors.New("cannot end the sessions of directory users"))
+			s.serverError(w, r, fmt.Errorf("cannot end the sessions of directory users"))
 			return
 		}
 	}

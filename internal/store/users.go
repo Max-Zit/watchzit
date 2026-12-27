@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -306,7 +307,7 @@ type DirectoryUser struct {
 // ErrOtherIdentity: the user name belongs to an account that is linked to
 // another identity of the same provider (somebody renamed, or a new person
 // with an old name). An administrator removes the link.
-var ErrOtherIdentity = errors.New("the account belongs to another identity of the provider")
+var ErrOtherIdentity = fmt.Errorf("the account belongs to another identity of the provider") // (the console says it in its own words)
 
 // UpsertDirectoryUser creates a directory account at its first sign-in and
 // refreshes its name and role at every later one (the directory decides).

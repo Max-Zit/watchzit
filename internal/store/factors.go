@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -23,7 +23,7 @@ const (
 )
 
 // ErrLastAuthenticator: the only app of an account cannot be removed.
-var ErrLastAuthenticator = errors.New("the last authenticator app stays")
+var ErrLastAuthenticator = fmt.Errorf("the last authenticator app stays") // (the console says these in its own words)
 
 // Authenticator is an authenticator app: a TOTP secret with a replay guard
 // of its own.
@@ -268,7 +268,7 @@ func (s *Store) SecurityKeys(ctx context.Context, userID int64) ([]SecurityKey, 
 }
 
 // ErrKeyLimit: as many security keys as possible already.
-var ErrKeyLimit = errors.New("the account has as many security keys as possible")
+var ErrKeyLimit = fmt.Errorf("the account has as many security keys as possible")
 
 // AddSecurityKey registers a key. ErrConflict: it is registered already.
 func (s *Store) AddSecurityKey(ctx context.Context, userID int64, session string, k SecurityKey) error {

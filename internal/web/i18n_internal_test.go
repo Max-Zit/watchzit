@@ -85,6 +85,25 @@ func uiTexts(t *testing.T) map[string]bool {
 	} {
 		out[s] = true
 	}
+	// Second factors (factors.go, stepup.go) and other texts that go through
+	// a variable or a constant.
+	for _, s := range []string{
+		codeWrong.text(), codeUsed.text(), codeBlocked.text(), codeCapped.text(), msgTooLong, msgScanAgain, msgKeysNeedName, msgNotYouAdded, msgNotYouRemoved,
+		errMovedSecret, errPlainSecret, errInsecureSecret, errBackupAdmin, string(errStepSSO), string(errStepDirectory), string(errStepBusy),
+		"The password is wrong.", "The current password is wrong.", "Sign in again.", "Set up two-factor sign-in first.",
+		"You have as many authenticator apps as possible. Remove one first.", "You have as many security keys as possible. Remove one first.",
+		"This is your only authenticator app. Add another one first.",
+		"Authenticator app added.", "Security key added.", "Authenticator app removed.", "Security key removed.",
+		"Saved. The sessions and API tokens of these users ended.",
+		"Wrong sign-in codes for your WatchZit account", "%d wrong two-factor codes were entered for your WatchZit account.",
+		"Whoever did this knows your password or sits at a browser you left signed in. If it was not you, change your password now and tell your administrator.",
+		"An authenticator app was added to your account", "The authenticator app %q was added to your WatchZit account as a second factor.",
+		"An authenticator app was removed from your account", "The authenticator app %q no longer works for your WatchZit account.",
+		"A security key was added to your account", "The security key %q was added to your WatchZit account as a second factor.",
+		"A security key was removed from your account", "The security key %q no longer works for your WatchZit account.",
+	} {
+		out[s] = true
+	}
 	return out
 }
 
@@ -105,7 +124,7 @@ func TestCatalogsComplete(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	verb := regexp.MustCompile(`%[dsv]`)
+	verb := regexp.MustCompile(`%[dsqv]`)
 	for _, l := range Languages[1:] {
 		var missing []string
 		for k := range texts {

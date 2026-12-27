@@ -30,7 +30,7 @@
 <p><a href="/problems">Problems</a> lists what is open, worst first; the number in the menu counts the problems that were sent (red when one is critical). <b>Acknowledge</b> a problem with a note so others know someone is on it. Resolved problems stay in the history for a year.</p>
 
 <h2 id="dependencies">Dependencies</h2>
-<p>Set <b>Depends on</b> on a device (for example the router of a branch office). When that router is down, the devices behind it are only <b>unreachable</b>: their problems are recorded but not sent — you get one message for the router, not fifty. On maps such devices are grey with a dashed outline instead of red, and their panel says the problem is above them.</p>
+<p>Set <b>Depends on</b> on a device (for example the router of a branch office). When that router is down, the devices behind it are only <b>unreachable</b>: their problems are recorded but not sent — you get one message for the router, not fifty. On maps such devices are grey with a dashed outline instead of red, and their panel says the problem is above them. When the router is back, the devices behind it wait for a new result of their own before anything is sent.</p>
 
 <p>To set them for a whole network at once, open a map and click <b>Dependencies</b>: following the cables from the device the network hangs on (by default the router or firewall with the most cables; choose another if you like), each device is offered the one before it — the switch depends on the router, the access points on the switch, virtual machines on their server. Power, HA and VXLAN cables do not count. Devices without a dependency are ticked; ones that already depend on another device are shown but not ticked. Click <b>Set the ticked dependencies</b>.</p>
 
@@ -43,7 +43,7 @@
   <li><b>Email server</b> — SMTP with STARTTLS, TLS or none; the password is stored encrypted. Send a test email.</li>
   <li><b>Channels</b> — email recipients, a <b>webhook</b> (JSON, signed with HMAC-SHA256 in <code>X-WatchZit-Signature</code> when you set a key), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (a bot token from @BotFather and the chat ID), <b>ntfy</b> (push to phones through ntfy.sh or your own ntfy server), <b>PagerDuty</b> (an Events API v2 integration key; problems open and resolve incidents), <b>SMS through Twilio</b> (account SID, auth token, sender, phone numbers) or <b>SMS through your own gateway</b> (any HTTP address with <code>{text}</code> where the message goes). Each channel has a lowest severity and can also report when problems are resolved.</li>
   <li><b>Language</b> of notifications and the <b>console address</b> used for links in them.</li>
-  <li><b>Failed deliveries</b> are tried again after 30 seconds, 2 minutes and 10 minutes; messages that already went out are not sent twice. The channel shows the last error; a delivery that failed every time is recorded in the <a href="/audit">Audit log</a>. More than 50 problems at once go out in several messages of up to 50.</li>
+  <li><b>Failed deliveries</b> are tried again after 30 seconds, 2 minutes and 10 minutes; messages that already went out are not sent twice. The channel shows the last error; a delivery that failed every time is recorded in the <a href="/audit">Audit log</a>. More than 50 problems at once go out in several messages of up to 50. Messages that are not sent yet survive a restart of the server for up to a day, and “resolved” never arrives before its problem.</li>
 </ul>
 
 <h2 id="escalation">Escalation and on-call</h2>
@@ -58,7 +58,7 @@
 <h2 id="logs">Syslog and SNMP traps</h2>
 <p>Devices can send their log messages and SNMP traps to WatchZit. Switch it on under <a href="/settings/logs">Settings → Syslog and traps</a>: syslog on UDP 514 and traps (SNMP v1 and v2c; informs from devices in WatchZit are answered) on UDP 162 by default, optionally only traps with given communities, kept for 30 days. Open these ports in the server's firewall and set WatchZit as the destination on the devices, e.g. on MikroTik <code>/system logging action set remote remote=&lt;server&gt;</code> and a logging rule with action <code>remote</code>, on FortiGate <code>config log syslogd setting</code>, on Linux an rsyslog <code>*.* @&lt;server&gt;:514</code> line.</p>
 <ul>
-  <li><a href="/logs">Logs</a> lists the messages, newest first, with a search, a device, the source (syslog or traps) and the least important level (0 emergency … 7 debug). A message from an address that is no device is shown with its address. Each device page has a <b>Logs</b> button.</li>
+  <li><a href="/logs">Logs</a> lists the messages, newest first, with a search, a device, the source (syslog or traps) and the least important level (0 emergency … 7 debug). A message from an address that is no device is shown with its address. Each device page has a <b>Logs</b> button. Devices added by name are recognised too; the name is looked up every minute.</li>
   <li>A trigger of the kind <b>Syslog message or trap</b> opens a problem when a message contains a text (or matches a regular expression between slashes, e.g. <code>/link (down|failure)/</code>) at a level at least as important as chosen. The problem stays open while such messages keep coming and closes when none came for the time of the trigger. These problems do not count as downtime in reports.</li>
 </ul>
 
