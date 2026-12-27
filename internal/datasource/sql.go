@@ -2,6 +2,7 @@ package datasource
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 	mssql "github.com/microsoft/go-mssqldb"
 )
@@ -44,6 +46,9 @@ func openSQL(c Config) (*sql.DB, error) {
 		cfg, err := pgx.ParseConfig(u.String())
 		if err != nil {
 			return nil, errors.New("invalid PostgreSQL address")
+		}
+		if mode == "prefer" {
+			NoClearPassword(&cfg.Config)
 		}
 		db = stdlib.OpenDB(*cfg)
 	case MySQL:
@@ -88,6 +93,32 @@ func openSQL(c Config) (*sql.DB, error) {
 	return db, nil
 }
 
+// ErrClearPassword: a PostgreSQL server asked for the password itself (not a
+// proof of it, as with SCRAM) on a connection that is not encrypted.
+var ErrClearPassword = errors.New("the server offers no TLS and asks for the password in clear text: not sent (turn on TLS or scram-sha-256 on the server)")
+
+const noClearPassword = "!password"
+
+// NoClearPassword makes a PostgreSQL connection that uses TLS only when it is
+// offered refuse to send the password in clear text without it (but for a
+// server on this machine: nothing goes over a network there).
+func NoClearPassword(c *pgconn.Config) {
+	c.AfterNetConnect = func(_ context.Context, c *pgconn.Config, nc net.Conn) (net.Conn, error) {
+		// this runs once per try, before the server asks for the password
+		c.RequireAuth = noClearPassword
+		_, enc := nc.(*tls.Conn)
+		if a, ok := nc.RemoteAddr().(*net.TCPAddr); enc || ok && a.IP.IsLoopback() {
+			c.RequireAuth = ""
+		}
+		return nc, nil
+	}
+}
+
+// ClearPasswordRefused tells whether a connection failed for that.
+func ClearPasswordRefused(err error) bool {
+	return err != nil && strings.Contains(err.Error(), `requirement "`+noClearPassword+`" failed`)
+}
+
 // openDB opens a SQL data source (tests replace it).
 var openDB = openSQL
 
@@ -98,7 +129,15 @@ func testSQL(ctx context.Context, c Config) error {
 	}
 	defer db.Close()
 	var one int
-	return db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+	return sqlErr(db.QueryRowContext(ctx, "SELECT 1").Scan(&one))
+}
+
+// sqlErr says a refused clear-text password in plain words.
+func sqlErr(err error) error {
+	if ClearPasswordRefused(err) {
+		return ErrClearPassword
+	}
+	return err
 }
 
 var (
@@ -177,7 +216,7 @@ func querySQL(ctx context.Context, c Config, r Request) ([]Series, error) {
 	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: c.Kind != MSSQL})
 	if err != nil {
-		return nil, err
+		return nil, sqlErr(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	cols, table, err := readTable(ctx, tx, q)
