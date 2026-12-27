@@ -29,8 +29,9 @@ type IOS struct {
 	NoCancel  int // this many "reload cancel" do nothing
 	Noise     bool
 	Gateway   string
-	Hijack    bool // somebody cancels the restart while the port is chosen
-	Taken     bool // somebody schedules a restart after the first look
+	Hijack    bool              // somebody cancels the restart while the port is chosen
+	Taken     bool              // somebody schedules a restart after the first look
+	Answers   map[string]string // these commands only print this (whole lines)
 	IOSName   string
 
 	pending   *time.Timer
@@ -140,7 +141,10 @@ func (s *IOS) shell(user string, ch io.ReadWriter) {
 		s.note(l)
 		s.mu.Lock()
 		out, ok, ask := "", true, false
+		said, fixed := s.Answers[l]
 		switch {
+		case fixed:
+			out = said
 		case mode == "" && l == "terminal length 0":
 		case mode == "" && l == "show version":
 			out = s.IOSName + "\nROM: Bootstrap\n\nSW1 uptime is " + uptime(time.Since(s.Boot)) + "\nSystem returned to ROM by power-on\n"

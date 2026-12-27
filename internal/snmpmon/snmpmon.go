@@ -105,7 +105,7 @@ func table(ctx context.Context, c *snmp.Client, cols ...snmp.OID) (map[string]ma
 			if len(v.OID) != len(col)+1 {
 				return nil
 			}
-			i := int(v.OID[len(col)])
+			i := arc(v.OID[len(col)])
 			m[i] = v
 			if !seen[i] {
 				seen[i] = true
@@ -132,7 +132,7 @@ func Interfaces(ctx context.Context, c *snmp.Client) ([]store.Interface, error) 
 	for _, i := range rows {
 		it := store.Interface{Index: i, Descr: str(get(ifDescr, i)), Name: str(get(ifName, i)), Alias: str(get(ifAlias, i))}
 		if v := get(ifType, i); v.Kind == snmp.KindInteger {
-			it.Type = int(v.Int)
+			it.Type = whole(v)
 		}
 		if v := get(ifHighSpeed, i); v.Exists() && v.Uint > 0 {
 			it.Speed = int64(v.Uint) * 1_000_000 // #nosec G115 -- Mbit/s fit easily
@@ -410,12 +410,17 @@ func Poll(ctx context.Context, c *snmp.Client, ch *store.Check) (Reading, error)
 		if len(vs) == 0 {
 			return r, errMissing
 		}
-		sum := 0.0
+		sum, n := 0.0, 0
 		for _, v := range vs {
-			f, _ := v.Float()
-			sum += f
+			if f, ok := v.Float(); ok {
+				sum += f
+				n++
+			}
 		}
-		avg := sum / float64(len(vs))
+		if n == 0 {
+			return r, errMissing
+		}
+		avg := sum / float64(n)
 		r.Gauges["cpu_pct"] = avg
 		r.Up, r.Text = true, fmt.Sprintf("%.0f%%", avg)
 	case store.CheckSNMPStor:

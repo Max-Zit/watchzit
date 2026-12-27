@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,54 @@ type HVInventory struct {
 	Source   string
 	At       time.Time
 	hypervisor.Inventory
+	devices []int64 // the devices whose checks read it (see oneOfEach)
+}
+
+// oneOfEach leaves out inventories that show the same machines again: two
+// checks may read the same cluster (over two of its nodes). The newer one is
+// kept, with the guest systems and addresses only the other could read.
+func oneOfEach(invs []*HVInventory) []*HVInventory {
+	var out []*HVInventory
+	for _, inv := range invs {
+		inv.devices = []int64{inv.DeviceID}
+		i := slices.IndexFunc(out, func(o *HVInventory) bool { return sameCluster(&o.Inventory, &inv.Inventory) })
+		if i < 0 {
+			out = append(out, inv)
+			continue
+		}
+		keep, other := out[i], inv
+		if other.At.After(keep.At) {
+			keep, other = other, keep
+		}
+		keep.Merge(&other.Inventory)
+		keep.devices = append(keep.devices, other.devices...)
+		out[i] = keep
+	}
+	return out
+}
+
+// sameCluster tells whether two inventories read from the platform itself
+// are of the same hosts: the same names, no host with two addresses, and a
+// machine in common (separate hosts often have the same default name).
+func sameCluster(a, b *hypervisor.Inventory) bool {
+	if a.Kind != b.Kind || (a.Kind != hypervisor.Proxmox && a.Kind != hypervisor.VSphere) || len(a.Hosts) != len(b.Hosts) {
+		return false
+	}
+	addr := map[string]string{}
+	for _, h := range a.Hosts {
+		addr[h.Name] = h.Address
+	}
+	for _, h := range b.Hosts {
+		x, ok := addr[h.Name]
+		if !ok || (x != "" && h.Address != "" && x != h.Address) {
+			return false
+		}
+	}
+	names := map[string]string{}
+	for _, v := range a.VMs {
+		names[v.ID] = v.Name
+	}
+	return slices.ContainsFunc(b.VMs, func(v hypervisor.VM) bool { n, ok := names[v.ID]; return ok && n == v.Name })
 }
 
 // SetHVInventory stores what a device's hypervisor runs.
@@ -160,6 +209,7 @@ func (s *Store) mapVMs(ctx context.Context, l *MapLayout, devs map[int64]*LiveDe
 		}
 		return 0
 	}
+	invs = oneOfEach(invs)
 	out := map[int64][]LiveVM{}
 	for _, n := range hosts {
 		servers := append([]int64{n.HostDevice}, n.HostDevices...)
@@ -172,7 +222,7 @@ func (s *Store) mapVMs(ctx context.Context, l *MapLayout, devs map[int64]*LiveDe
 					if d == nil {
 						continue
 					}
-					if (len(inv.Hosts) == 1 && inv.DeviceID == id) || (h.Address != "" && h.Address == d.Address) || sameName(h.Name, d.Name) || sameName(h.Name, d.Address) {
+					if (len(inv.Hosts) == 1 && slices.Contains(inv.devices, id)) || (h.Address != "" && h.Address == d.Address) || sameName(h.Name, d.Name) || sameName(h.Name, d.Address) {
 						mine[h.Name] = true
 					}
 				}

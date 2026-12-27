@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"time"
 
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/store"
 	"github.com/max-zit/watchzit/internal/tsdb"
@@ -130,10 +131,12 @@ func (p *Poller) Remote() int {
 func (p *Poller) sendLoop(ctx context.Context, results <-chan outcome) {
 	var batch []RemoteResult
 	flush := func() {
-		if len(batch) > 0 && p.results != nil {
-			p.results(batch)
-		}
+		defer safe.Recover(p.log, "sending results")
+		b := batch
 		batch = nil
+		if len(b) > 0 && p.results != nil {
+			p.results(b)
+		}
 	}
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
@@ -163,9 +166,7 @@ func (p *Poller) runRemote(ctx context.Context) {
 	done := make(chan struct{})
 	for i := 0; i < p.Workers; i++ {
 		go func() {
-			for c := range jobs {
-				results <- p.runCheck(ctx, c)
-			}
+			p.work(ctx, jobs, results)
 			done <- struct{}{}
 		}()
 	}

@@ -26,13 +26,17 @@ func Scenario(ctx context.Context, p store.CheckParams, t Target) Result {
 		base = "https://" + hostPort(t.Host, 443)
 	}
 	jar, _ := cookiejar.New(nil)
-	follow := true
+	follow, secret := true, false // of the step that runs
 	c := &http.Client{Jar: jar,
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: p.Insecure, MinVersion: tls.VersionTLS12}, // #nosec G402 -- the user chose to accept untrusted certificates for this check
 			DisableKeepAlives: true, ForceAttemptHTTP2: true, Proxy: nil},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if !follow {
 				return http.ErrUseLastResponse // the step expects the redirect itself
+			}
+			// 307 and 308 send the form again, with the password in it
+			if secret && req.Method == http.MethodPost && !sameOrigin(via[0].URL, req.URL) {
+				return fmt.Errorf("the page sends the form on to %s://%s; the password is not sent there", req.URL.Scheme, req.URL.Host)
 			}
 			if len(via) >= 5 {
 				return errors.New("more than 5 redirects")
@@ -47,10 +51,11 @@ func Scenario(ctx context.Context, p store.CheckParams, t Target) Result {
 			u = base + u
 		}
 		var body io.Reader
+		secret = false
 		if s.Method == http.MethodPost {
 			b := s.Body
-			if store.SecretStep(p.URL, s.URL) {
-				b = strings.ReplaceAll(b, "{secret}", url.QueryEscape(t.Secret))
+			if store.SecretStep(p.URL, s.URL) && strings.Contains(b, "{secret}") {
+				b, secret = strings.ReplaceAll(b, "{secret}", url.QueryEscape(t.Secret)), true
 			}
 			body = strings.NewReader(b)
 		}
@@ -67,7 +72,7 @@ func Scenario(ctx context.Context, p store.CheckParams, t Target) Result {
 		if err != nil {
 			return stepFail(r, start, i, s, shortErr(err))
 		}
-		page, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		page, rerr := readPage(resp)
 		_ = resp.Body.Close()
 		ok := resp.StatusCode < 400
 		if s.Expect != 0 {
@@ -80,7 +85,10 @@ func Scenario(ctx context.Context, p store.CheckParams, t Target) Result {
 			}
 			return stepFail(r, start, i, s, msg)
 		}
-		if s.Contains != "" && !strings.Contains(string(page), s.Contains) {
+		if rerr != nil {
+			return stepFail(r, start, i, s, rerr.Error())
+		}
+		if s.Contains != "" && !strings.Contains(page, s.Contains) {
 			return stepFail(r, start, i, s, fmt.Sprintf("%q not found", s.Contains))
 		}
 		r.Values["steps_ok"] = float64(i + 1)

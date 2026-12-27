@@ -31,6 +31,9 @@ type Inventory struct {
 	Hosts      []Host      `json:"hosts"`
 	VMs        []VM        `json:"vms"`
 	Datastores []Datastore `json:"datastores,omitempty"`
+	// NoGuestIPs: the user may not ask the guest agents of the machines, so
+	// their addresses are missing (Proxmox VE)
+	NoGuestIPs bool `json:"no_guest_ips,omitempty"`
 }
 
 // Host is a hypervisor host.
@@ -125,6 +128,7 @@ func (inv *Inventory) Merge(old *Inventory) {
 	if old == nil {
 		return
 	}
+	inv.NoGuestIPs = inv.NoGuestIPs || old.NoGuestIPs
 	prev := map[string]VM{}
 	for _, v := range old.VMs {
 		prev[v.ID] = v

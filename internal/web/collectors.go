@@ -15,6 +15,7 @@ import (
 	"github.com/max-zit/watchzit/internal/discovery"
 	"github.com/max-zit/watchzit/internal/poller"
 	"github.com/max-zit/watchzit/internal/proto"
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/store"
 	"github.com/max-zit/watchzit/internal/tsdb"
 )
@@ -49,11 +50,7 @@ func (s *Server) syncCollectors() {
 	for {
 		collectorSync.Lock()
 		for _, c := range s.hub.all() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			if err := s.sendCollectorConfig(ctx, c, false); err != nil {
-				s.log.Warn("cannot update the remote collector", "device", c.deviceID, "err", err)
-			}
-			cancel()
+			s.syncCollector(c)
 		}
 		collectorSync.Unlock()
 		collectorSyncState.Lock()
@@ -64,6 +61,15 @@ func (s *Server) syncCollectors() {
 		}
 		collectorSyncState.again = false
 		collectorSyncState.Unlock()
+	}
+}
+
+func (s *Server) syncCollector(c *agentConn) {
+	defer safe.Recover(s.log, "updating a remote collector")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.sendCollectorConfig(ctx, c, false); err != nil {
+		s.log.Warn("cannot update the remote collector", "device", c.deviceID, "err", err)
 	}
 }
 

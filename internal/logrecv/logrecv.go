@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/store"
 )
@@ -155,33 +156,38 @@ func (r *Receiver) serve(c net.PacketConn, trap bool) {
 			continue
 		}
 		src, _ := netip.AddrFromSlice(ua.IP)
-		src = src.Unmap()
-		m := store.LogMessage{At: r.now(), Source: src}
-		if trap {
-			t, err := snmp.ParseTrap(buf[:n])
-			if err != nil || !r.community(t.Community) {
-				continue
-			}
-			// UDP sources can be spoofed: answer informs only from known
-			// devices, so the port cannot reflect traffic at others (an
-			// inform from an unknown address is still kept when allowed)
-			if a := t.InformAnswer(); a != nil && r.known(src) {
-				_, _ = c.WriteTo(a, from)
-			}
-			m.Kind, m.Facility, m.Severity, m.Message = store.LogTrap, -1, 4, t.Text()
-			m.Tag = "snmp-trap"
-			if t.Version == 1 && t.Agent.IsValid() && !t.Agent.IsUnspecified() {
-				m.Host = t.Agent.String()
-			}
-		} else {
-			m.Kind = store.LogSyslog
-			m.Facility, m.Severity, m.Host, m.Tag, m.Message = ParseSyslog(buf[:n])
-			if m.Message == "" {
-				continue
-			}
-		}
-		r.enqueue(m)
+		r.take(c, trap, src.Unmap(), from, buf[:n])
 	}
+}
+
+// take reads one datagram.
+func (r *Receiver) take(c net.PacketConn, trap bool, src netip.Addr, from net.Addr, b []byte) {
+	defer safe.Recover(r.log, "reading a syslog message or trap") // it can hold anything
+	m := store.LogMessage{At: r.now(), Source: src}
+	if trap {
+		t, err := snmp.ParseTrap(b)
+		if err != nil || !r.community(t.Community) {
+			return
+		}
+		// UDP sources can be spoofed: answer informs only from known
+		// devices, so the port cannot reflect traffic at others (an
+		// inform from an unknown address is still kept when allowed)
+		if a := t.InformAnswer(); a != nil && r.known(src) {
+			_, _ = c.WriteTo(a, from)
+		}
+		m.Kind, m.Facility, m.Severity, m.Message = store.LogTrap, -1, 4, t.Text()
+		m.Tag = "snmp-trap"
+		if t.Version == 1 && t.Agent.IsValid() && !t.Agent.IsUnspecified() {
+			m.Host = t.Agent.String()
+		}
+	} else {
+		m.Kind = store.LogSyslog
+		m.Facility, m.Severity, m.Host, m.Tag, m.Message = ParseSyslog(b)
+		if m.Message == "" {
+			return
+		}
+	}
+	r.enqueue(m)
 }
 
 func (r *Receiver) community(c string) bool {
@@ -254,11 +260,11 @@ func (r *Receiver) Run(ctx context.Context) {
 	r.refresh(ctx)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	defer r.Close()
 	var n int
 	for {
 		select {
 		case <-ctx.Done():
+			r.Close()
 			_ = r.Flush(context.Background())
 			return
 		case <-tick.C:

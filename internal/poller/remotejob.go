@@ -9,6 +9,7 @@ import (
 
 	"github.com/max-zit/watchzit/internal/discovery"
 	"github.com/max-zit/watchzit/internal/probe"
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/snmpmon"
 	"github.com/max-zit/watchzit/internal/store"
@@ -45,8 +46,14 @@ type RemoteJobResult struct {
 }
 
 // RunJob does a job on the collector.
-func RunJob(ctx context.Context, j RemoteJob) RemoteJobResult {
-	out := RemoteJobResult{ID: j.ID}
+func RunJob(ctx context.Context, j RemoteJob) (out RemoteJobResult) {
+	defer func() {
+		if r := recover(); r != nil {
+			safe.Log(nil, "collector job "+j.Kind, r)
+			out = RemoteJobResult{ID: j.ID, Error: "internal error while reading the answer (see the log)"}
+		}
+	}()
+	out = RemoteJobResult{ID: j.ID}
 	var err error
 	switch j.Kind {
 	case JobDiscover:

@@ -15,7 +15,9 @@ import (
 // Proxmox VE over its REST API: the cluster resources (nodes, machines,
 // containers, storage) in one request, the node addresses from the
 // cluster status, and with Details the guest type and addresses of each
-// machine. A user with the PVEAuditor role is enough; an API token
+// machine. A user with the PVEAuditor role is enough, but for the addresses
+// of virtual machines, which come from their guest agents: these need the
+// VM.Monitor privilege too (Proxmox VE 9: VM.GuestAgent.Audit). An API token
 // (user@realm!name) is used as it is, a password signs in for a ticket.
 
 type pve struct {
@@ -53,12 +55,14 @@ func (p *pve) get(ctx context.Context, path string, out any) error {
 	return json.Unmarshal(env.Data, out)
 }
 
+var errPVEForbidden = errors.New("the user or token may not read this (give it the PVEAuditor role on /)")
+
 func pveErr(resp *http.Response, data []byte) error {
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
 		return errors.New("the Proxmox VE server refused the user or token")
 	case http.StatusForbidden:
-		return errors.New("the user or token may not read this (give it the PVEAuditor role on /)")
+		return errPVEForbidden
 	}
 	msg := strings.TrimSpace(resp.Status)
 	if len(data) > 0 && len(data) < 300 {
@@ -248,7 +252,10 @@ func (p *pve) details(ctx context.Context, inv *Inventory) {
 				} `json:"ip-addresses"`
 			} `json:"result"`
 		}
-		if p.get(ctx, base+"/agent/network-get-interfaces", &ag) == nil {
+		// other errors are normal: a machine without the guest agent
+		if err := p.get(ctx, base+"/agent/network-get-interfaces", &ag); errors.Is(err, errPVEForbidden) {
+			inv.NoGuestIPs = true
+		} else if err == nil {
 			for _, f := range ag.Result {
 				if f.Name == "lo" || strings.HasPrefix(strings.ToLower(f.Name), "loopback") {
 					continue

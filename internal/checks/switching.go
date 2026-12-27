@@ -61,11 +61,9 @@ func WirelessAPI(ctx context.Context, p store.CheckParams, t Target) (*SwitchRea
 
 // apiClient is an HTTPS client with a cookie jar for sign-in sessions.
 func apiClient(insecure bool) *http.Client {
-	cl := httpClient(insecure)
-	jar, _ := cookiejar.New(nil)
-	c := *cl
-	c.Jar = jar
-	return &c
+	cl := deviceClient(insecure)
+	cl.Jar, _ = cookiejar.New(nil)
+	return cl
 }
 
 // apiCall sends a request and decodes a JSON answer into v (nil: ignored).
@@ -117,7 +115,7 @@ func str(m map[string]any, keys ...string) string {
 
 func intOf(m map[string]any, key string) int {
 	if v, ok := num(m[key]); ok {
-		return int(v)
+		return toInt(v)
 	}
 	return 0
 }
@@ -214,7 +212,7 @@ func parseAOSCX(raw []byte) ([]store.PortSecurity, error) {
 // ---- FortiGate (FortiLink switches)
 
 func fortiPortSecurity(ctx context.Context, p store.CheckParams, t Target) ([]store.PortSecurity, error) {
-	cl := httpClient(p.Insecure)
+	cl := deviceClient(p.Insecure)
 	base := "https://" + hostPort(t.Host, p.Port) + "/api/v2/"
 	hdr := map[string]string{"Authorization": "Bearer " + t.Secret, "Accept": "application/json"}
 	var cfg struct {

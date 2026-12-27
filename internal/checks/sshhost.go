@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"net"
-	"strconv"
 	"strings"
 	"time"
 
@@ -172,12 +171,12 @@ func parseLinux(out string) (Result, error) {
 	}
 	r := Result{Up: true, Values: map[string]float64{}}
 	if f := strings.Fields(sec[0]); len(f) > 0 {
-		if v, err := strconv.ParseFloat(f[0], 64); err == nil {
+		if v, err := parseNum(f[0]); err == nil {
 			r.Values["uptime_s"] = math.Round(v)
 		}
 	}
 	if f := strings.Fields(sec[1]); len(f) > 0 {
-		if v, err := strconv.ParseFloat(f[0], 64); err == nil {
+		if v, err := parseNum(f[0]); err == nil {
 			r.Values["load1"] = v
 		}
 	}
@@ -185,7 +184,7 @@ func parseLinux(out string) (Result, error) {
 	for _, l := range strings.Split(sec[2], "\n") {
 		k, v, ok := strings.Cut(l, ":")
 		if f := strings.Fields(v); ok && len(f) > 0 {
-			if n, err := strconv.ParseFloat(f[0], 64); err == nil {
+			if n, err := parseNum(f[0]); err == nil {
 				mem[k] = n * 1024
 			}
 		}
@@ -230,7 +229,7 @@ func cpuBusy(s string) (float64, bool) {
 		}
 		var v []float64
 		for _, x := range f[1:] {
-			n, err := strconv.ParseFloat(x, 64)
+			n, err := parseNum(x)
 			if err != nil {
 				return 0, false
 			}
@@ -277,9 +276,9 @@ func fullestFS(s string) (string, float64) {
 			strings.HasPrefix(mnt, "/sys/") || strings.HasPrefix(mnt, "/run/") || strings.HasPrefix(mnt, "/snap/") {
 			continue
 		}
-		size, err1 := strconv.ParseFloat(f[1], 64)
-		used, err2 := strconv.ParseFloat(f[2], 64)
-		avail, err3 := strconv.ParseFloat(f[3], 64)
+		size, err1 := parseNum(f[1])
+		used, err2 := parseNum(f[2])
+		avail, err3 := parseNum(f[3])
 		if err1 != nil || err2 != nil || err3 != nil || size <= 0 || used+avail <= 0 {
 			continue
 		}

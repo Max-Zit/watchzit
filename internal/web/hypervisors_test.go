@@ -73,6 +73,26 @@ func TestHypervisorInventory(t *testing.T) {
 		t.Fatalf("live machines: %+v", live.VMs)
 	}
 
+	// a second check of the same vCenter over another device
+	if err := e.st.SetHVInventory(ctx, 2, time.Now(), inv); err != nil {
+		t.Fatal(err)
+	}
+	live = store.MapLive{}
+	_ = json.Unmarshal([]byte(c.get("/maps/1/live").body), &live)
+	if vms := live.VMs[lay.Layout.Nodes[0].ID]; len(vms) != 2 {
+		t.Fatalf("machines of two checks: %+v", vms)
+	}
+	// the hint about addresses that could not be read
+	if strings.Contains(c.get("/devices/2").body, "VM.Monitor") {
+		t.Fatal("hint without a reason")
+	}
+	hint := *inv
+	hint.NoGuestIPs = true
+	_ = e.st.SetHVInventory(ctx, 2, time.Now(), &hint)
+	if !strings.Contains(c.get("/devices/2").body, "VM.Monitor") {
+		t.Fatal("no hint about the missing addresses")
+	}
+
 	// an agent's Docker containers are an inventory of their own
 	inv2 := &hypervisor.Inventory{Kind: "docker", Product: "Docker 27.3.1", Hosts: []hypervisor.Host{{Name: "esx01", Up: true}},
 		VMs: []hypervisor.VM{{ID: "abc", Name: "nginx", Host: "esx01", State: "running", Kind: "ct"}}}

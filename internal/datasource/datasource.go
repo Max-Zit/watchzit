@@ -283,14 +283,36 @@ func httpClient(c Config) *http.Client {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
+// sourceURL is the address of a data source with the path of a query. The
+// secret goes there, so whatever the query is, the scheme, the host and the
+// user of the address stay as the administrator entered them.
+func sourceURL(address, path string) (string, error) {
+	base := strings.TrimRight(strings.TrimSpace(address), "/")
+	if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
+		return "", errors.New("the address must start with http:// or https://")
+	}
+	own, err := url.Parse(base)
+	if err != nil {
+		return "", errors.New("the address is not valid")
+	}
+	full, err := url.Parse(base + path)
+	if err != nil {
+		return "", errors.New("the query does not make a valid address")
+	}
+	if own.Host == "" || full.Scheme != own.Scheme || full.Host != own.Host || full.User.String() != own.User.String() {
+		return "", errors.New("the query must start with / or ? and stay at the address of the data source")
+	}
+	return full.String(), nil
+}
+
 // getJSON fetches the base URL + path and returns the body; the user and
 // secret go as basic sign-in, or the secret alone as a bearer token.
 func getJSON(ctx context.Context, c Config, path string, hdr map[string]string) ([]byte, error) {
-	base := strings.TrimRight(strings.TrimSpace(c.Address), "/")
-	if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
-		return nil, errors.New("the address must start with http:// or https://")
+	u, err := sourceURL(c.Address, path)
+	if err != nil {
+		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}

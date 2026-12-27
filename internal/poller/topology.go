@@ -8,6 +8,7 @@ import (
 
 	"github.com/max-zit/watchzit/internal/checks"
 	"github.com/max-zit/watchzit/internal/probe"
+	"github.com/max-zit/watchzit/internal/safe"
 	"github.com/max-zit/watchzit/internal/snmpmon"
 	"github.com/max-zit/watchzit/internal/store"
 )
@@ -35,6 +36,7 @@ func (p *Poller) Topology(ctx context.Context, ids ...int64) {
 		sem <- struct{}{}
 		go func() {
 			defer func() { <-sem; wg.Done() }()
+			defer safe.Recover(p.log, "reading the topology of "+d.Name)
 			if err := p.readTopology(ctx, d); err != nil {
 				p.log.Debug("poller: topology not read", "device", d.Name, "err", err)
 			}

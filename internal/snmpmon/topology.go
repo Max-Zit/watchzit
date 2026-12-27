@@ -63,7 +63,7 @@ func cdpNeighbours(ctx context.Context, c *snmp.Client) ([]Neighbour, error) {
 			k := key{v.OID[len(col)], v.OID[len(col)+1]}
 			n := rows[k]
 			if n == nil {
-				n = &Neighbour{Via: "CDP", LocalIf: int(k.ifx)}
+				n = &Neighbour{Via: "CDP", LocalIf: arc(k.ifx)}
 				rows[k] = n
 				order = append(order, k)
 			}
@@ -117,7 +117,7 @@ func FDB(ctx context.Context, c *snmp.Client) ([]FDBEntry, error) {
 	ports := map[int64]int{} // bridge port → ifIndex
 	err := walkMax(ctx, c, dot1dBasePortIfIndex, func(v snmp.Variable) {
 		if len(v.OID) == len(dot1dBasePortIfIndex)+1 {
-			ports[int64(v.OID[len(dot1dBasePortIfIndex)])] = int(v.Int)
+			ports[int64(v.OID[len(dot1dBasePortIfIndex)])] = whole(v)
 		}
 	})
 	if err != nil {
@@ -140,7 +140,7 @@ func FDB(ctx context.Context, c *snmp.Client) ([]FDBEntry, error) {
 		o := v.OID[len(dot1qTpFdbStatus):]
 		if len(o) == 7 {
 			if m, ok := macOf(o[1:]); ok {
-				status[qk{int(o[0]), m}] = v.Int
+				status[qk{arc(o[0]), m}] = v.Int
 			}
 		}
 	})
@@ -153,11 +153,11 @@ func FDB(ctx context.Context, c *snmp.Client) ([]FDBEntry, error) {
 		if !ok {
 			return
 		}
-		if st, ok := status[qk{int(o[0]), m}]; ok && st != 3 { // 3 = learned
+		if st, ok := status[qk{arc(o[0]), m}]; ok && st != 3 { // 3 = learned
 			return
 		}
 		if ifx := ifOf(v.Int); ifx > 0 {
-			out = append(out, FDBEntry{IfIndex: ifx, MAC: m, VLAN: int(o[0])})
+			out = append(out, FDBEntry{IfIndex: ifx, MAC: m, VLAN: arc(o[0])})
 		}
 	})
 	if err != nil {
@@ -205,7 +205,7 @@ func ARP(ctx context.Context, c *snmp.Client) ([]ARPEntry, error) {
 			return
 		}
 		a := netip.AddrFrom4([4]byte{byte(o[1]), byte(o[2]), byte(o[3]), byte(o[4])}) // #nosec G115 -- address arcs are bytes
-		out = append(out, ARPEntry{IfIndex: int(o[0]), Addr: a, MAC: net.HardwareAddr(v.Bytes).String()})
+		out = append(out, ARPEntry{IfIndex: arc(o[0]), Addr: a, MAC: net.HardwareAddr(v.Bytes).String()})
 	})
 	if err != nil || len(out) > 0 {
 		return out, err
@@ -217,7 +217,7 @@ func ARP(ctx context.Context, c *snmp.Client) ([]ARPEntry, error) {
 			return
 		}
 		a := netip.AddrFrom4([4]byte{byte(o[3]), byte(o[4]), byte(o[5]), byte(o[6])}) // #nosec G115 -- address arcs are bytes
-		out = append(out, ARPEntry{IfIndex: int(o[0]), Addr: a, MAC: net.HardwareAddr(v.Bytes).String()})
+		out = append(out, ARPEntry{IfIndex: arc(o[0]), Addr: a, MAC: net.HardwareAddr(v.Bytes).String()})
 	})
 	return out, err
 }

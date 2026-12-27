@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/net/dns/dnsmessage"
 
+	"github.com/max-zit/watchzit/internal/datasource"
 	"github.com/max-zit/watchzit/internal/store"
 )
 
@@ -103,6 +104,42 @@ func httpClient(insecure bool) *http.Client {
 	}}
 }
 
+// sameOrigin tells whether a password meant for from may also go to to: the
+// same scheme, host and port, or the usual step from http to https there.
+func sameOrigin(from, to *url.URL) bool {
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		return map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	if !strings.EqualFold(from.Hostname(), to.Hostname()) {
+		return false
+	}
+	return from.Scheme == to.Scheme && port(from) == port(to) ||
+		from.Scheme == "http" && port(from) == "80" && to.Scheme == "https" && port(to) == "443"
+}
+
+// deviceClient talks to the API of a device: it follows no redirects, which
+// would take the sign-in to another address.
+func deviceClient(insecure bool) *http.Client {
+	c := httpClient(insecure)
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return c
+}
+
+// maxPage is how much of a page is read to look for a text.
+const maxPage = 2 << 20
+
+// readPage reads a page to its end (or to maxPage).
+func readPage(resp *http.Response) (string, error) {
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxPage))
+	if err != nil {
+		return "", errors.New("the page was not read to its end: " + shortErr(err))
+	}
+	return string(b), nil
+}
+
 // pageURL is the check's address, or the device's web root.
 func pageURL(p store.CheckParams, t Target) string {
 	if p.URL != "" {
@@ -129,7 +166,7 @@ func HTTP(ctx context.Context, p store.CheckParams, t Target) Result {
 		return fail("%s", shortErr(err))
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	body, rerr := readPage(resp)
 	r := Result{Values: map[string]float64{"response_ms": msSince(start), "status_code": float64(resp.StatusCode)}}
 	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
 		r.Values["cert_days"] = certDays(resp.TLS.PeerCertificates[0])
@@ -145,7 +182,11 @@ func HTTP(ctx context.Context, p store.CheckParams, t Target) Result {
 		}
 		return r
 	}
-	if p.Contains != "" && !strings.Contains(string(body), p.Contains) {
+	if rerr != nil {
+		r.Text += ", " + rerr.Error()
+		return r
+	}
+	if p.Contains != "" && !strings.Contains(body, p.Contains) {
 		r.Text += fmt.Sprintf(", %q not found", p.Contains)
 		return r
 	}
@@ -167,6 +208,10 @@ func shortErr(err error) string {
 }
 
 // ---- TLS certificates
+
+// tlsRoots are the trusted certificates: nil for those of the system (tests
+// set their own).
+var tlsRoots *x509.CertPool
 
 // TLS connects to a TLS port and reports how long its certificate is valid.
 func TLS(ctx context.Context, p store.CheckParams, t Target) Result {
@@ -204,9 +249,12 @@ func TLS(ctx context.Context, p store.CheckParams, t Target) Result {
 		for _, c := range st.PeerCertificates[1:] {
 			inter.AddCert(c)
 		}
-		if _, err := leaf.Verify(x509.VerifyOptions{DNSName: sni, Intermediates: inter}); err != nil {
+		if _, err := leaf.Verify(x509.VerifyOptions{DNSName: sni, Intermediates: inter, Roots: tlsRoots}); err != nil {
 			r.Text += ", not trusted: " + err.Error()
 			return r
+		}
+		if sni == "" { // only an address to connect to: nothing to compare the certificate with
+			r.Text += ", name not checked"
 		}
 	}
 	r.Up = true
@@ -339,6 +387,7 @@ func Postgres(ctx context.Context, p store.CheckParams, t Target) Result {
 		return fail("%v", err)
 	}
 	cfg.Password = t.Secret
+	datasource.NoClearPassword(&cfg.Config)
 	start := time.Now()
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
@@ -351,7 +400,7 @@ func Postgres(ctx context.Context, p store.CheckParams, t Target) Result {
 		return fail("%s", dbErr(err, p.User))
 	}
 	ms := msSince(start)
-	return Result{Up: true, Text: fmt.Sprintf("PostgreSQL %s, %d connections, %.0f ms", strings.Fields(version + " ")[0], n, ms),
+	return Result{Up: true, Text: fmt.Sprintf("PostgreSQL %s, %d connections, %.0f ms", firstWord(version), n, ms),
 		Values: map[string]float64{"response_ms": ms, "connections": float64(n)}}
 }
 
@@ -388,7 +437,18 @@ func MySQL(ctx context.Context, p store.CheckParams, t Target) Result {
 		Values: map[string]float64{"response_ms": ms, "connections": float64(n)}}
 }
 
+// firstWord is the first word of what a device answered ("" when it has none).
+func firstWord(s string) string {
+	if f := strings.Fields(s); len(f) > 0 {
+		return f[0]
+	}
+	return ""
+}
+
 func dbErr(err error, user string) string {
+	if datasource.ClearPasswordRefused(err) {
+		return datasource.ErrClearPassword.Error()
+	}
 	s := shortErr(err)
 	if i := strings.Index(s, "failed to connect to"); i >= 0 {
 		if j := strings.LastIndex(s, ": "); j > i {
@@ -435,7 +495,10 @@ func RouterOS(ctx context.Context, p store.CheckParams, t Target) Result {
 	}
 	ver, _ := res["version"].(string)
 	board, _ := res["board-name"].(string)
-	r.Text = fmt.Sprintf("RouterOS %s %s, CPU %.0f%%, memory %.0f%%, %.0f ms", strings.Fields(ver + " ")[0], board, r.Values["cpu_pct"], r.Values["mem_pct"], msSince(start))
+	if ver = firstWord(ver); ver == "" && len(r.Values) == 0 {
+		return fail("the answer is not that of a RouterOS device")
+	}
+	r.Text = fmt.Sprintf("RouterOS %s %s, CPU %.0f%%, memory %.0f%%, %.0f ms", ver, board, r.Values["cpu_pct"], r.Values["mem_pct"], msSince(start))
 	if t, ok := r.Values["temperature"]; ok {
 		r.Text += fmt.Sprintf(", %.0f °C", t)
 	}
@@ -467,8 +530,8 @@ func RouterOSVLANs(ctx context.Context, p store.CheckParams, t Target) ([]Router
 	names := map[int]string{}
 	if get("interface/vlan", &ifs) == nil {
 		for _, v := range ifs {
-			if id, ok := num(v["vlan-id"]); ok && names[int(id)] == "" {
-				names[int(id)], _ = v["name"].(string)
+			if id, ok := num(v["vlan-id"]); ok && names[toInt(id)] == "" {
+				names[toInt(id)], _ = v["name"].(string)
 			}
 		}
 	}
@@ -540,11 +603,11 @@ func RouterOSVXLANs(ctx context.Context, p store.CheckParams, t Target) ([]store
 		if !ok {
 			continue
 		}
-		x := store.VXLAN{VNI: int(vni)}
+		x := store.VXLAN{VNI: toInt(vni)}
 		x.Name, _ = f["name"].(string)
 		x.Local, _ = f["local-address"].(string)
 		if port, ok := num(f["port"]); ok {
-			x.Port = int(port)
+			x.Port = toInt(port)
 		}
 		x.Remotes = remotes[x.Name]
 		out = append(out, x)
@@ -582,7 +645,7 @@ func rosGetter(ctx context.Context, p store.CheckParams, t Target) func(path str
 		scheme = "https"
 	}
 	base := scheme + "://" + hostPort(t.Host, p.Port) + "/rest/"
-	cl := httpClient(p.Insecure)
+	cl := deviceClient(p.Insecure)
 	return func(path string, v any) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
 		if err != nil {
@@ -604,14 +667,26 @@ func rosGetter(ctx context.Context, p store.CheckParams, t Target) func(path str
 	}
 }
 
+// parseNum reads a number; "nan" and "inf" are no measured values.
+func parseNum(s string) (float64, error) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err == nil && (math.IsNaN(f) || math.IsInf(f, 0)) {
+		err = errors.New("not a number")
+	}
+	return f, err
+}
+
+// toInt keeps a number of a device within 32 bits, as the database has them.
+func toInt(f float64) int { return int(max(math.MinInt32, min(f, math.MaxInt32))) }
+
 // num reads a JSON number, a numeric string or a boolean.
 func num(v any) (float64, bool) {
 	switch x := v.(type) {
 	case float64:
 		return x, true
 	case string:
-		f, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(x, "%")), 64)
-		return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
+		f, err := parseNum(strings.TrimSuffix(x, "%"))
+		return f, err == nil
 	case bool:
 		if x {
 			return 1, true
@@ -657,7 +732,7 @@ func rosDuration(s string) (float64, bool) {
 	if have {
 		total += n
 	}
-	return total, true
+	return total, !math.IsInf(total, 0)
 }
 
 func countDigitsBack(s string, i int) int {
@@ -684,8 +759,17 @@ func JSONValue(ctx context.Context, p store.CheckParams, t Target) Result {
 	case "basic":
 		req.SetBasicAuth(p.User, t.Secret)
 	}
+	cl := httpClient(p.Insecure)
+	if limit := cl.CheckRedirect; t.Secret != "" {
+		cl.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if !sameOrigin(via[0].URL, req.URL) {
+				req.Header.Del("Authorization") // the token is for the address of the check
+			}
+			return limit(req, via)
+		}
+	}
 	start := time.Now()
-	resp, err := httpClient(p.Insecure).Do(req) // #nosec G704 -- the address is set by an operator
+	resp, err := cl.Do(req) // #nosec G704 -- the address is set by an operator
 	if err != nil {
 		return fail("%s", shortErr(err))
 	}
@@ -707,7 +791,12 @@ func JSONValue(ctx context.Context, p store.CheckParams, t Target) Result {
 	if p.Scale != 0 {
 		v *= p.Scale
 	}
-	v = math.Round(v*10000) / 10000
+	if math.Abs(v) < 1e15 { // larger ones have no decimals
+		v = math.Round(v*10000) / 10000
+	}
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return Result{Text: "the value is too large", Values: map[string]float64{"response_ms": ms}}
+	}
 	return Result{Up: true, Text: strings.TrimSpace(strconv.FormatFloat(v, 'f', -1, 64) + " " + p.Unit),
 		Values: map[string]float64{"value": v, "response_ms": ms}}
 }
@@ -810,8 +899,7 @@ func RouterOSTopology(ctx context.Context, p store.CheckParams, t Target) (*Rout
 			if port == "" {
 				port = s(h, "interface")
 			}
-			vid, _ := strconv.Atoi(s(h, "vid"))
-			out.Hosts = append(out.Hosts, RouterHost{Port: port, MAC: s(h, "mac-address"), VLAN: vid})
+			out.Hosts = append(out.Hosts, RouterHost{Port: port, MAC: s(h, "mac-address"), VLAN: intOf(h, "vid")})
 		}
 	}
 	var arp []map[string]any

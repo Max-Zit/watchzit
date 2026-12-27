@@ -15,7 +15,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -56,7 +55,7 @@ func WinRM(ctx context.Context, p store.CheckParams, t Target) Result {
 func windowsResult(osRows, cpuRows, diskRows []map[string]string, now time.Time) Result {
 	r := Result{Up: true, Values: map[string]float64{}}
 	f := func(m map[string]string, k string) float64 {
-		v, err := strconv.ParseFloat(strings.TrimSpace(m[k]), 64)
+		v, err := parseNum(m[k])
 		if err != nil {
 			return math.NaN()
 		}

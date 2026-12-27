@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -70,12 +71,12 @@ func (s *Store) SetSTP(ctx context.Context, deviceID int64, trees []STPTree) err
 		seen[t.VLAN] = true
 		if _, err := tx.Exec(ctx, `INSERT INTO device_stp(device_id, vlan_id, protocol, bridge_id, root_id, root_port, root_cost, top_changes, last_change, updated_at)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, deviceID, t.VLAN, truncate(t.Protocol, 20), truncate(t.BridgeID, 64), truncate(t.RootID, 64),
-			t.RootPort, t.RootCost, t.TopChanges, t.LastChange, now); err != nil {
+			int4(t.RootPort), int4(t.RootCost), t.TopChanges, t.LastChange, now); err != nil {
 			return err
 		}
 		ports := map[int]bool{}
 		for _, p := range t.Ports {
-			if p.IfIndex <= 0 || ports[p.IfIndex] {
+			if p.IfIndex <= 0 || p.IfIndex > math.MaxInt32 || ports[p.IfIndex] {
 				continue
 			}
 			ports[p.IfIndex] = true
@@ -285,7 +286,7 @@ func (s *Store) SetPortSecurity(ctx context.Context, deviceID int64, source stri
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (device_id, port) DO UPDATE SET if_index=EXCLUDED.if_index, source=EXCLUDED.source,
 			status=EXCLUDED.status, max_macs=EXCLUDED.max_macs, cur_macs=EXCLUDED.cur_macs, violations=EXCLUDED.violations, last_mac=EXCLUDED.last_mac,
 			action=EXCLUDED.action, updated_at=EXCLUDED.updated_at`,
-			deviceID, p.Port, p.IfIndex, source, truncate(p.Status, 20), p.MaxMACs, p.CurMACs, p.Violations, truncate(p.LastMAC, 40), truncate(p.Action, 60), now); err != nil {
+			deviceID, p.Port, int4(p.IfIndex), source, truncate(p.Status, 20), int4(p.MaxMACs), int4(p.CurMACs), p.Violations, truncate(p.LastMAC, 40), truncate(p.Action, 60), now); err != nil {
 			return err
 		}
 	}
@@ -379,9 +380,7 @@ func (s *Store) SetWirelessAPs(ctx context.Context, controllerID int64, aps []Wi
 			continue
 		}
 		seen[a.MAC] = true
-		if a.Clients < 0 {
-			a.Clients = 0
-		}
+		a.Clients = max(0, int4(a.Clients))
 		if _, err := tx.Exec(ctx, `INSERT INTO wireless_aps(controller_id, mac, name, model, address, up, clients, channels, first_seen, last_seen)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) ON CONFLICT (controller_id, mac) DO UPDATE SET name=EXCLUDED.name, model=EXCLUDED.model,
 			address=CASE WHEN EXCLUDED.address<>'' THEN EXCLUDED.address ELSE wireless_aps.address END, up=EXCLUDED.up, clients=EXCLUDED.clients,
