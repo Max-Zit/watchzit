@@ -97,6 +97,13 @@ func runAction(a *connect.Action) error {
 			}
 		}
 	}
+	// Remote Desktop prefers the password the user saved in Windows for this
+	// computer. It stays: the vault's goes to the clipboard and Remote
+	// Desktop asks for it.
+	if a.Cred != nil && savedCred(a.Cred.Target) {
+		a.Cred, a.Response.Copy = nil, "password"
+		args = append(args, "/prompt")
+	}
 	if a.Cred != nil {
 		if err := writeCred(a.Cred); err != nil {
 			removeFiles(files)
@@ -146,12 +153,10 @@ func removeFiles(files []string) {
 // browser that started it (browsers keep native hosts in a job that ends
 // with them). A console program gets a window of its own.
 func startDetached(c *exec.Cmd, console bool) (*exec.Cmd, error) {
-	flags := uint32(windows.CREATE_NEW_PROCESS_GROUP)
 	if console {
-		flags |= windows.CREATE_NEW_CONSOLE
-	} else {
-		flags |= windows.DETACHED_PROCESS
+		return c, startConsole(c)
 	}
+	flags := uint32(windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS)
 	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags | windows.CREATE_BREAKAWAY_FROM_JOB}
 	if err := c.Start(); err == nil {
 		return c, nil
@@ -169,6 +174,8 @@ var (
 	advapi32       = windows.NewLazySystemDLL("advapi32.dll")
 	procCredWrite  = advapi32.NewProc("CredWriteW")
 	procCredDelete = advapi32.NewProc("CredDeleteW")
+	procCredRead   = advapi32.NewProc("CredReadW")
+	procCredFree   = advapi32.NewProc("CredFree")
 )
 
 const (
@@ -224,7 +231,28 @@ func writeCred(c *connect.WinCred) error {
 	return nil
 }
 
+// savedCred tells whether the user saved a password for the target: one
+// that lasts longer than this logon session, unlike those of writeCred.
+func savedCred(targetName string) bool {
+	t, err := windows.UTF16PtrFromString(targetName)
+	if err != nil {
+		return false
+	}
+	var c *credential
+	r, _, _ := procCredRead.Call(uintptr(unsafe.Pointer(t)), credTypeDomainPassword, 0, uintptr(unsafe.Pointer(&c))) // #nosec G103 -- the Windows API wants pointers
+	if r == 0 || c == nil {
+		return false
+	}
+	defer procCredFree.Call(uintptr(unsafe.Pointer(c))) // #nosec G103 -- the Windows API wants a pointer
+	return c.Persist != credPersistSession
+}
+
+// deleteCred removes a password of writeCred; one the user saved meanwhile
+// ("Remember me" in Remote Desktop) stays.
 func deleteCred(targetName string) {
+	if savedCred(targetName) {
+		return
+	}
 	t, err := windows.UTF16PtrFromString(targetName)
 	if err != nil {
 		return
@@ -296,4 +324,41 @@ func unregisterHost() {
 	}
 	_ = os.Remove(filepath.Join(dataDir(), "chrome-host.json"))
 	_ = os.Remove(filepath.Join(dataDir(), "firefox-host.json"))
+}
+
+// startConsole starts a console program in a window of its own. os/exec
+// always hands its child standard handles (NUL when none are set), and the
+// window then stays black: ssh neither shows anything nor takes a key. So
+// the process is created here without any, and Windows connects it to its
+// new console.
+func startConsole(c *exec.Cmd) error {
+	if c.Err != nil {
+		return c.Err
+	}
+	app, err := windows.UTF16PtrFromString(c.Path)
+	if err != nil {
+		return err
+	}
+	var dir *uint16
+	if c.Dir != "" {
+		if dir, err = windows.UTF16PtrFromString(c.Dir); err != nil {
+			return err
+		}
+	}
+	line := windows.ComposeCommandLine(append([]string{c.Path}, c.Args[1:]...))
+	for _, extra := range []uint32{windows.CREATE_BREAKAWAY_FROM_JOB, 0} { // a job may not allow breaking away
+		var cl *uint16 // CreateProcess may write to it: a fresh one each time
+		if cl, err = windows.UTF16PtrFromString(line); err != nil {
+			return err
+		}
+		si := windows.StartupInfo{}
+		si.Cb = uint32(unsafe.Sizeof(si))
+		var pi windows.ProcessInformation
+		if err = windows.CreateProcess(app, cl, nil, nil, false, windows.CREATE_NEW_CONSOLE|extra, nil, dir, &si, &pi); err == nil {
+			_ = windows.CloseHandle(pi.Thread)
+			_ = windows.CloseHandle(pi.Process)
+			return nil
+		}
+	}
+	return err
 }

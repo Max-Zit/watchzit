@@ -180,7 +180,7 @@ func (l *launcher) command(p *launch.Payload) (string, []string, error) {
 	case launch.ToolWinBox:
 		w := l.find("winbox")
 		if w == "" {
-			return "", nil, missing("WinBox", `Put winbox64.exe on the Desktop or in Downloads, or set its path in %APPDATA%\MaxZit Launcher\launcher.json.`)
+			return "", nil, missing("WinBox", `Put winbox64.exe, signed by MikroTik, on the Desktop or in Downloads, or set its path in %APPDATA%\MaxZit Launcher\launcher.json.`)
 		}
 		addr := p.Host
 		if p.Port != 8291 {
