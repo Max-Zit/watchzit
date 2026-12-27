@@ -361,6 +361,10 @@ func (c *sftpClient) upload(dir, name string, r io.Reader) error {
 }
 
 // list returns the names in dir.
+// maxListing bounds the answers of one folder listing, in bytes: room for
+// far more than 100,000 files.
+const maxListing = 32 << 20
+
 func (c *sftpClient) list(dir string) ([]string, error) {
 	if dir == "" {
 		dir = "."
@@ -371,10 +375,14 @@ func (c *sftpClient) list(dir string) ([]string, error) {
 	}
 	defer func() { _ = c.simple("close", fxpClose, appendString(nil, string(h))) }()
 	var names []string
+	size := 0
 	for {
 		rt, r, err := c.request(fxpReaddir, appendString(nil, string(h)))
 		if err != nil {
 			return nil, err
+		}
+		if size += len(r) + 64; size > maxListing { // 64: also answers without names come to an end
+			return nil, errors.New("SFTP readdir: the folder holds too many files")
 		}
 		if rt == fxpStatus {
 			if len(r) >= 4 && binary.BigEndian.Uint32(r) == fxEOF {
