@@ -212,7 +212,10 @@ func (s *Store) UpdateSNMPProfile(ctx context.Context, id int64, in SNMPProfileI
 
 // DeleteSNMPProfile removes a profile (its devices stop SNMP polling).
 func (s *Store) DeleteSNMPProfile(ctx context.Context, id int64) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM snmp_profiles WHERE id=$1`, id)
+	// a discovery range that tried only this profile tries none then, not
+	// all the others
+	tag, err := s.db.Exec(ctx, `WITH ranges AS (UPDATE discovery_ranges SET snmp_profiles=array_remove(snmp_profiles, $1) WHERE $1 = ANY(snmp_profiles))
+		DELETE FROM snmp_profiles WHERE id=$1`, id)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

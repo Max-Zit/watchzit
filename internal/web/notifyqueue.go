@@ -108,6 +108,12 @@ func (s *Server) sendQueue(channel int64) {
 		q := &sending{channel: channel, tries: map[int64]try{}}
 		stopped := false
 		for {
+			if life.Err() != nil && len(q.sent) == 0 { // what is left is sent after the next start
+				s.out.mu.Lock()
+				delete(s.out.runs, channel)
+				s.out.mu.Unlock()
+				return
+			}
 			wait, left := s.sendNext(q)
 			if wait > 0 {
 				t := time.NewTimer(wait)
@@ -166,6 +172,7 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 			return failed(err)
 		}
 		q.sent = nil
+		return 0, true // (the server may stop now)
 	}
 	list, err := s.store.Notices(ctx, q.channel, noticeRead)
 	if err != nil {

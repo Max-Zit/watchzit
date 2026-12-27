@@ -420,6 +420,12 @@ func run() error {
 		<-done
 	}
 	srv.WaitNotifications()
+	// samples that came while the others stopped (agents, the last checks)
+	last, done2 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer done2()
+	if err := db.Flush(last); err != nil {
+		log.Error("the last samples were not stored", "err", err)
+	}
 	log.Info("stopped")
 	return nil
 }

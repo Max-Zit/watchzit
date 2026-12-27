@@ -131,13 +131,40 @@ func deviceClient(insecure bool) *http.Client {
 // maxPage is how much of a page is read to look for a text.
 const maxPage = 2 << 20
 
-// readPage reads a page to its end (or to maxPage).
+// readPage reads a page to its end (or to maxPage). A page that has no end
+// (a camera or radio stream, an event stream) and still sends when the time
+// is over is read as far as it came; one that broke off or got stuck is an
+// error.
 func readPage(resp *http.Response) (string, error) {
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxPage))
+	start := time.Now()
+	r := &lastRead{r: resp.Body}
+	b, err := io.ReadAll(io.LimitReader(r, maxPage))
 	if err != nil {
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() && len(b) > 0 && time.Since(r.at) < min(stillSending, time.Since(start)/3) {
+			return string(b), nil
+		}
 		return "", errors.New("the page was not read to its end: " + shortErr(err))
 	}
 	return string(b), nil
+}
+
+// stillSending is how recently the last part of a stream must have come (or
+// a third of the time it was read for).
+const stillSending = 2 * time.Second
+
+// lastRead remembers when data came last.
+type lastRead struct {
+	r  io.Reader
+	at time.Time
+}
+
+func (l *lastRead) Read(p []byte) (int, error) {
+	n, err := l.r.Read(p)
+	if n > 0 {
+		l.at = time.Now()
+	}
+	return n, err
 }
 
 // pageURL is the check's address, or the device's web root.

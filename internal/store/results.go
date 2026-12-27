@@ -46,7 +46,10 @@ func (s *Store) SaveResults(ctx context.Context, rs []CheckResult) ([]StatusChan
 		}
 	}
 	for id := range saved.devs {
-		err = errors.Join(err, s.RefreshDeviceStatus(ctx, id))
+		// (as above: the next result works the status out again)
+		if derr := s.RefreshDeviceStatus(ctx, id); derr != nil {
+			s.log.Error("the status of a device was not worked out", "device", id, "err", derr)
+		}
 	}
 	return saved.changes, err
 }

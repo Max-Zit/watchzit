@@ -220,7 +220,9 @@ func (s *Server) storeResults(ctx context.Context, c *agentConn, rr *poller.Remo
 	if err = s.collectorResults(ctx, c, rr); err == nil {
 		return nil
 	}
-	if len(rr.Results) > 0 && !errors.Is(err, errNotReady) && ctx.Err() == nil {
+	// only for what the database refuses about the data itself: while it is
+	// full, read-only or away everything waits on the collector
+	if len(rr.Results) > 0 && store.RefusedOne(err) && ctx.Err() == nil {
 		first := rr.Results[0].Result
 		l := c.limits
 		l.mu.Lock()

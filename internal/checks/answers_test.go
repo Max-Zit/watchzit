@@ -229,6 +229,27 @@ func TestPageNotReadToEnd(t *testing.T) {
 	}
 }
 
+// TestStreamIsUp: a camera or radio stream has no end; it is up while it
+// sends, and down when it got stuck.
+func TestStreamIsUp(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for i := 0; r.Context().Err() == nil; i++ {
+			if r.URL.Path == "/live" || i < 3 {
+				_, _ = w.Write(make([]byte, 1600))
+				w.(http.Flusher).Flush()
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}))
+	defer s.Close()
+	for path, up := range map[string]bool{"/live": true, "/stuck": false} {
+		r := Run(context.Background(), store.CheckHTTP, store.CheckParams{URL: s.URL + path}, Target{}, 1500*time.Millisecond)
+		if r.Up != up {
+			t.Errorf("%s: %+v", path, r)
+		}
+	}
+}
+
 // TestSecretStaysAtItsAddress: no redirect takes a password or a token to
 // another address.
 func TestSecretStaysAtItsAddress(t *testing.T) {
