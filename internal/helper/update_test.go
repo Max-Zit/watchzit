@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -116,16 +117,16 @@ func TestUpdateNeedsRoom(t *testing.T) {
 	spaceEvery = 10 * time.Millisecond
 	t.Cleanup(func() { spaceEvery = old })
 	_ = os.WriteFile(filepath.Join(h.CacheDir, "backups", "watchzit-0.2.0-x.dump.part"), []byte("cut"), 0o600)
-	full := false
+	var full atomic.Bool
 	h.Free = func(string) (uint64, error) {
-		if full {
+		if full.Load() {
 			return 1 << 20, nil
 		}
 		return 1 << 40, nil
 	}
 	h.Dump = func(ctx context.Context, _, path string) error {
 		_ = os.WriteFile(path, []byte("half"), 0o600)
-		full = true
+		full.Store(true)
 		select {
 		case <-ctx.Done():
 			return errors.New("signal: killed")

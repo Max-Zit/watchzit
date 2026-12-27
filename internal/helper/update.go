@@ -240,9 +240,9 @@ func (h *Helper) backupDB(ctx context.Context, dbURL, path string) error {
 	defer cancel()
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	t := time.NewTicker(spaceEvery)
+	defer t.Stop()
 	go func() {
-		t := time.NewTicker(spaceEvery)
-		defer t.Stop()
 		for {
 			select {
 			case <-ctx.Done():

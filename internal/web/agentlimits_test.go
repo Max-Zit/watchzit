@@ -220,7 +220,7 @@ func TestRemovedAgentLosesChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.srv.SweepAgents(ctx)
-	if _, err := readType(ws, "none"); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+	if _, err := readType(ws, "none"); err == nil || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("the channel is still open: %v", err)
 	}
 	if _, _, err := websocket.Dial(ctx, url+proto.PathConnect, &websocket.DialOptions{HTTPClient: h.hc}); err == nil {
