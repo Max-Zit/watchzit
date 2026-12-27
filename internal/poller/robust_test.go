@@ -116,8 +116,7 @@ func TestCheckPanics(t *testing.T) {
 	calls := 0
 	p.now = func() time.Time {
 		if calls++; calls == 1 {
-			var m map[string]int
-			m["x"] = 1
+			panic("odd answer")
 		}
 		return time.Now()
 	}
@@ -125,7 +124,7 @@ func TestCheckPanics(t *testing.T) {
 	if o.res.CheckID != 1 || o.res.Status != store.StatusDown || !strings.Contains(o.res.Text, "internal error") || len(o.samples) != 0 {
 		t.Fatalf("%+v", o)
 	}
-	for _, w := range []string{"sw1", "nil map", "poller.go"} {
+	for _, w := range []string{"sw1", "odd answer", "poller.go"} {
 		if !strings.Contains(out.String(), w) {
 			t.Errorf("the log lacks %q: %s", w, &out)
 		}

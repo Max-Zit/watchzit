@@ -14,10 +14,9 @@ func TestRecover(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(&out, nil))
 	func() {
 		defer Recover(log, "a job")
-		var m map[string]int
-		m["x"] = 1
+		panic("odd answer")
 	}()
-	for _, w := range []string{"a job", "nil map", "safe_test.go"} {
+	for _, w := range []string{"a job", "odd answer", "safe_test.go"} {
 		if !strings.Contains(out.String(), w) {
 			t.Errorf("the log lacks %q: %s", w, out.String())
 		}
