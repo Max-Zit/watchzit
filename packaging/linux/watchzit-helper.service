@@ -7,4 +7,6 @@ Type=oneshot
 # Runs as root: checks the release signature again, backs up the database
 # and the program, installs, and rolls back if the console does not start.
 ExecStart=/usr/bin/watchzit-server --helper --data-dir /var/lib/watchzit
-TimeoutStartSec=30min
+# The helper limits every step itself; stopped from here in the middle of
+# an update or its rollback, it would leave the console broken.
+TimeoutStartSec=16h

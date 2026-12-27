@@ -22,9 +22,22 @@ func TestFakePG(t *testing.T) {
 	}
 	mode, record, prog, pargs := args[1], args[2], args[3], args[4:]
 	switch {
-	case prog == "pg_restore" && len(pargs) > 0 && pargs[0] == "-l":
+	case prog == "pg_dump":
+		_, _ = os.Stdout.WriteString("PGDMP " + strings.Join(pargs, " "))
+		if mode == "truncated" {
+			fmt.Fprintln(os.Stderr, "pg_dump: error: connection lost")
+			os.Exit(1)
+		}
 		os.Exit(0)
 	case prog == "pg_restore":
+		// the backup comes opened, for a user who cannot read it by its name
+		if b, err := io.ReadAll(os.Stdin); err != nil || !strings.HasPrefix(string(b), "PGDMP") {
+			fmt.Fprintln(os.Stderr, "pg_restore: error: input file does not appear to be a valid archive")
+			os.Exit(1)
+		}
+		if pargs[0] == "-l" {
+			os.Exit(0)
+		}
 		fmt.Print("CREATE TABLE devices (id bigint);\nCOPY devices (id) FROM stdin;\n1\n")
 		if mode == "truncated" {
 			fmt.Fprintln(os.Stderr, "pg_restore: error: could not read from input file: end of file")
@@ -164,6 +177,28 @@ func TestRestoreDBPsqlError(t *testing.T) {
 	err := h.restoreDB(context.Background(), fakeDB, dump)
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("error: %v", err)
+	}
+}
+
+// The backup is written by the helper; pg_dump only gets it opened. Of one
+// that ended early nothing stays.
+func TestDumpDB(t *testing.T) {
+	h, _ := restoreFixture(t)
+	fakePG(t, "ok")
+	path := filepath.Join(t.TempDir(), "db.dump")
+	if err := h.backupDB(context.Background(), fakeDB, path); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "PGDMP -Fc" {
+		t.Fatalf("backup %q", b)
+	}
+	fakePG(t, "truncated")
+	bad := filepath.Join(filepath.Dir(path), "bad.dump")
+	if err := h.backupDB(context.Background(), fakeDB, bad); err == nil || !strings.Contains(err.Error(), "connection lost") {
+		t.Fatalf("error: %v", err)
+	}
+	if l, _ := filepath.Glob(bad + "*"); len(l) != 0 {
+		t.Fatalf("left behind: %v", l)
 	}
 }
 

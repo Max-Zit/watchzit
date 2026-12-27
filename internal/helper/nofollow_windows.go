@@ -2,13 +2,15 @@
 
 package helper
 
-import "os"
+import (
+	"os"
+	"os/exec"
+)
 
 // The helper runs only on Linux; these let the tests run on Windows.
-const (
-	noFollow = 0
-	nonBlock = 0
-)
+const nonBlock = 0
+
+func asOwner(*exec.Cmd, string) error { return nil }
 
 func ownedBy(_, _ os.FileInfo) bool { return true }
 
