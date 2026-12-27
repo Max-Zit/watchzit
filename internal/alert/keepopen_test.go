@@ -125,13 +125,11 @@ func TestKeptProblemEnds(t *testing.T) {
 	var told []string
 	e := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	e.SetClock(clock)
-	e.Notify = func(_ context.Context, evs []Event) {
-		for _, ev := range evs {
-			if ev.Problem.Title == "Slow" {
-				told = append(told, ev.Kind)
-			}
+	e.Notify = taking(st, func(ev Event) {
+		if ev.Problem.Title == "Slow" {
+			told = append(told, ev.Kind)
 		}
-	}
+	})
 	must := func(err error) {
 		t.Helper()
 		if err != nil {

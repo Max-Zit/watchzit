@@ -45,10 +45,26 @@ func newEval(t *testing.T) *evalEnv {
 func (v *evalEnv) restart() {
 	v.e = New(v.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	v.e.SetClock(func() time.Time { return v.now })
-	v.e.Notify = func(_ context.Context, evs []Event) {
+	v.e.Notify = taking(v.st, func(ev Event) {
+		v.told = append(v.told, ev.Kind+" "+ev.Problem.Device+": "+ev.Problem.Title)
+	})
+}
+
+// taking is a notifier that marks the problems as told, as the console's
+// does, and passes each event on.
+func taking(st *store.Store, each func(Event)) func(context.Context, []Event) error {
+	return func(ctx context.Context, evs []Event) error {
+		var ids []int64
 		for _, ev := range evs {
-			v.told = append(v.told, ev.Kind+" "+ev.Problem.Device+": "+ev.Problem.Title)
+			ids = append(ids, ev.Problem.ID)
 		}
+		if err := st.MarkNotified(ctx, ids, time.Now()); err != nil {
+			return err
+		}
+		for _, ev := range evs {
+			each(ev)
+		}
+		return nil
 	}
 }
 

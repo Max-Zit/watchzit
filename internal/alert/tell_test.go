@@ -2,6 +2,7 @@ package alert
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -78,14 +79,30 @@ func TestResolvedToldWhenStopping(t *testing.T) {
 	v.want("nothing left", "")
 }
 
-// TestResolvedWaitsForDatabase: "resolved" that cannot be handed over
-// because the database is gone is told by the next evaluation.
-func TestResolvedWaitsForDatabase(t *testing.T) {
+// TestResolvedWaitsForNotifier: "resolved" that nobody could take over
+// (the database is gone) is told later, also after a restart, once.
+func TestResolvedWaitsForNotifier(t *testing.T) {
 	v := newEval(t)
-	gone, cancel := context.WithCancel(bg)
-	cancel()
-	v.e.tell(gone, []Event{{Kind: EventResolved, Problem: store.Problem{Device: "a", Title: "x"}}, {Kind: EventProblem, Problem: store.Problem{Device: "b", Title: "x"}}}, []int64{1}, v.now)
-	v.wantTold("no database")
-	v.want("database back", "")
-	v.wantTold("database back", "resolved a: x")
+	checks := v.downOf("a")
+	take := v.e.Notify
+	v.e.Notify = func(context.Context, []Event) error { return errors.New("no database") }
+	v.result(store.StatusUp, nil, checks...)
+	v.want("not taken", "")
+	v.wantTold("not taken")
+	v.now = v.now.Add(time.Minute)
+	v.restart()
+	v.want("after a restart", "")
+	v.wantTold("after a restart", "resolved a: Device down")
+	v.want("later", "")
+	v.wantTold("later")
+
+	// the same for a new problem
+	v.e.Notify = func(context.Context, []Event) error { return errors.New("no database") }
+	v.result(store.StatusDown, nil, checks...)
+	v.now = v.now.Add(time.Minute)
+	v.want("down", "a: Device down")
+	v.wantTold("down")
+	v.e.Notify = take
+	v.want("taken", "a: Device down")
+	v.wantTold("taken", "problem a: Device down")
 }

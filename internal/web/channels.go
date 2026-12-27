@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -124,9 +125,14 @@ func needsSecret(kind string) bool {
 
 // eventsText is the events as lines of text.
 func eventsText(lang string, events []notifyEvent, links bool) string {
+	return eventsTextAs(lang, events, links, func(s string) string { return s })
+}
+
+// eventsTextAs is eventsText with names and texts through esc.
+func eventsTextAs(lang string, events []notifyEvent, links bool, esc func(string) string) string {
 	var b strings.Builder
 	for _, e := range events {
-		b.WriteString(e.line(lang))
+		b.WriteString(e.lineAs(lang, esc))
 		if links && e.URL != "" {
 			b.WriteString("\n" + e.URL)
 		}
@@ -142,17 +148,62 @@ func cut(s string, n int) string {
 	return s
 }
 
+// discordText keeps Discord from reading Markdown (also links) in a text.
+var discordText = strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, ">", `\>`, "[", `\[`, "]", `\]`, "#", `\#`).Replace
+
+// The address of a channel is its key (chat webhooks, topics, bot tokens,
+// SMS gateways): errors go to the log, the audit log and the page of the
+// channels, so they name its host only.
+
+// channelRequest is http.NewRequestWithContext without the address in the
+// error.
+func channelRequest(ctx context.Context, method, u string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return nil, errors.New("the channel address cannot be read; enter it again")
+	}
+	return req, nil
+}
+
+// unreachable is the error of a request that got no answer.
+func unreachable(u *url.URL, err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err // without the address
+	}
+	return fmt.Errorf("cannot reach the channel at %s: %s", u.Host, hideAddress(u, err.Error()))
+}
+
+// hideAddress takes the path and the parameters of an address out of a
+// text (services repeat them in their answers).
+func hideAddress(u *url.URL, s string) string {
+	hide := []string{u.String(), u.RequestURI(), u.EscapedPath(), u.Path, u.RawQuery}
+	hide = append(hide, strings.Split(u.Path, "/")...)
+	for _, vs := range u.Query() {
+		for _, v := range vs {
+			hide = append(hide, v, url.QueryEscape(v))
+		}
+	}
+	slices.SortFunc(hide, func(a, b string) int { return len(b) - len(a) })
+	for _, h := range hide {
+		if len(h) >= 4 {
+			s = strings.ReplaceAll(s, h, "…")
+		}
+	}
+	return s
+}
+
 // post sends one request and checks the answer.
 func (s *Server) post(req *http.Request) error {
 	req.Header.Set("User-Agent", "WatchZit/"+s.Version)
 	resp, err := channelClient.Do(req) // #nosec G704 -- addresses set by an administrator or fixed services
 	if err != nil {
-		return fmt.Errorf("cannot reach the channel: %w", err)
+		return unreachable(req.URL, err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		msg := textcut.Cut(strings.TrimSpace(string(body)), 200)
+		msg := textcut.Cut(hideAddress(req.URL, strings.TrimSpace(string(body))), 200)
 		return fmt.Errorf("the channel answered %s %s", resp.Status, msg)
 	}
 	return nil
@@ -163,7 +214,7 @@ func jsonRequest(ctx context.Context, u string, v any) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(b))
+	req, err := channelRequest(ctx, http.MethodPost, u, bytes.NewReader(b))
 	if err == nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -193,7 +244,8 @@ func (s *Server) deliverMore(ctx context.Context, c *store.Channel, lang string,
 	}
 	switch c.Kind {
 	case store.ChannelDiscord:
-		req, err := jsonRequest(ctx, target, map[string]any{"username": "WatchZit", "content": cut(eventsText(lang, events, true), 1900)})
+		req, err := jsonRequest(ctx, target, map[string]any{"username": "WatchZit", "content": cut(eventsTextAs(lang, events, true, discordText), 1900),
+			"allowed_mentions": map[string]any{"parse": []string{}}})
 		if err != nil {
 			return true, err
 		}
@@ -212,7 +264,7 @@ func (s *Server) deliverMore(ctx context.Context, c *store.Channel, lang string,
 		if len(events) == 1 {
 			title = top.Device + " · " + translate(lang, top.Title)
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(cut(eventsText(lang, events, false), 4000)))
+		req, err := channelRequest(ctx, http.MethodPost, target, strings.NewReader(cut(eventsText(lang, events, false), 4000)))
 		if err != nil {
 			return true, err
 		}
@@ -278,7 +330,7 @@ func (s *Server) deliverMore(ctx context.Context, c *store.Channel, lang string,
 			} else {
 				form.Set("From", parts[2])
 			}
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, twilioAPI+"/2010-04-01/Accounts/"+parts[0]+"/Messages.json", strings.NewReader(form.Encode()))
+			req, err := channelRequest(ctx, http.MethodPost, twilioAPI+"/2010-04-01/Accounts/"+parts[0]+"/Messages.json", strings.NewReader(form.Encode()))
 			if err != nil {
 				return true, err
 			}
@@ -291,7 +343,7 @@ func (s *Server) deliverMore(ctx context.Context, c *store.Channel, lang string,
 		return true, nil
 	case store.ChannelSMSGateway:
 		u := strings.ReplaceAll(target, "{text}", url.QueryEscape(cut(eventsText(lang, events, false), 300)))
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		req, err := channelRequest(ctx, http.MethodGet, u, nil)
 		if err != nil {
 			return true, err
 		}

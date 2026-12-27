@@ -117,24 +117,23 @@ func (b *baseline) deviation(v float64, t time.Time) (dev, usual, spread float64
 }
 
 // baselineOf is the baseline of a check's metric, worked out at most every
-// baselineEvery.
-func (e *Engine) baselineOf(ctx context.Context, checkID int64, metric string, now time.Time) *baseline {
+// baselineEvery (after an error: at the next evaluation).
+func (e *Engine) baselineOf(ctx context.Context, checkID int64, metric string, now time.Time) (*baseline, error) {
 	k := strconv.FormatInt(checkID, 10) + ":" + metric
 	if b, ok := e.baselines[k]; ok && now.Sub(b.at) < baselineEvery {
-		return b
+		return b, nil
 	}
 	if len(e.baselines) > 20000 {
 		clear(e.baselines)
 	}
-	b := &baseline{at: now}
-	if pts, err := e.HourlyHistory(ctx, checkID, metric, now.Add(-baselineWindow), now); err == nil {
-		l := learnBaseline(pts, now)
-		b = &l
-	} else {
+	pts, err := e.HourlyHistory(ctx, checkID, metric, now.Add(-baselineWindow), now)
+	if err != nil {
 		e.log.Warn("anomaly: history", "check", checkID, "metric", metric, "err", err)
+		return nil, err
 	}
-	e.baselines[k] = b
-	return b
+	b := learnBaseline(pts, now)
+	e.baselines[k] = &b
+	return &b, nil
 }
 
 // matchAnomaly returns the checks of a device whose value is unusual for
@@ -154,13 +153,18 @@ func (e *Engine) matchAnomaly(ctx context.Context, t *store.Trigger, d *store.Al
 			out = append(out, e.keepOpen(t, d, c, now, open)...)
 			continue
 		}
-		b := e.baselineOf(ctx, c.ID, t.Metric, now)
+		cond := &condition{trigger: t, device: d, check: c}
+		k := cond.key()
+		b, err := e.baselineOf(ctx, c.ID, t.Metric, now)
+		if err != nil {
+			seen[k] = true // what waits for its time goes on
+			out = append(out, asItIs(t, d, c, open)...)
+			continue
+		}
 		dev, usual, spread, ok := b.deviation(v, now)
 		if !ok {
 			continue // still learning
 		}
-		cond := &condition{trigger: t, device: d, check: c}
-		k := cond.key()
 		limit := t.Threshold
 		if open[k] != nil {
 			limit *= 0.8 // closes a little inside the limit, so it does not flap

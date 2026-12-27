@@ -13,6 +13,7 @@ import (
 func (s *Server) RunEscalation(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
+	s.resumeNotices(ctx) // what a stopped server left
 	for {
 		select {
 		case <-ctx.Done():
@@ -21,6 +22,7 @@ func (s *Server) RunEscalation(ctx context.Context) {
 			if err := s.Escalate(ctx); err != nil {
 				s.log.Error("escalation", "err", err)
 			}
+			s.resumeNotices(ctx)
 		}
 	}
 }
@@ -30,6 +32,8 @@ func (s *Server) RunEscalation(ctx context.Context) {
 // the channel's delay (and is not acknowledged, unless the channel wants
 // those too) while the channel is on duty, and again every repeat interval.
 func (s *Server) Escalate(ctx context.Context) error {
+	s.out.decide.Lock()
+	defer s.out.decide.Unlock()
 	chans, err := s.store.Channels(ctx)
 	if err != nil {
 		return err
@@ -52,12 +56,11 @@ func (s *Server) Escalate(ctx context.Context) error {
 		return err
 	}
 	now := s.now()
-	n := s.notifySettings(ctx)
+	var list []store.Notice
 	for _, c := range esc {
 		if !c.OnDuty(now) {
 			continue
 		}
-		var list []notifyEvent
 		for _, p := range open {
 			if p.Suppressed != "" || store.SeverityRank(p.Severity) < store.SeverityRank(c.MinSeverity) || (c.SkipAcked && p.AckAt != nil) {
 				continue
@@ -65,19 +68,17 @@ func (s *Server) Escalate(ctx context.Context) error {
 			if now.Sub(p.StartedAt) < time.Duration(c.DelayMin)*time.Minute {
 				continue
 			}
-			if s.sending.has(c.ID, p.ID) {
-				continue // a delivery (or its retries) is still on it
-			}
 			last, told := sent[c.ID][p.ID]
 			switch {
+			case last.Queued:
+				continue // still on its way
 			case !told && now.Sub(p.StartedAt) > 7*24*time.Hour:
 				continue // older problems are not news any more
-			case told && (c.RepeatMin == 0 || now.Sub(last) < time.Duration(c.RepeatMin)*time.Minute):
+			case told && (c.RepeatMin == 0 || now.Sub(last.At) < time.Duration(c.RepeatMin)*time.Minute):
 				continue
 			}
-			list = append(list, toNotifyEvent(alert.Event{Kind: alert.EventProblem, Problem: *p}, n.ConsoleURL))
+			list = append(list, notice(c.ID, alert.Event{Kind: alert.EventProblem, Problem: *p}))
 		}
-		s.send(c, n, list)
 	}
-	return nil
+	return s.queue(ctx, list, nil)
 }

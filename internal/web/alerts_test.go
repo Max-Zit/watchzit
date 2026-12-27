@@ -244,13 +244,19 @@ func TestAlerts(t *testing.T) {
 		t.Fatal("suppressed problems not shown on request")
 	}
 
-	// router back: its problem resolves (sent), the pc's is sent now
+	// router back: its problem resolves (sent); the pc's waits for a result
+	// of its own from after that, and is sent when it is still down
 	e.now = e.now.Add(time.Minute)
 	result(routerPing, "up", map[string]float64{"rtt_ms": 1, "loss_pct": 0})
 	eval()
-	got := hook.take()
-	if len(got) != 2 || !contains(got, "resolved router Device down") || !contains(got, "problem pc Device down") {
+	if got := hook.take(); len(got) != 1 || got[0] != "resolved router Device down" {
 		t.Fatalf("after recovery: %v", got)
+	}
+	e.now = e.now.Add(30 * time.Second)
+	result(pcPing, "down", nil)
+	eval()
+	if got := hook.take(); len(got) != 1 || got[0] != "problem pc Device down" {
+		t.Fatalf("pc still down: %v", got)
 	}
 	// acknowledge
 	ps = openProblems()
@@ -339,13 +345,4 @@ func TestAlerts(t *testing.T) {
 			t.Fatalf("%s: %d", p, r.code)
 		}
 	}
-}
-
-func contains(xs []string, x string) bool {
-	for _, y := range xs {
-		if y == x {
-			return true
-		}
-	}
-	return false
 }

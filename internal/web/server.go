@@ -97,7 +97,7 @@ type Server struct {
 	// NotifyRetry are the pauses before the next tries of a failed
 	// notification (nil: 30 s, 2 min, 10 min; empty: no retries).
 	NotifyRetry []time.Duration
-	sending     inFlight        // problems that deliveries still work on, per channel
+	out         outbox          // the queues of the notification channels
 	life        context.Context // ends when the server stops (retries of notifications give up)
 }
 

@@ -527,6 +527,8 @@ type NewProblem struct {
 	Detail     string
 	Suppressed string
 	At         time.Time
+	// PlannedAt is since when it is in maintenance (zero: from its start).
+	PlannedAt time.Time
 }
 
 // ProblemDetail is the detail of a problem as it is stored (cut when it is
@@ -536,10 +538,15 @@ func ProblemDetail(s string) string { return truncate(s, 500) }
 // OpenProblem records a new problem; it returns 0 when one with the key is
 // already open.
 func (s *Store) OpenProblem(ctx context.Context, n NewProblem) (int64, error) {
+	if n.PlannedAt.Before(n.At) {
+		n.PlannedAt = n.At
+	}
 	var id int64
-	err := s.db.QueryRow(ctx, `INSERT INTO problems(key, trigger_id, device_id, check_id, severity, title, detail, suppressed, started_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (key) WHERE resolved_at IS NULL DO NOTHING RETURNING id`,
-		n.Key, nullID(n.TriggerID), n.DeviceID, nullID(n.CheckID), n.Severity, truncate(n.Title, 200), ProblemDetail(n.Detail), n.Suppressed, n.At).Scan(&id)
+	err := s.db.QueryRow(ctx, `WITH new AS (INSERT INTO problems(key, trigger_id, device_id, check_id, severity, title, detail, suppressed, started_at)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (key) WHERE resolved_at IS NULL DO NOTHING RETURNING id, suppressed),
+		planned AS (INSERT INTO problem_planned(problem_id, from_at) SELECT id, $10::timestamptz FROM new WHERE suppressed='maintenance')
+		SELECT id FROM new`,
+		n.Key, nullID(n.TriggerID), n.DeviceID, nullID(n.CheckID), n.Severity, truncate(n.Title, 200), ProblemDetail(n.Detail), n.Suppressed, n.At, n.PlannedAt).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) || isFK(err) {
 		return 0, nil // already open, or the device or check went away meanwhile
 	}
@@ -547,25 +554,36 @@ func (s *Store) OpenProblem(ctx context.Context, n NewProblem) (int64, error) {
 }
 
 // UpdateProblem changes what an open problem says and whether it is
-// suppressed.
+// suppressed; from when to when it was in maintenance is kept for the
+// availability.
 func (s *Store) UpdateProblem(ctx context.Context, id int64, severity, title, detail, suppressed string) error {
-	_, err := s.db.Exec(ctx, `UPDATE problems SET severity=$2, title=$3, detail=$4, suppressed=$5 WHERE id=$1 AND resolved_at IS NULL`,
-		id, severity, truncate(title, 200), ProblemDetail(detail), suppressed)
-	return err
-}
-
-// ResolveProblem closes a problem.
-func (s *Store) ResolveProblem(ctx context.Context, id int64, at time.Time) error {
-	_, err := s.db.Exec(ctx, `UPDATE problems SET resolved_at=$2 WHERE id=$1 AND resolved_at IS NULL`, id, at)
-	return err
-}
-
-// MarkNotified records that problems were sent.
-func (s *Store) MarkNotified(ctx context.Context, ids []int64, at time.Time) error {
-	if len(ids) == 0 {
-		return nil
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	_, err := s.db.Exec(ctx, `UPDATE problems SET notified_at=$2 WHERE id = ANY($1) AND notified_at IS NULL`, ids, at)
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE problems SET severity=$2, title=$3, detail=$4, suppressed=$5 WHERE id=$1 AND resolved_at IS NULL`,
+		id, severity, truncate(title, 200), ProblemDetail(detail), suppressed)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	if suppressed == "maintenance" {
+		_, err = tx.Exec(ctx, `INSERT INTO problem_planned(problem_id, from_at)
+			SELECT $1::bigint, $2::timestamptz WHERE NOT EXISTS (SELECT 1 FROM problem_planned WHERE problem_id=$1 AND to_at IS NULL)
+			ON CONFLICT (problem_id, from_at) DO UPDATE SET to_at=NULL`, id, s.now())
+	} else {
+		_, err = tx.Exec(ctx, `UPDATE problem_planned SET to_at=GREATEST(from_at, $2) WHERE problem_id=$1 AND to_at IS NULL`, id, s.now())
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// ResolveProblem closes a problem; one that was told stays marked until
+// "resolved" is told too (see UntoldResolved).
+func (s *Store) ResolveProblem(ctx context.Context, id int64, at time.Time) error {
+	_, err := s.db.Exec(ctx, `UPDATE problems SET resolved_at=$2, resolve_untold=(notified_at IS NOT NULL) WHERE id=$1 AND resolved_at IS NULL`, id, at)
 	return err
 }
 
@@ -936,40 +954,6 @@ func (c *Channel) cleanDuty() error {
 		return errors.New("the hours of duty are wrong")
 	}
 	return nil
-}
-
-// MarkSent records that a channel was told about problems.
-func (s *Store) MarkSent(ctx context.Context, channelID int64, problems []int64, at time.Time) error {
-	if len(problems) == 0 {
-		return nil
-	}
-	_, err := s.db.Exec(ctx, `INSERT INTO channel_sent(problem_id, channel_id, sent_at)
-		SELECT p, $2, $3 FROM unnest($1::bigint[]) p WHERE EXISTS (SELECT 1 FROM problems WHERE id=p)
-		ON CONFLICT (problem_id, channel_id) DO UPDATE SET sent_at=EXCLUDED.sent_at, times=channel_sent.times+1`, problems, channelID, at)
-	return err
-}
-
-// Sent returns when each channel was last told about open problems
-// (channel ID → problem ID → time).
-func (s *Store) Sent(ctx context.Context, now time.Time) (map[int64]map[int64]time.Time, error) {
-	rows, err := s.db.Query(ctx, `SELECT cs.channel_id, cs.problem_id, cs.sent_at FROM channel_sent cs JOIN problems p ON p.id=cs.problem_id WHERE p.resolved_at IS NULL OR p.resolved_at > $1::timestamptz - interval '1 day'`, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[int64]map[int64]time.Time{}
-	for rows.Next() {
-		var ch, p int64
-		var at time.Time
-		if err := rows.Scan(&ch, &p, &at); err != nil {
-			return nil, err
-		}
-		if out[ch] == nil {
-			out[ch] = map[int64]time.Time{}
-		}
-		out[ch][p] = at
-	}
-	return out, rows.Err()
 }
 
 // Next is the start of the window that is on at t or comes next (zero when

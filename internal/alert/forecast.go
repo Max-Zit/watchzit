@@ -59,24 +59,37 @@ func slope(pts []Point) (float64, bool) {
 	return (n*sxy - sx*sy) / d, true
 }
 
+// asItIs keeps an open problem when what it is judged by could not be read
+// now.
+func asItIs(t *store.Trigger, d *store.AlertDevice, c *store.AlertCheck, open map[string]*store.Problem) []*condition {
+	cond := &condition{trigger: t, device: d, check: c}
+	p := open[cond.key()]
+	if p == nil {
+		return nil
+	}
+	cond.detail = p.Detail
+	return []*condition{cond}
+}
+
 // trendOf is the slope of a check's metric, worked out at most every
-// trendEvery.
-func (e *Engine) trendOf(ctx context.Context, checkID int64, metric string, now time.Time) (float64, bool) {
+// trendEvery (after an error: at the next evaluation).
+func (e *Engine) trendOf(ctx context.Context, checkID int64, metric string, now time.Time) (float64, bool, error) {
 	k := strconv.FormatInt(checkID, 10) + ":" + metric
 	if t, ok := e.trends[k]; ok && now.Sub(t.at) < trendEvery {
-		return t.slope, t.ok
+		return t.slope, t.ok, nil
 	}
 	if len(e.trends) > 20000 {
 		clear(e.trends)
 	}
-	t := trend{at: now}
-	if pts, err := e.History(ctx, checkID, metric, now.Add(-trendWindow), now); err == nil {
-		t.slope, t.ok = slope(pts)
-	} else {
+	pts, err := e.History(ctx, checkID, metric, now.Add(-trendWindow), now)
+	if err != nil {
 		e.log.Warn("forecast: history", "check", checkID, "metric", metric, "err", err)
+		return 0, false, err
 	}
+	t := trend{at: now}
+	t.slope, t.ok = slope(pts)
 	e.trends[k] = t
-	return t.slope, t.ok
+	return t.slope, t.ok, nil
 }
 
 // matchForecast returns the checks of a device whose value is headed for
@@ -95,7 +108,11 @@ func (e *Engine) matchForecast(ctx context.Context, t *store.Trigger, d *store.A
 			out = append(out, e.keepOpen(t, d, c, now, open)...)
 			continue
 		}
-		s, ok := e.trendOf(ctx, c.ID, t.Metric, now)
+		s, ok, err := e.trendOf(ctx, c.ID, t.Metric, now)
+		if err != nil {
+			out = append(out, asItIs(t, d, c, open)...)
+			continue
+		}
 		if !ok {
 			continue
 		}
