@@ -62,7 +62,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	if a.Events == nil {
 		a.Events = NewEventReader().Read
 	}
-	a.coll = newCollectorRun()
+	a.coll = newCollectorRun(a.Log)
 	defer a.coll.close()
 	backoff := 2 * time.Second
 	for ctx.Err() == nil {

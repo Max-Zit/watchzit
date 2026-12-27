@@ -198,6 +198,11 @@ func Download(ctx context.Context, hc *http.Client, source, version string, f Fi
 		}
 		src = resp.Body
 	}
+	return Save(src, f, path)
+}
+
+// Save writes a file of the release to path and checks its SHA-256.
+func Save(src io.Reader, f File, path string) error {
 	out, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- the caller's work directory
 	if err != nil {
 		return err
@@ -208,6 +213,7 @@ func Download(ctx context.Context, hc *http.Client, source, version string, f Fi
 		err = cerr
 	}
 	if err != nil {
+		_ = os.Remove(path) // a part of it (the disk is full)
 		return err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != strings.ToLower(f.SHA256) || (f.Size > 0 && n != f.Size) {

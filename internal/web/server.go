@@ -45,6 +45,9 @@ type Server struct {
 	codeLocks   [64]sync.Mutex // the codes of an account are checked one after the other
 	// apiFails counts failed API tokens of trusted API clients
 	apiFails apiFailLimit
+	// enrollFails counts refused enrollment codes of agents, apart from the
+	// sign-ins of the console
+	enrollFails apiFailLimit
 	// badCodes counts wrong codes of the FullZit connection
 	badCodes badCodes
 

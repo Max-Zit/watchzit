@@ -1,10 +1,17 @@
 package agent
 
 import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"math"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/max-zit/watchzit/internal/poller"
+	"github.com/max-zit/watchzit/internal/proto"
 	"github.com/max-zit/watchzit/internal/store"
 )
 
@@ -13,7 +20,7 @@ import (
 // beyond the limit are dropped (the newest are kept).
 func TestCollectorBuffer(t *testing.T) {
 	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
-	c := newCollectorRun()
+	c := newCollectorRun(quiet)
 	c.now = func() time.Time { return now }
 	res := func(id int64, at time.Time) poller.RemoteResult {
 		return poller.RemoteResult{Result: store.CheckResult{CheckID: id, At: at, Status: store.StatusUp}}
@@ -49,7 +56,7 @@ func TestCollectorBuffer(t *testing.T) {
 // TestCollectorAcks: batches stay until the console acknowledges them; a
 // channel that ends puts the rest back in front, in order.
 func TestCollectorAcks(t *testing.T) {
-	c := newCollectorRun()
+	c := newCollectorRun(quiet)
 	now := time.Now()
 	for i := int64(1); i <= 6; i++ {
 		c.add([]poller.RemoteResult{{Result: store.CheckResult{CheckID: i, At: now}}})
@@ -72,10 +79,62 @@ func TestCollectorAcks(t *testing.T) {
 	}
 }
 
+// A result that cannot be sent goes away alone and does not come back;
+// large results are spread over several messages.
+func TestCollectorBatchFits(t *testing.T) {
+	c := newCollectorRun(quiet)
+	now := time.Now()
+	add := func(id int64, val float64, text int) {
+		c.add([]poller.RemoteResult{{Result: store.CheckResult{CheckID: id, At: now, Text: strings.Repeat("x", text), Values: map[string]float64{"v": val}}}})
+	}
+	add(1, math.NaN(), 0)
+	add(2, 1, 0)
+	add(3, math.Inf(1), 0)
+	add(4, 1, proto.MaxMessageSize)
+	for i := int64(5); i < 15; i++ {
+		add(i, 1, 400<<10)
+	}
+	var got []int64
+	for n := 0; ; n++ {
+		seq, rs := c.next(collectorBatch, true)
+		if len(rs) == 0 {
+			if n < 5 {
+				t.Fatalf("all in %d messages", n)
+			}
+			break
+		}
+		b, err := json.Marshal(c.message(seq, rs))
+		if err != nil || len(b) > proto.MaxMessageSize/2 {
+			t.Fatalf("message %d: %d bytes %v", n, len(b), err)
+		}
+		for _, r := range rs {
+			got = append(got, r.Result.CheckID)
+		}
+	}
+	if want := []int64{2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}; !slices.Equal(got, want) {
+		t.Fatalf("sent %v", got)
+	}
+	c.requeue()
+	if n := c.waiting(); n != 11 {
+		t.Fatalf("%d waiting after the channel ended", n)
+	}
+	// nothing but results that cannot be sent: the ones after them still go
+	c = newCollectorRun(quiet)
+	for range collectorBatch {
+		add(1, math.NaN(), 0)
+	}
+	add(2, 1, 0)
+	if _, rs := c.next(collectorBatch, true); len(rs) != 1 || rs[0].Result.CheckID != 2 {
+		t.Fatalf("after a batch of unusable ones: %d", len(rs))
+	}
+}
+
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
 // TestCollectorMessageTime: a batch carries the time of this machine, so
 // the console can correct the times of the results.
 func TestCollectorMessageTime(t *testing.T) {
-	c := newCollectorRun()
+	c := newCollectorRun(quiet)
 	at := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 	c.now = func() time.Time { return at }
 	if m := c.message(3, []poller.RemoteResult{{}}); !m.Now.Equal(at) || m.Seq != 3 || len(m.Results) != 1 {

@@ -10,7 +10,12 @@
   <div class="table-wrap"><table>
     <thead><tr><th>{{.T "Range"}}</th><th>{{.T "Schedule"}}</th><th>{{.T "Last scan"}}</th><th></th></tr></thead>
     <tbody>{{range .Data.Ranges}}<tr>
-      <td class="mono"><b>{{.CIDR}}</b>{{with .Collector}}<br><span class="small muted">{{$.T "from"}} {{.}}</span>{{end}}{{if not .SNMP}}<br><span class="small muted" title="{{$.T "Added by an operator: the scan does not try the SNMP profiles."}}">{{$.T "without SNMP"}}</span>{{end}}</td>
+      <td class="mono"><b>{{.CIDR}}</b>{{with .Collector}}<br><span class="small muted">{{$.T "from"}} {{.}}</span>{{end}}{{if not .SNMP}}<br><span class="small muted" title="{{$.T "Added by an operator: the scan does not try the SNMP profiles."}}">{{$.T "without SNMP"}}</span>{{else if $.Data.SNMP}}
+        {{if $.User.IsAdmin}}<details class="small"><summary class="muted">{{with index $.Data.Tried .ID}}{{$.T "SNMP: %s" .}}{{else}}{{$.T "without SNMP"}}{{end}}</summary>
+          {{$r := .}}<form method="post" action="/discovery/ranges/{{.ID}}" class="stack"><input type="hidden" name="do" value="snmp">
+            <div class="pickers">{{range $.Data.SNMP}}<label class="check"><input type="checkbox" name="snmp" value="{{.ID}}" {{if $.Data.Chosen $r .ID}}checked{{end}}>{{.Name}}</label>{{end}}</div>
+            <p class="muted">{{if .CollectorID}}{{$.T "None chosen: the profiles of the devices this collector monitors."}}{{else}}{{$.T "None chosen: all profiles."}}{{end}}</p>
+            <div><button class="secondary sm">{{$.T "Save"}}</button></div></form></details>{{else}}<br><span class="small muted">{{with index $.Data.Tried .ID}}{{$.T "SNMP: %s" .}}{{else}}{{$.T "without SNMP"}}{{end}}</span>{{end}}{{end}}</td>
       <td><form method="post" action="/discovery/ranges/{{.ID}}" class="inline"><input type="hidden" name="do" value="every"><select name="every" data-autosubmit aria-label="{{$.T "Schedule"}}">
         <option value="" {{if eq .Every ""}}selected{{end}}>{{$.T "Only by hand"}}</option><option value="day" {{if eq .Every "day"}}selected{{end}}>{{$.T "Every day"}}</option><option value="week" {{if eq .Every "week"}}selected{{end}}>{{$.T "Every week"}}</option></select></form></td>
       <td class="small">{{if index $.Data.Busy .ID}}<span class="badge info"><i></i>{{$.T "scanning…"}}</span>{{else if .LastRun}}{{$.Ago .LastRun}} · {{$.T "%d new" .LastFound}}{{else}}<span class="muted">{{$.T "never"}}</span>{{end}}</td>
@@ -25,6 +30,10 @@
     <input name="cidr" required maxlength="43" placeholder="192.168.1.0/24" class="mono" aria-label="{{.T "Range"}}">
     <select name="every" aria-label="{{.T "Schedule"}}"><option value="">{{.T "Only by hand"}}</option><option value="day">{{.T "Every day"}}</option><option value="week" selected>{{.T "Every week"}}</option></select>
     {{if $.User.IsAdmin}}{{with .Data.Collectors}}<select name="collector" aria-label="{{$.T "Scanned from"}}"><option value="0">{{$.T "Scanned from this console"}}</option>{{range .}}<option value="{{.ID}}">{{$.T "Scanned from"}} {{.Name}}</option>{{end}}</select>{{end}}{{end}}
+    {{if $.User.IsAdmin}}{{with .Data.SNMP}}<details><summary>{{$.T "SNMP profiles to try"}}</summary>
+      <div class="pickers">{{range .}}<label class="check"><input type="checkbox" name="snmp" value="{{.ID}}">{{.Name}}</label>{{end}}</div>
+      <p class="small muted">{{$.T "The scan sends the passwords of these profiles to every address of the range. None chosen: from this console all profiles, from a remote collector only those of the devices it monitors."}}</p>
+    </details>{{end}}{{end}}
     <input type="hidden" name="now" value="1">
     <button class="primary">{{template "icon" "plus"}}{{.T "Add and scan"}}</button>
   </form>

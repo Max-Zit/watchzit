@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,13 +60,9 @@ func (sc *scans) busy() map[int64]bool {
 // prober is the real network prober; tests set Server.Prober.
 // prober scans; with snmp it asks with every SNMP profile (their passwords
 // go to each address: only for ranges an administrator added).
-func (s *Server) prober(ctx context.Context, withSNMP bool) *discovery.Prober {
+func (s *Server) prober(profiles []*store.SNMPProfile) *discovery.Prober {
 	if s.Prober != nil {
 		return s.Prober
-	}
-	var profiles []*store.SNMPProfile
-	if withSNMP {
-		profiles, _ = s.store.SNMPProfiles(ctx)
 	}
 	return &discovery.Prober{
 		Ping: func(ctx context.Context, a netip.Addr) (time.Duration, bool) {
@@ -112,13 +109,14 @@ func (s *Server) scanRange(ctx context.Context, r *store.DiscoveryRange) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
+	profiles, err := s.store.RangeProfiles(ctx, r)
+	if err != nil {
+		return err
+	}
 	var found []discovery.Host
 	if r.CollectorID != 0 {
 		// a network of a remote site: its collector scans it
-		sent := map[int64]poller.RemoteSNMP{}
-		if r.SNMP {
-			sent = s.snmpProfiles(ctx, 0)
-		}
+		sent := s.openProfiles(profiles)
 		res, err := s.collectorJob(ctx, r.CollectorID, poller.RemoteJob{Kind: poller.JobDiscover, CIDR: r.CIDR, SNMP: sent}, 16*time.Minute)
 		if err != nil {
 			return err
@@ -139,7 +137,7 @@ func (s *Server) scanRange(ctx context.Context, r *store.DiscoveryRange) error {
 			}
 		}
 	} else {
-		found = s.prober(ctx, r.SNMP).Scan(ctx, addrs)
+		found = s.prober(profiles).Scan(ctx, addrs)
 	}
 	var hosts []store.DiscoveredHost
 	for _, h := range found {
@@ -192,11 +190,18 @@ type discoveryData struct {
 	Profiles   map[int64]string
 	Groups     []store.Group
 	Collectors []*store.Device
+	SNMP       []*store.SNMPProfile // to choose from
+	Tried      map[int64]string     // by range: the names of the profiles its scans try
+}
+
+// Chosen tells whether an administrator chose the profile for the range.
+func (d *discoveryData) Chosen(r *store.DiscoveryRange, id int64) bool {
+	return slices.Contains(r.Profiles, id)
 }
 
 func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	d := &discoveryData{Busy: s.scans.busy(), Profiles: map[int64]string{}}
+	d := &discoveryData{Busy: s.scans.busy(), Profiles: map[int64]string{}, Tried: map[int64]string{}}
 	d.Collectors, _ = s.store.Collectors(r.Context())
 	var err error
 	if d.Ranges, err = s.store.DiscoveryRanges(ctx); err == nil {
@@ -212,6 +217,15 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 	ps, _ := s.store.SNMPProfiles(ctx)
 	for _, p := range ps {
 		d.Profiles[p.ID] = p.Name
+	}
+	d.SNMP = ps
+	for _, x := range d.Ranges {
+		var names []string
+		tried, _ := s.store.RangeProfiles(ctx, x)
+		for _, p := range tried {
+			names = append(names, p.Name)
+		}
+		d.Tried[x.ID] = strings.Join(names, ", ")
 	}
 	d.Groups, _ = s.store.Groups(ctx)
 	p := &Page{Title: "Discovery", Nav: "devices", Data: d}
@@ -246,6 +260,9 @@ func (s *Server) handleDiscoveryRangeAdd(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	id, err := s.store.CreateDiscoveryRange(r.Context(), cidr, r.FormValue("every"), coll, userFrom(r).IsAdmin())
+	if err == nil && userFrom(r).IsAdmin() {
+		err = s.store.SetRangeProfiles(r.Context(), id, formIDs(r, "snmp"))
+	}
 	if err != nil {
 		s.redirectErr(w, r, back, storeErr(err))
 		return
@@ -257,6 +274,18 @@ func (s *Server) handleDiscoveryRangeAdd(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.redirect(w, r, back, "Saved.")
+}
+
+// formIDs are the numbers of the ticked boxes with a name.
+func formIDs(r *http.Request, name string) []int64 {
+	_ = r.ParseForm()
+	var out []int64
+	for _, v := range r.Form[name] {
+		if id, err := strconv.ParseInt(v, 10, 64); err == nil && id > 0 {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // startScan scans a range in the background.
@@ -295,6 +324,18 @@ func (s *Server) handleDiscoveryRange(w http.ResponseWriter, r *http.Request) {
 			s.redirectErr(w, r, back, storeErr(err))
 			return
 		}
+		s.redirect(w, r, back, "Saved.")
+	case "snmp":
+		if !userFrom(r).IsAdmin() {
+			s.forbidden(w, r)
+			return
+		}
+		ids := formIDs(r, "snmp")
+		if err := s.store.SetRangeProfiles(r.Context(), id, ids); err != nil {
+			s.redirectErr(w, r, back, storeErr(err))
+			return
+		}
+		s.audit(r, "discovery.snmp", "discovery:"+strconv.FormatInt(id, 10), "SNMP profiles the scan tries: %v (none: the default)", ids)
 		s.redirect(w, r, back, "Saved.")
 	case "delete":
 		if err := s.store.DeleteDiscoveryRange(r.Context(), id); err != nil {

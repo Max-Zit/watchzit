@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -131,29 +133,80 @@ func procs() int {
 var realFS = map[string]bool{"ext2": true, "ext3": true, "ext4": true, "xfs": true, "btrfs": true, "zfs": true, "vfat": true,
 	"exfat": true, "ntfs": true, "ntfs3": true, "f2fs": true, "jfs": true, "reiserfs": true, "nfs": true, "nfs4": true, "cifs": true, "fuseblk": true}
 
+// netFS are the ones on another machine: asking for their size waits for as
+// long as that machine is away.
+var netFS = map[string]bool{"nfs": true, "nfs4": true, "cifs": true}
+
 func disks() []proto.Disk {
 	b, err := os.ReadFile("/proc/mounts")
 	if err != nil {
 		return nil
 	}
-	var out []proto.Disk
+	return mountedDisks(string(b), statfs, 5*time.Second)
+}
+
+// statfs is the size of a file system (0: none to report).
+func statfs(mount string) (total, used uint64, err error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(mount, &st); err != nil {
+		return 0, 0, err
+	}
+	bs := uint64(st.Bsize) // #nosec G115 -- block size is positive
+	return st.Blocks * bs, (st.Blocks - st.Bfree) * bs, nil
+}
+
+// asked are the network drives whose size is still being asked for: one
+// question at a time, or every report would leave another thread behind.
+var asked sync.Map
+
+// mountedDisks reads the sizes of the real file systems in /proc/mounts.
+// The network drives get limit together; one that has not answered by then
+// is reported as such instead of being waited for.
+func mountedDisks(mounts string, statfs func(string) (total, used uint64, err error), limit time.Duration) []proto.Disk {
+	type answer struct {
+		i           int
+		total, used uint64
+		err         error
+	}
+	var all []proto.Disk
+	answers := make(chan answer, strings.Count(mounts, "\n")+1)
+	waiting := 0
 	seen := map[string]bool{}
-	for _, line := range strings.Split(string(b), "\n") {
+	for _, line := range strings.Split(mounts, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 3 || !realFS[f[2]] || seen[f[0]] {
 			continue
 		}
-		mount := strings.ReplaceAll(f[1], `\040`, " ")
-		var st syscall.Statfs_t
-		if syscall.Statfs(mount, &st) != nil || st.Blocks == 0 {
-			continue
+		d := proto.Disk{Mount: strings.ReplaceAll(f[1], `\040`, " "), FS: f[2]}
+		if netFS[f[2]] {
+			d.NoAnswer = true // until it answers
+			if _, busy := asked.LoadOrStore(d.Mount, true); !busy {
+				waiting++
+				go func(i int) {
+					total, used, err := statfs(d.Mount)
+					asked.Delete(d.Mount)
+					answers <- answer{i, total, used, err}
+				}(len(all))
+			}
+		} else {
+			var err error
+			if d.Total, d.Used, err = statfs(d.Mount); err != nil || d.Total == 0 {
+				continue
+			}
 		}
 		seen[f[0]] = true
-		bs := uint64(st.Bsize) // #nosec G115 -- block size is positive
-		total := st.Blocks * bs
-		out = append(out, proto.Disk{Mount: mount, FS: f[2], Total: total, Used: total - st.Bfree*bs})
+		all = append(all, d)
 	}
-	return out
+	for end := time.After(limit); waiting > 0; waiting-- {
+		select {
+		case a := <-answers:
+			d := &all[a.i]
+			d.Total, d.Used, d.NoAnswer = a.total, a.used, a.err != nil
+		case <-end:
+			waiting = 1 // the others are not waited for
+		}
+	}
+	return slices.DeleteFunc(all, func(d proto.Disk) bool { return d.Total == 0 && !d.NoAnswer })
 }
 
 func readSys(p string) string {

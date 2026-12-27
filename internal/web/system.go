@@ -361,6 +361,12 @@ func (s *Server) autoInstall(ctx context.Context) (wait bool) {
 	if !u.Auto || latest == nil || !update.Newer(latest.Version, s.Version) || !s.helperOK() || helper.Pending(s.DataDir) {
 		return false
 	}
+	// It was rolled back once and would be again, every night: a person
+	// installs it, or the next version comes.
+	if f := s.failedUpdate(); f != nil && f.Version == latest.Version {
+		s.log.Warn("the newest version is not installed automatically: its installation was rolled back before", "version", f.Version, "at", f.At)
+		return false
+	}
 	if n, err := s.store.NetOpsRunning(ctx); err != nil || n > 0 {
 		return true
 	}
@@ -370,7 +376,18 @@ func (s *Server) autoInstall(ctx context.Context) (wait bool) {
 	return false
 }
 
+// failedUpdate is the version the helper rolled back last (nil: none, or
+// one was installed since).
+func (s *Server) failedUpdate() *helper.FailedUpdate {
+	f, err := helper.ReadFailedUpdate(s.DataDir)
+	if err != nil {
+		return nil
+	}
+	return f
+}
+
 type versionData struct {
+	Failed     *helper.FailedUpdate // the version on offer was rolled back
 	Version    string
 	Latest     *update.Manifest
 	Newer      bool
@@ -420,6 +437,9 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 	d.Latest, d.Checked, d.CheckErr = s.upd.latest, s.upd.checked, s.upd.err
 	s.upd.mu.Unlock()
 	d.Newer = d.Latest != nil && update.Newer(d.Latest.Version, s.Version)
+	if f := s.failedUpdate(); f != nil && d.Newer && f.Version == d.Latest.Version {
+		d.Failed = f
+	}
 	if s.DataDir != "" {
 		d.Pending = helper.Pending(s.DataDir)
 	}

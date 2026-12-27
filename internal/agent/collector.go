@@ -2,10 +2,14 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/max-zit/watchzit/internal/poller"
+	"github.com/max-zit/watchzit/internal/proto"
 )
 
 // A remote collector keeps running its checks while the channel to the
@@ -18,6 +22,10 @@ const (
 	collectorBufMax = 200000         // results
 	collectorBufAge = 24 * time.Hour // older ones are dropped
 	collectorBatch  = 500            // results per message
+	// bytes per message (path checks and switch tables are large; the
+	// console takes at most proto.MaxMessageSize)
+	collectorBatchBytes = 1 << 20
+	collectorResultMax  = proto.MaxMessageSize - 64<<10
 )
 
 type collectorRun struct {
@@ -29,10 +37,11 @@ type collectorRun struct {
 	now    func() time.Time
 	sent   []sentBatch // waiting for the console's acknowledgement
 	seq    int64
+	log    *slog.Logger
 }
 
-func newCollectorRun() *collectorRun {
-	return &collectorRun{notify: make(chan struct{}, 1), now: time.Now}
+func newCollectorRun(log *slog.Logger) *collectorRun {
+	return &collectorRun{notify: make(chan struct{}, 1), now: time.Now, log: log}
 }
 
 // configure starts, updates or stops the poller (an empty list stops it
@@ -90,6 +99,30 @@ func (c *collectorRun) take(n int) []poller.RemoteResult {
 	return out
 }
 
+// fit keeps as many results as a message may hold; the rest goes back. A
+// result that cannot be written as JSON or is too large for any message is
+// dropped: it would never arrive and keep all others from doing so.
+func (c *collectorRun) fit(rs []poller.RemoteResult) []poller.RemoteResult {
+	var out []poller.RemoteResult
+	size := 0
+	for i, r := range rs {
+		b, err := json.Marshal(r)
+		if err == nil && len(b) > collectorResultMax {
+			err = fmt.Errorf("%d bytes are too many", len(b))
+		}
+		if err != nil {
+			c.log.Error("the result of a check cannot be sent and is left out", "check", r.Result.CheckID, "err", err)
+			continue
+		}
+		if size += len(b) + 1; size > collectorBatchBytes && len(out) > 0 {
+			c.putBack(rs[i:])
+			break
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // putBack returns results that could not be sent, in front of the queue.
 func (c *collectorRun) putBack(rs []poller.RemoteResult) {
 	c.mu.Lock()
@@ -136,8 +169,15 @@ func (c *collectorRun) next(n int, track bool) (int64, []poller.RemoteResult) {
 			return 0, nil
 		}
 	}
-	rs := c.take(n)
-	if len(rs) == 0 || !track {
+	var rs []poller.RemoteResult
+	for len(rs) == 0 {
+		all := c.take(n)
+		if len(all) == 0 {
+			return 0, nil
+		}
+		rs = c.fit(all)
+	}
+	if !track {
 		return 0, rs
 	}
 	c.mu.Lock()

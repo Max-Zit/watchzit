@@ -152,6 +152,15 @@ func run() error {
 			log.Warn("cannot copy the agent installers of the image", "err", err)
 		}
 	}
+	// For the root helper, which waits for this version after an update:
+	// changing a large database takes a while (not for the commands that run
+	// beside the server).
+	started := time.Now().UTC()
+	if !*resetACL && *resetPass == "" && *unblock == "" {
+		if err := helper.WriteServerInfo(*dataDir, helper.ServerInfo{Version: version, State: helper.StateStarting, Started: started}); err != nil {
+			log.Warn("cannot write the helper information", "err", err)
+		}
+	}
 	st, err := store.Open(ctx, *dbURL)
 	if err != nil {
 		return err
@@ -375,7 +384,7 @@ func run() error {
 	job("updates", srv.RunUpdates)
 	job("firmware check", srv.RunFirmwareCheck)
 	// For the root helper: which version runs and where (it checks this after an update).
-	if err := helper.WriteServerInfo(*dataDir, helper.ServerInfo{Version: version, MgmtListen: net0.MgmtListen}); err != nil {
+	if err := helper.WriteServerInfo(*dataDir, helper.ServerInfo{Version: version, MgmtListen: net0.MgmtListen, Started: started}); err != nil {
 		log.Warn("cannot write the helper information", "err", err)
 	}
 	go func() {

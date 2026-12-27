@@ -73,12 +73,29 @@ const (
 	ServerFile = "server.json"
 	// UploadDir holds a release uploaded in the console.
 	UploadDir = "upload"
+	// FailedFile names the version whose installation was rolled back: the
+	// console does not install it by itself again.
+	FailedFile = "update-failed.json"
 )
 
 // ServerInfo is ServerFile.
 type ServerInfo struct {
 	Version    string `json:"version"`
 	MgmtListen string `json:"mgmt_listen"`
+	// State is StateStarting while the console opens (and migrates) its
+	// database, "" when it answers; Started is when this process started.
+	State   string    `json:"state,omitempty"`
+	Started time.Time `json:"started,omitzero"`
+}
+
+// StateStarting: see ServerInfo.
+const StateStarting = "starting"
+
+// FailedUpdate is FailedFile.
+type FailedUpdate struct {
+	Version string    `json:"version"`
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
 }
 
 // HealthURL is where this server asks its own console: on loopback, or on
@@ -109,11 +126,15 @@ type Helper struct {
 	Healthy func(ctx context.Context) error
 	// Dump and Restore back up and restore the database (tests replace them).
 	Dump, Restore func(ctx context.Context, dbURL, path string) error
+	// Free is the free space of the file system of a folder (tests replace it).
+	Free func(dir string) (uint64, error)
 }
 
 // RunCommand runs a program (the real Run).
 func RunCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput() // #nosec G204 -- fixed programs with validated arguments
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- fixed programs with validated arguments
+	cmd.WaitDelay = 10 * time.Second               // a child it leaves behind when ctx ends is not waited for
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return out, fmt.Errorf("%s: %v: %s", name, err, strings.TrimSpace(lastLines(string(out), 5)))
 	}
@@ -130,7 +151,17 @@ func lastLines(s string, n int) string {
 
 func (h *Helper) path(p string) string { return filepath.Join(h.Root, p) }
 
-func (h *Helper) dir() string { return filepath.Join(h.DataDir, "helper") }
+// folder opens the console's helper folder. The console user owns it and
+// everything around it: opened this way, neither a link in place of the
+// folder nor one in it leads out of the console's data directory.
+func (h *Helper) folder() (*os.Root, error) {
+	data, err := os.OpenRoot(h.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	defer data.Close()
+	return data.OpenRoot("helper")
+}
 
 func (h *Helper) logf(format string, args ...any) {
 	if h.Log != nil {
@@ -142,8 +173,12 @@ func (h *Helper) logf(format string, args ...any) {
 // menu) from handling the same request; /run is writable by root only.
 const LockFile = "/run/watchzit-helper.lock"
 
-// maxRequest is the largest request the helper reads.
+// maxRequest is the largest request (or server.json) the helper reads.
 const maxRequest = 64 << 10
+
+// actionLimit ends everything but an update (operating system updates take
+// the longest).
+const actionLimit = 2 * time.Hour
 
 // Handle processes a pending request, if any.
 func (h *Helper) Handle(ctx context.Context) error {
@@ -156,14 +191,21 @@ func (h *Helper) Handle(ctx context.Context) error {
 		return fmt.Errorf("helper lock: %w", err)
 	}
 	defer unlock()
-	reqPath := filepath.Join(h.dir(), RequestFile)
-	b, err := h.readRequest(reqPath)
+	dir, err := h.folder()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	b, err := h.readOwn(dir, RequestFile, maxRequest)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	// Remove it first: a request is handled once, even if it fails (Remove
 	// takes away a link, never its target).
-	_ = os.Remove(reqPath)
+	_ = dir.Remove(RequestFile)
 	if err != nil {
 		// a refused request (a link, a FIFO, too big) is answered, not an
 		// error of the helper: failed runs would make systemd stop starting
@@ -178,6 +220,13 @@ func (h *Helper) Handle(ctx context.Context) error {
 	res := Result{Action: req.Action, Status: "running", Started: time.Now().UTC(), Version: req.Version}
 	_ = h.write(res)
 	h.logf("%s requested by %s", req.Action, req.RequestedBy)
+	// An update has its own limits for every step; its rollback has to come
+	// to an end whatever happens.
+	if req.Action != ActionUpdate {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, actionLimit)
+		defer cancel()
+	}
 	switch req.Action {
 	case ActionUpdate:
 		res = h.update(ctx, req, res)
@@ -207,45 +256,62 @@ func (h *Helper) Handle(ctx context.Context) error {
 	return err
 }
 
-// readRequest reads request.json without trusting the directory: the
-// console user owns it and could put a link to a root-only file, a FIFO or
-// a huge file there. Only a regular file of the console user (or root) is
-// read, never through a link, and at most maxRequest bytes.
-func (h *Helper) readRequest(p string) ([]byte, error) {
-	fi, err := os.Lstat(p)
+// openOwn opens a file the console left for the helper without trusting
+// its folder: the console user owns it and could put a link, a FIFO or
+// another user's file there. Only a regular file of the console user (or
+// root) is opened, of at most max bytes; what counts is the file that was
+// opened, not what had its name before.
+func (h *Helper) openOwn(dir *os.Root, name string, max int64) (*os.File, error) {
+	fi, err := dir.Lstat(name)
 	if err != nil {
 		return nil, err
 	}
-	if !fi.Mode().IsRegular() {
-		return nil, errors.New("request is not a regular file")
+	if !fi.Mode().IsRegular() { // not even opened: a device could react to it
+		return nil, fmt.Errorf("%s is not a regular file", name)
+	}
+	f, err := dir.OpenFile(name, os.O_RDONLY|nonBlock, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.checkOwn(f, name, max); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func (h *Helper) checkOwn(f *os.File, name string, max int64) error {
+	fi, err := f.Stat()
+	if err != nil {
+		return err
 	}
 	ref, err := os.Stat(h.DataDir)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if !ownedBy(fi, ref) {
-		return nil, errors.New("request belongs to another user")
+	switch {
+	case !fi.Mode().IsRegular():
+		return fmt.Errorf("%s is not a regular file", name)
+	case !ownedBy(fi, ref):
+		return fmt.Errorf("%s belongs to another user", name)
+	case fi.Size() > max:
+		return fmt.Errorf("%s is too large", name)
 	}
-	if fi.Size() > maxRequest {
-		return nil, errors.New("request too large")
-	}
-	f, err := os.OpenFile(p, os.O_RDONLY|noFollow|nonBlock, 0) // #nosec G304 -- the console's helper directory, checked above
+	return nil
+}
+
+// readOwn reads such a file; it may grow meanwhile.
+func (h *Helper) readOwn(dir *os.Root, name string, max int64) ([]byte, error) {
+	f, err := h.openOwn(dir, name, max)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	// The name may have been swapped since Lstat: check what was opened.
-	if ofi, err := f.Stat(); err != nil || !os.SameFile(fi, ofi) {
-		return nil, errors.New("request changed while it was read")
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err == nil && int64(len(b)) > max {
+		return nil, fmt.Errorf("%s is too large", name)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxRequest+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(b) > maxRequest {
-		return nil, errors.New("request too large")
-	}
-	return b, nil
+	return b, err
 }
 
 func (h *Helper) finish(res Result) error {
@@ -263,12 +329,16 @@ func (h *Helper) write(res Result) error {
 
 // writeFile replaces a file of the helper directory (see write).
 func (h *Helper) writeFile(name string, b []byte) error {
-	p := filepath.Join(h.dir(), name)
+	dir, err := h.folder()
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
 	// The directory belongs to the console user: never follow a link it
 	// may have planted (O_EXCL also refuses an existing link), and replace
 	// result.json by a rename, which replaces a link, not its target.
-	tmp := fmt.Sprintf("%s.%d.tmp", p, time.Now().UnixNano())
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY|noFollow, 0o644) // #nosec G302 G304 -- read by the console
+	tmp := fmt.Sprintf("%s.%d.tmp", name, time.Now().UnixNano())
+	f, err := dir.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644) // read by the console
 	if err != nil {
 		return err
 	}
@@ -277,10 +347,10 @@ func (h *Helper) writeFile(name string, b []byte) error {
 		werr = err
 	}
 	if werr != nil {
-		_ = os.Remove(tmp)
+		_ = dir.Remove(tmp)
 		return werr
 	}
-	return os.Rename(tmp, p)
+	return dir.Rename(tmp, name)
 }
 
 // ReadResult reads the last result (for the console).
@@ -291,6 +361,16 @@ func ReadResult(dataDir string) (*Result, error) {
 	}
 	var r Result
 	return &r, json.Unmarshal(b, &r)
+}
+
+// ReadFailedUpdate reads which version was rolled back (for the console).
+func ReadFailedUpdate(dataDir string) (*FailedUpdate, error) {
+	b, err := os.ReadFile(filepath.Join(dataDir, "helper", FailedFile)) // #nosec G304 -- our data directory
+	if err != nil {
+		return nil, err
+	}
+	var f FailedUpdate
+	return &f, json.Unmarshal(b, &f)
 }
 
 // Pending reports whether a request waits for the helper.
@@ -325,12 +405,24 @@ func Available() bool {
 	return false
 }
 
-// WriteServerInfo is called by the console at start.
+// WriteServerInfo is called by the console at start: with StateStarting
+// before it opens its database (the address stays the one known before),
+// and without it when it listens.
 func WriteServerInfo(dataDir string, info ServerInfo) error {
 	d := filepath.Join(dataDir, "helper")
 	if err := os.MkdirAll(d, 0o750); err != nil {
 		return err
 	}
+	p := filepath.Join(d, ServerFile)
+	if info.MgmtListen == "" {
+		var old ServerInfo
+		if b, err := os.ReadFile(p); err == nil && json.Unmarshal(b, &old) == nil { // #nosec G304 -- our data directory
+			info.MgmtListen = old.MgmtListen
+		}
+	}
 	b, _ := json.Marshal(info)
-	return os.WriteFile(filepath.Join(d, ServerFile), b, 0o600)
+	if err := os.WriteFile(p+".tmp", b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(p+".tmp", p)
 }

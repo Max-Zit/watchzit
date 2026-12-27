@@ -215,7 +215,7 @@ func sameCheck(c *store.Check, in store.CheckInput) bool {
 func (s *Server) discover(ctx context.Context, d *store.Device, pr *store.SNMPProfile) (store.Facts, []store.Interface, []snmpmon.Proposal, error) {
 	if d.CollectorID != 0 {
 		// a device of a remote site: its collector asks it
-		r, err := s.collectorJob(ctx, s.collectorOf(d), poller.RemoteJob{Kind: poller.JobSNMP, Address: d.Address, Profile: pr.ID, SNMP: s.snmpProfiles(ctx, pr.ID)}, time.Minute)
+		r, err := s.collectorJob(ctx, s.collectorOf(d), poller.RemoteJob{Kind: poller.JobSNMP, Address: d.Address, Profile: pr.ID, SNMP: s.snmpProfile(ctx, pr.ID)}, time.Minute)
 		if err != nil {
 			return store.Facts{}, nil, nil, err
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -19,6 +20,9 @@ type DiscoveryRange struct {
 	CollectorID int64  // scanned by this remote collector (0: the console)
 	Collector   string // its name
 	SNMP        bool   // the scan tries the SNMP profiles (added by an administrator)
+	// Profiles are the SNMP profiles it tries, chosen by an administrator
+	// (nil: see RangeProfiles)
+	Profiles []int64
 }
 
 // Due reports whether a scheduled range should run at now.
@@ -55,7 +59,7 @@ type DiscoveredHost struct {
 
 // DiscoveryRanges lists the ranges.
 func (s *Store) DiscoveryRanges(ctx context.Context) ([]*DiscoveryRange, error) {
-	rows, err := s.db.Query(ctx, `SELECT r.id, r.cidr, r.every, r.last_run, r.last_found, COALESCE(r.collector_id,0), COALESCE(d.name,''), r.snmp
+	rows, err := s.db.Query(ctx, `SELECT r.id, r.cidr, r.every, r.last_run, r.last_found, COALESCE(r.collector_id,0), COALESCE(d.name,''), r.snmp, r.snmp_profiles
 		FROM discovery_ranges r LEFT JOIN devices d ON d.id=r.collector_id ORDER BY r.cidr`)
 	if err != nil {
 		return nil, err
@@ -64,7 +68,7 @@ func (s *Store) DiscoveryRanges(ctx context.Context) ([]*DiscoveryRange, error) 
 	var out []*DiscoveryRange
 	for rows.Next() {
 		r := &DiscoveryRange{}
-		if err := rows.Scan(&r.ID, &r.CIDR, &r.Every, &r.LastRun, &r.LastFound, &r.CollectorID, &r.Collector, &r.SNMP); err != nil {
+		if err := rows.Scan(&r.ID, &r.CIDR, &r.Every, &r.LastRun, &r.LastFound, &r.CollectorID, &r.Collector, &r.SNMP, &r.Profiles); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -84,6 +88,46 @@ func (s *Store) CreateDiscoveryRange(ctx context.Context, cidr, every string, co
 		return 0, ErrConflict
 	}
 	return id, err
+}
+
+// SetRangeProfiles sets the SNMP profiles the scans of a range try (none:
+// the default).
+func (s *Store) SetRangeProfiles(ctx context.Context, id int64, profiles []int64) error {
+	if len(profiles) == 0 {
+		profiles = nil
+	}
+	_, err := s.db.Exec(ctx, `UPDATE discovery_ranges SET snmp_profiles=$2 WHERE id=$1`, id, profiles)
+	return err
+}
+
+// RangeProfiles are the SNMP profiles the scans of a range try: those an
+// administrator chose, else all of them from the console, and from a remote
+// collector only those of the devices it runs. A collector gets the
+// passwords, and its site has no business with the ones of other sites.
+func (s *Store) RangeProfiles(ctx context.Context, r *DiscoveryRange) ([]*SNMPProfile, error) {
+	if !r.SNMP {
+		return nil, nil
+	}
+	all, err := s.SNMPProfiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	chosen := r.Profiles
+	if chosen == nil {
+		if r.CollectorID == 0 {
+			return all, nil
+		}
+		if err := s.db.QueryRow(ctx, `SELECT COALESCE(array_agg(DISTINCT snmp_profile_id), '{}') FROM devices WHERE collector_id=$1 AND snmp_profile_id IS NOT NULL`, r.CollectorID).Scan(&chosen); err != nil {
+			return nil, err
+		}
+	}
+	var out []*SNMPProfile
+	for _, p := range all {
+		if slices.Contains(chosen, p.ID) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 // SetDiscoveryRange changes the schedule of a range.

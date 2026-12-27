@@ -91,7 +91,7 @@ func TestAgentEnrollAndReport(t *testing.T) {
 		t.Fatalf("wrong pin: %v", err)
 	}
 	// the agent claims the router's address but connects from elsewhere: it
-	// gets a device of its own (the address it names, a new one)
+	// gets a device of its own, without the address it names
 	cfg, err := enrollWithAddresses(ctx, dir, d, []string{"10.9.8.7"})
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestAgentEnrollAndReport(t *testing.T) {
 
 	// the device page shows the agent; watching a service tells the agent
 	r = c.get("/devices/" + itoa64(dev))
-	for _, want := range []string{"Debian GNU/Linux 12", "Test CPU", "nginx web server", "Watch services", `<meta name="passzit-device" content="10.9.8.7">`} {
+	for _, want := range []string{"Debian GNU/Linux 12", "Test CPU", "nginx web server", "Watch services", `<meta name="passzit-device" content="127.0.0.1">`} {
 		if !strings.Contains(r.body, want) {
 			t.Fatalf("device page lacks %q", want)
 		}

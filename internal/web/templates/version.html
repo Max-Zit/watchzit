@@ -22,6 +22,7 @@
 <section class="panel accent">
   <h2>{{$.T "Version %s is available" .Version}}</h2>
   {{with .Notes}}<pre class="notes">{{.}}</pre>{{end}}
+  {{with $.Data.Failed}}<div class="flash err" role="status">{{template "icon" "alert"}}<span>{{$.T "The installation of this version on %s was rolled back. It is not tried again automatically; install it here once the cause is gone, or wait for the next version." ($.Time .At)}}<br><span class="small">{{.Message}}</span></span></div>{{end}}
   {{if $.Data.Pending}}<p class="flash info">{{$.T "The installation is running; the console restarts when it is done."}}</p>
   {{else if $.Data.HelperOK}}<form method="post" action="/settings/version/install" data-confirm="{{$.T "Install WatchZit %s now? The console is away for a minute or two; agents reconnect by themselves." .Version}}"><input type="hidden" name="version" value="{{.Version}}"><button class="primary">{{template "icon" "download"}}{{$.T "Install %s" .Version}}</button></form>
   {{else if $.Data.Container}}<p class="small muted">{{$.T "Update the container: docker compose pull, then docker compose up -d."}}</p>

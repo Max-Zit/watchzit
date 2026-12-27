@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/max-zit/watchzit/internal/proto"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // ---- enrollment tokens
@@ -167,8 +168,8 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, pub []byte, hostn
 	}
 	var valid []string
 	for _, a := range addrs {
-		if ap, err := netip.ParseAddr(a); err == nil && !ap.IsLoopback() && len(valid) < 32 {
-			valid = append(valid, ap.String())
+		if ap, err := netip.ParseAddr(a); err == nil && !ap.Unmap().IsLoopback() && len(valid) < 32 {
+			valid = append(valid, ap.Unmap().String())
 		}
 	}
 	// an existing device without an agent: at the address the computer
@@ -187,9 +188,9 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, pub []byte, hostn
 			ORDER BY id LIMIT 1`, from.Unmap().String(), group).Scan(&id, &name)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		addr := ip
-		if len(valid) > 0 {
-			addr = valid[0]
+		addr, aerr := s.enrollAddress(ctx, tx, valid, ip)
+		if aerr != nil {
+			return nil, aerr
 		}
 		kind := "pc"
 		if l := strings.ToLower(osName); strings.Contains(l, "server") || !strings.Contains(l, "windows") {
@@ -221,6 +222,51 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, pub []byte, hostn
 	return &AgentInfo{DeviceID: id, Device: name, AgentID: KeyID(pub), Version: version, OS: osName}, nil
 }
 
+// enrollAddress is the address of a new device: the one the computer
+// connects from when it is its own, else the first one it reports. What it
+// reports is its word only, and messages of an address go to its device: one
+// that another device has already (overlapping networks of two sites, or a
+// computer naming the router's) is not taken. Then it is the one it
+// connects from.
+func (s *Store) enrollAddress(ctx context.Context, tx pgx.Tx, own []string, ip string) (string, error) {
+	rows, err := tx.Query(ctx, `SELECT address FROM devices`)
+	if err != nil {
+		return "", err
+	}
+	taken := map[string]bool{}
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			rows.Close()
+			return "", err
+		}
+		taken[plainAddr(a)] = true
+	}
+	if rows.Close(); rows.Err() != nil {
+		return "", rows.Err()
+	}
+	from := plainAddr(ip)
+	if slices.Contains(own, from) && !taken[from] {
+		return from, nil
+	}
+	for _, a := range own {
+		if !taken[a] {
+			return a, nil
+		}
+	}
+	return from, nil
+}
+
+// plainAddr writes an IP address one way only (an IPv4 one inside IPv6 as
+// IPv4); a name stays as it is.
+func plainAddr(a string) string {
+	a = strings.TrimSpace(a)
+	if ip, err := netip.ParseAddr(a); err == nil {
+		return ip.Unmap().String()
+	}
+	return a
+}
+
 const agentCols = `id, name, agent_id, agent_version, agent_os, agent_seen, agent_ip, agent_online, agent_inventory`
 
 func scanAgent(row pgx.Row) (*AgentInfo, error) {
@@ -236,6 +282,25 @@ func scanAgent(row pgx.Row) (*AgentInfo, error) {
 // AgentByKey finds the device of an agent key.
 func (s *Store) AgentByKey(ctx context.Context, pub []byte) (*AgentInfo, error) {
 	return scanAgent(s.db.QueryRow(ctx, `SELECT `+agentCols+` FROM devices WHERE agent_key=$1`, pub))
+}
+
+// AgentKeys are the keys of all agents by device.
+func (s *Store) AgentKeys(ctx context.Context) (map[int64][]byte, error) {
+	rows, err := s.db.Query(ctx, `SELECT id, agent_key FROM devices WHERE agent_key IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]byte{}
+	for rows.Next() {
+		var id int64
+		var k []byte
+		if err := rows.Scan(&id, &k); err != nil {
+			return nil, err
+		}
+		out[id] = k
+	}
+	return out, rows.Err()
 }
 
 // DeviceAgent returns the agent of a device (ErrNotFound without one).
@@ -262,12 +327,26 @@ func (s *Store) AgentChecks(ctx context.Context) ([]*Check, error) {
 	return s.checks(ctx, `WHERE c.type=$1 AND NOT c.paused AND NOT d.paused`, CheckAgent)
 }
 
+// cutInventory keeps an inventory at the size of a real one.
+func cutInventory(inv *proto.Inventory) {
+	for _, p := range []*string{&inv.Hostname, &inv.OS, &inv.OSVersion, &inv.Kernel, &inv.Arch, &inv.CPUModel, &inv.Vendor, &inv.Model, &inv.Serial} {
+		*p = textcut.Cut(*p, 256)
+	}
+	inv.Addresses = inv.Addresses[:min(len(inv.Addresses), 256)]
+	for i := range inv.Addresses {
+		inv.Addresses[i] = textcut.Cut(inv.Addresses[i], 64)
+	}
+	inv.Services = inv.Services[:min(len(inv.Services), 2000)]
+	for i := range inv.Services {
+		x := &inv.Services[i]
+		x.Name, x.Display = textcut.Cut(x.Name, 256), textcut.Cut(x.Display, 256)
+	}
+}
+
 // SetAgentInventory stores what the agent reported about the machine
 // and fills the device facts from it.
 func (s *Store) SetAgentInventory(ctx context.Context, deviceID int64, inv *proto.Inventory) error {
-	if len(inv.Services) > 2000 {
-		inv.Services = inv.Services[:2000]
-	}
+	cutInventory(inv)
 	raw, _ := json.Marshal(inv)
 	f, err := s.DeviceFacts(ctx, deviceID)
 	if err != nil {

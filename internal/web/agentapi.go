@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -30,14 +31,18 @@ import (
 // AgentInterval is how often agents report (seconds).
 const AgentInterval = 60
 
-// hub keeps the open agent channels.
+// hub keeps the open agent channels, and what each agent may still send
+// (which a new channel must not give it anew).
 type hub struct {
-	mu    sync.Mutex
-	conns map[int64]*agentConn
+	mu     sync.Mutex
+	conns  map[int64]*agentConn
+	limits map[int64]*agentLimits
 }
 
 type agentConn struct {
 	deviceID int64
+	key      []byte // it signed in with (see closeRemoved)
+	limits   *agentLimits
 	ws       *websocket.Conn
 	cancel   context.CancelFunc
 	ifsHash  string // the interfaces last stored for the map
@@ -48,18 +53,19 @@ type agentConn struct {
 	// "update agent" handlers)
 	hmu               sync.Mutex
 	version, os, arch string
-	// reports: a few at once, then one per reportGap (read loop only)
-	reportTokens float64
-	reportAt     time.Time
-	coll         collectorState // what it runs as a remote collector
+	coll              collectorState // what it runs as a remote collector
 }
 
-func newHub() *hub { return &hub{conns: map[int64]*agentConn{}} }
+func newHub() *hub { return &hub{conns: map[int64]*agentConn{}, limits: map[int64]*agentLimits{}} }
 
 func (h *hub) add(c *agentConn) {
 	h.mu.Lock()
 	old := h.conns[c.deviceID]
 	h.conns[c.deviceID] = c
+	if c.limits = h.limits[c.deviceID]; c.limits == nil {
+		c.limits = &agentLimits{}
+		h.limits[c.deviceID] = c.limits
+	}
 	h.mu.Unlock()
 	if old != nil {
 		old.cancel()
@@ -88,6 +94,28 @@ func (s *Server) disconnectAgent(id int64) {
 	if c := s.hub.get(id); c != nil {
 		c.cancel()
 		_ = c.ws.Close(websocket.StatusPolicyViolation, "agent removed")
+	}
+}
+
+// closeRemoved closes the channels whose key is not the one of their device
+// any more: the agent was removed (or another one enrolled) at the moment
+// it connected.
+func (s *Server) closeRemoved(ctx context.Context) {
+	conns := s.hub.all() // before the keys are read: a new channel has a new key
+	if len(conns) == 0 {
+		return
+	}
+	keys, err := s.store.AgentKeys(ctx)
+	if err != nil {
+		s.log.Warn("agent sweep", "err", err)
+		return
+	}
+	for _, c := range conns {
+		if !bytes.Equal(keys[c.deviceID], c.key) {
+			s.log.Warn("closed the channel of a removed agent", "device", c.deviceID)
+			c.cancel()
+			_ = c.ws.Close(websocket.StatusPolicyViolation, "agent removed")
+		}
 	}
 }
 
@@ -126,7 +154,10 @@ func peerKey(r *http.Request) ed25519.PublicKey {
 
 func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
-	if until := s.guard.blocked(r.Context(), ip); !until.IsZero() {
+	// Counted for a minute and only here: many computers of an office may
+	// hold an old code, and its people still have to sign in to the console
+	// from the same address. The codes are far too long to be guessed.
+	if s.enrollFails.wait(clientKey(ip), s.now()) > 0 {
 		agentError(w, http.StatusTooManyRequests, "too many failed enrollments from this address")
 		return
 	}
@@ -147,7 +178,7 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 	a, err := s.store.EnrollAgent(r.Context(), req.Token, pub, req.Hostname, req.OS, req.AgentVersion, req.Addresses, ip)
 	switch {
 	case errors.Is(err, store.ErrTokenInvalid):
-		s.guard.fail(r.Context(), ip, "", "enrollment token")
+		s.enrollFails.add(clientKey(ip), s.now())
 		s.log.Warn("agent enrollment refused", "ip", ip, "hostname", req.Hostname)
 		agentError(w, http.StatusForbidden, "the enrollment code is invalid, expired or used up")
 		return
@@ -186,17 +217,20 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	ws.SetReadLimit(proto.MaxMessageSize)
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &agentConn{deviceID: a.DeviceID, ws: ws, cancel: cancel}
+	c := &agentConn{deviceID: a.DeviceID, key: pub, ws: ws, cancel: cancel}
 	s.hub.add(c)
 	ip := clientIP(r)
+	again := false // closed so that it connects again and sends its results once more
 	defer func() {
 		cancel()
 		if s.hub.remove(c) {
-			s.agentOffline(a.DeviceID)
+			if !again { // else the sweeps mark it, if it stays away
+				s.agentOffline(a.DeviceID)
+			}
 			c.coll.mu.Lock()
 			wasCollector := c.coll.hash != ""
 			c.coll.mu.Unlock()
-			if wasCollector {
+			if wasCollector && !again {
 				octx, ocancel := context.WithTimeout(context.Background(), 30*time.Second)
 				s.collectorOffline(octx, a.DeviceID)
 				ocancel()
@@ -205,6 +239,12 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = ws.CloseNow()
 	}()
+	// removed between the check above and now: whoever removed it closed the
+	// channels there were then, not this one
+	if b, err := s.store.AgentByKey(r.Context(), pub); err != nil || b.DeviceID != a.DeviceID {
+		_ = ws.Close(websocket.StatusPolicyViolation, "agent removed")
+		return
+	}
 	s.log.Info("agent connected", "device", a.DeviceID, "name", a.Device, "ip", ip)
 	for {
 		rctx, rcancel := context.WithTimeout(ctx, 3*AgentInterval*time.Second)
@@ -222,8 +262,21 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 			_ = ws.Close(websocket.StatusUnsupportedData, "bad message")
 			return
 		}
+		// more than any agent sends: read slower. Nothing is thrown away, a
+		// collector may bring the results of a whole day.
+		if w := c.limits.wait(time.Now(), len(data)); w > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(w):
+			}
+		}
 		if err := s.agentMessage(ctx, c, env, ip); err != nil {
 			s.log.Warn("agent message failed", "device", a.DeviceID, "type", env.Type, "err", err)
+			if errors.As(err, new(notStored)) {
+				again = true
+				_ = ws.Close(websocket.StatusTryAgainLater, "the results were not stored")
+				return
+			}
 		}
 	}
 }
@@ -294,7 +347,7 @@ func (s *Server) agentMessage(ctx context.Context, c *agentConn, env proto.Envel
 		go s.syncCollectors() // #nosec G118 -- a backup hands its devices back; own timeout, outlives this message
 		return nil
 	case proto.TypeReport:
-		if !c.reportAllowed(time.Now()) {
+		if !c.limits.report(time.Now()) {
 			return nil // faster than any agent reports: dropped
 		}
 		var r proto.Report
@@ -320,8 +373,8 @@ func (s *Server) agentMessage(ctx context.Context, c *agentConn, env proto.Envel
 		if err := json.Unmarshal(env.Data, &rr); err != nil {
 			return err
 		}
-		if err := s.collectorResults(ctx, c, &rr); err != nil {
-			return err // not acknowledged: the collector sends it again
+		if err := s.storeResults(ctx, c, &rr); err != nil {
+			return err
 		}
 		if rr.Seq != 0 {
 			return sendAgent(ctx, c.ws, proto.TypeCollectorAck, poller.RemoteAck{Seq: rr.Seq})
@@ -335,6 +388,9 @@ func (s *Server) agentMessage(ctx context.Context, c *agentConn, env proto.Envel
 		s.agentUpdateFailed(ctx, c, ur)
 		return nil
 	case proto.TypeInventory:
+		if !c.limits.inventory(time.Now()) {
+			return nil
+		}
 		var inv proto.Inventory
 		if err := json.Unmarshal(env.Data, &inv); err != nil {
 			return err
@@ -387,6 +443,7 @@ func (s *Server) RunAgentSweep(ctx context.Context) {
 // off never had a channel in this run, so its check would stay up. Nothing
 // is marked in the first minutes, while the agents come back.
 func (s *Server) SweepAgents(ctx context.Context) {
+	s.closeRemoved(ctx)
 	now := s.now()
 	if s.agentSweepFrom.IsZero() {
 		s.agentSweepFrom = now
@@ -441,24 +498,77 @@ func pct(used, total uint64) float64 {
 
 // An agent reports every minute; a burst of reportBurst is let through (a
 // reconnect), then one per reportGap, so a broken or hostile agent cannot
-// flood the database.
+// flood the database. An inventory comes after a start, once a day and when
+// the console asks for it.
 const (
-	reportBurst = 5
-	reportGap   = 10 * time.Second
+	reportBurst    = 5
+	reportGap      = 10 * time.Second
+	inventoryBurst = 5
+	inventoryGap   = time.Minute
+	// all messages together: a collector brings a day of results (up to 400
+	// messages, some 60 MB) without a pause
+	messageBurst = 600
+	messageGap   = 100 * time.Millisecond
+	byteBurst    = 96 << 20
+	bytesPerS    = 1 << 20
 )
 
-func (c *agentConn) reportAllowed(now time.Time) bool {
-	if c.reportAt.IsZero() {
-		c.reportTokens = reportBurst
+// agentLimits are what an agent may still send, across its channels.
+type agentLimits struct {
+	mu                            sync.Mutex
+	reports, inventories, msgs, b bucket
+	// the results that could not be stored (see storeResults)
+	failed string
+	fails  int
+}
+
+// bucket holds up to burst tokens and gets perS new ones a second.
+type bucket struct {
+	tokens float64
+	at     time.Time
+}
+
+func (b *bucket) fill(now time.Time, burst, perS float64) {
+	if b.at.IsZero() {
+		b.tokens = burst
 	} else {
-		c.reportTokens = min(reportBurst, c.reportTokens+now.Sub(c.reportAt).Seconds()/reportGap.Seconds())
+		b.tokens = min(burst, b.tokens+now.Sub(b.at).Seconds()*perS)
 	}
-	c.reportAt = now
-	if c.reportTokens < 1 {
+	b.at = now
+}
+
+func (b *bucket) take(now time.Time, burst int, gap time.Duration) bool {
+	b.fill(now, float64(burst), 1/gap.Seconds())
+	if b.tokens < 1 {
 		return false
 	}
-	c.reportTokens--
+	b.tokens--
 	return true
+}
+
+func (l *agentLimits) report(now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.reports.take(now, reportBurst, reportGap)
+}
+
+func (l *agentLimits) inventory(now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.inventories.take(now, inventoryBurst, inventoryGap)
+}
+
+// wait counts a message of n bytes and tells how long to wait before it is
+// looked at.
+func (l *agentLimits) wait(now time.Time, n int) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.msgs.fill(now, messageBurst, 1/messageGap.Seconds())
+	l.b.fill(now, byteBurst, bytesPerS)
+	l.msgs.tokens--
+	l.b.tokens -= float64(n)
+	s := max(-l.msgs.tokens*messageGap.Seconds(), -l.b.tokens/bytesPerS, 0)
+	return min(time.Duration(s*float64(time.Second)), 30*time.Second)
 }
 
 // matchNets finds the check of each reported interface: by its name, for
@@ -603,6 +713,10 @@ func (s *Server) agentReport(ctx context.Context, c *agentConn, r *proto.Report)
 	}
 	put(ensure(store.CheckAgentMem, store.CheckParams{}, "Memory"), store.StatusUp, memText, mem)
 	for i, d := range r.Disks {
+		if i < 64 && d.NoAnswer {
+			put(byKey[key(store.CheckAgentDisk, store.CheckParams{Descr: d.Mount})], store.StatusDown, "the network drive does not answer", nil)
+			continue
+		}
 		if i >= 64 || d.Total < 64<<20 {
 			continue // tiny boot partitions say little
 		}

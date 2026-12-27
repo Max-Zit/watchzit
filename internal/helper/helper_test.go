@@ -120,7 +120,7 @@ func TestUpdateInstalls(t *testing.T) {
 	if r.Status != "done" {
 		t.Fatalf("result %+v", r)
 	}
-	if !fs.ran("apt-get install --reinstall -y -q --allow-downgrades "+filepath.Join(h.CacheDir, "packages")) || !fs.ran("systemctl restart watchzit-server") {
+	if !fs.ran("apt-get install --reinstall -y -q --allow-downgrades -o DPkg::Lock::Timeout=600 "+filepath.Join(h.CacheDir, "packages")) || !fs.ran("systemctl restart watchzit-server") {
 		t.Fatalf("commands %v", fs.cmds)
 	}
 	backups, _ := os.ReadDir(filepath.Join(h.CacheDir, "backups"))
@@ -205,7 +205,7 @@ func TestTimeZoneAndNetwork(t *testing.T) {
 // helper itself ends without an error, see Handle).
 func refused(t *testing.T, h *Helper) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(h.dir(), ResultFile))
+	b, err := os.ReadFile(filepath.Join(h.DataDir, "helper", ResultFile))
 	if err != nil {
 		t.Fatal(err)
 	}

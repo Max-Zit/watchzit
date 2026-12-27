@@ -176,11 +176,10 @@ func openLog() io.Writer {
 func start(program string, args []string) error {
 	cmd := exec.Command(program, args...) // #nosec G204 G702 -- program and arguments come from a verified, re-checked link (see internal/launch)
 	cmd.Dir = filepath.Dir(program)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE}
-	if err := cmd.Start(); err != nil {
+	if err := startConsole(cmd); err != nil {
 		return fmt.Errorf("%s could not be started: %v", filepath.Base(program), err)
 	}
-	return cmd.Process.Release()
+	return nil
 }
 
 // ---- finding programs
@@ -235,10 +234,22 @@ func findProgram(cfg *config, tool string) string {
 	case "winbox":
 		var c []string
 		for _, n := range []string{"winbox64.exe", "winbox.exe", "WinBox.exe"} {
-			c = append(c, `%ProgramFiles%\MikroTik\`+n, `%ProgramFiles%\Winbox\`+n, `%LOCALAPPDATA%\Programs\WinBox\`+n,
-				filepath.Join(home, "Desktop", n), filepath.Join(home, "Downloads", n))
+			c = append(c, `%ProgramFiles%\MikroTik\`+n, `%ProgramFiles%\Winbox\`+n, `%LOCALAPPDATA%\Programs\WinBox\`+n)
 		}
-		return firstExisting(c...)
+		if p := firstExisting(c...); p != "" {
+			return p
+		}
+		// WinBox is one file without an installer and many keep it where it
+		// was downloaded to. Any web page can put a file with its name there,
+		// so in these folders only MikroTik's own is started.
+		for _, n := range []string{"winbox64.exe", "winbox.exe"} {
+			for _, d := range []string{"Desktop", "Downloads"} {
+				if p := filepath.Join(home, d, n); exists(p) && signedBy(p, "mikrotikls") {
+					return p
+				}
+			}
+		}
+		return ""
 	case "vnc":
 		return firstExisting(`%ProgramFiles%\TightVNC\tvnviewer.exe`, `%ProgramFiles%\TigerVNC\vncviewer.exe`, `%ProgramFiles%\RealVNC\VNC Viewer\vncviewer.exe`,
 			`%ProgramFiles(x86)%\TightVNC\tvnviewer.exe`, `%ProgramFiles(x86)%\TigerVNC\vncviewer.exe`)
