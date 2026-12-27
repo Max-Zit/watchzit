@@ -2278,5 +2278,6 @@
   "winbox64.exe from Program Files, Downloads or the Desktop.": "winbox64.exe из Program Files, «Загрузок» или с рабочего стола.",
   "within %d days": "в течение %d дн.",
   "without SNMP": "без SNMP",
+  "works at %s": "работает по адресу %s",
   "wrong username or password": "неверное имя пользователя или пароль"
 }

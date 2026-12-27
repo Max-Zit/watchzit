@@ -2278,5 +2278,6 @@
   "winbox64.exe from Program Files, Downloads or the Desktop.": "Program Files、ダウンロード、またはデスクトップの winbox64.exe。",
   "within %d days": "%d 日以内",
   "without SNMP": "SNMP なし",
+  "works at %s": "%s で使用可能",
   "wrong username or password": "ユーザー名またはパスワードが間違っています"
 }

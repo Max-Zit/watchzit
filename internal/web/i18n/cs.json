@@ -2278,5 +2278,6 @@
   "winbox64.exe from Program Files, Downloads or the Desktop.": "winbox64.exe z Program Files, Stažených souborů nebo z Plochy.",
   "within %d days": "do %d dnů",
   "without SNMP": "bez SNMP",
+  "works at %s": "funguje na adrese %s",
   "wrong username or password": "chybné uživatelské jméno nebo heslo"
 }

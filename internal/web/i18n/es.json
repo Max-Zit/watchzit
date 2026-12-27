@@ -2278,5 +2278,6 @@
   "winbox64.exe from Program Files, Downloads or the Desktop.": "winbox64.exe de Archivos de programa, Descargas o el Escritorio.",
   "within %d days": "en un plazo de %d días",
   "without SNMP": "sin SNMP",
+  "works at %s": "funciona en %s",
   "wrong username or password": "usuario o contraseña incorrectos"
 }

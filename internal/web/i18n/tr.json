@@ -2278,5 +2278,6 @@
   "winbox64.exe from Program Files, Downloads or the Desktop.": "Program Files, İndirilenler veya Masaüstü'ndeki winbox64.exe.",
   "within %d days": "%d gün içinde",
   "without SNMP": "SNMP olmadan",
+  "works at %s": "%s adresinde çalışır",
   "wrong username or password": "kullanıcı adı veya parola yanlış"
 }

@@ -2278,5 +2278,6 @@
   "winbox64.exe from Program Files, Downloads or the Desktop.": "winbox64.exe iz Program Files, Downloads ili sa radne površine.",
   "within %d days": "u roku od %d dana",
   "without SNMP": "bez SNMP-a",
+  "works at %s": "radi na adresi %s",
   "wrong username or password": "pogrešno korisničko ime ili lozinka"
 }

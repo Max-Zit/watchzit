@@ -2278,5 +2278,6 @@
   "winbox64.exe from Program Files, Downloads or the Desktop.": "Program Files、下载文件夹或桌面上的 winbox64.exe。",
   "within %d days": "%d 天内",
   "without SNMP": "无 SNMP",
+  "works at %s": "适用于 %s",
   "wrong username or password": "用户名或密码错误"
 }
