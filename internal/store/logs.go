@@ -193,9 +193,11 @@ func (s *Store) PruneLogs(ctx context.Context, before time.Time) (int64, error) 
 }
 
 // DeviceAddresses maps the addresses of devices to their IDs (to know who
-// sent a message).
+// sent a message). Of several devices with an address (networks of two
+// sites can overlap) it is the one the console monitors itself, then the
+// oldest.
 func (s *Store) DeviceAddresses(ctx context.Context) (map[netip.Addr]int64, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, address FROM devices`)
+	rows, err := s.db.Query(ctx, `SELECT id, address FROM devices ORDER BY collector_id IS NOT NULL, agent_key IS NOT NULL, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -208,8 +210,9 @@ func (s *Store) DeviceAddresses(ctx context.Context) (map[netip.Addr]int64, erro
 			return nil, err
 		}
 		if ip, err := netip.ParseAddr(strings.TrimSpace(a)); err == nil {
+			ip = ip.Unmap()
 			if _, dup := out[ip]; !dup {
-				out[ip.Unmap()] = id
+				out[ip] = id
 			}
 		}
 	}

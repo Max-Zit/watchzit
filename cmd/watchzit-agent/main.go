@@ -162,14 +162,13 @@ func runAgent(ctx context.Context, dir string, log *slog.Logger) error {
 		if !errors.Is(err, agent.ErrNotEnrolled) {
 			return err
 		}
-		if d, ok := agent.LoadPending(dir); ok {
-			c, err := agent.Enroll(ctx, dir, d)
+		if c, ok, err := agent.EnrollPending(ctx, dir); ok {
 			if err == nil {
 				log.Info("pending enrollment finished", "device", c.Device)
 				cfg = c
 				break
 			}
-			log.Warn("pending enrollment failed; trying again later", "server", d.Server, "err", err)
+			log.Warn("pending enrollment failed", "err", err)
 		} else {
 			log.Warn("not enrolled yet; waiting", "dir", dir)
 		}

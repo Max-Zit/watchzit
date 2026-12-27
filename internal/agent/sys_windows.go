@@ -23,13 +23,19 @@ import (
 
 // markEnrolled records the enrollment in the registry, where the MSI looks
 // for it (an upgrade then does not ask for a code again).
-func markEnrolled(on bool) {
-	const path = `SOFTWARE\MaxZit\WatchZit Agent`
+func markEnrolled(on bool) { setEnrolledMark(registry.LOCAL_MACHINE, enrolledKey, on) }
+
+func setEnrolledMark(root registry.Key, path string, on bool) {
 	if !on {
-		_ = registry.DeleteKey(registry.LOCAL_MACHINE, path)
+		// the value itself: the key stays while the MSI keeps its own below it
+		if k, err := registry.OpenKey(root, path, registry.SET_VALUE|registry.WOW64_64KEY); err == nil {
+			_ = k.DeleteValue("Enrolled")
+			_ = k.Close()
+		}
+		_ = registry.DeleteKey(root, path)
 		return
 	}
-	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, path, registry.SET_VALUE|registry.WOW64_64KEY)
+	k, _, err := registry.CreateKey(root, path, registry.SET_VALUE|registry.WOW64_64KEY)
 	if err != nil {
 		return
 	}

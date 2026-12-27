@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"sync"
@@ -29,6 +30,23 @@ type collectorState struct {
 	mu      sync.Mutex
 	hash    string
 	allowed map[int64]map[int32]bool // check → its series
+	since   time.Time                // when it was last told
+	// when results last came, and the time of the newest one (see silent)
+	heard, newest time.Time
+}
+
+// silent tells whether a connected collector owes the result of a check:
+// it was due several times and is not among what the collector still sends
+// after an outage (oldest results first).
+func (c *collectorState) silent(x *store.Check, now time.Time) bool {
+	grace := time.Duration(3*x.IntervalS)*time.Second + 2*time.Minute
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if x.LastRun == nil || now.Sub(*x.LastRun) < grace || now.Sub(c.since) < grace {
+		return false
+	}
+	catchingUp := now.Sub(c.heard) < 2*time.Minute && now.Sub(c.newest) > 2*time.Minute
+	return !catchingUp
 }
 
 var collectorSync sync.Mutex
@@ -111,7 +129,7 @@ func (s *Server) sendCollectorConfig(ctx context.Context, c *agentConn, hello bo
 	if err := sendAgent(ctx, c.ws, proto.TypeCollectorConfig, cfg); err != nil {
 		return err
 	}
-	c.coll.hash, c.coll.allowed = hash, allowed
+	c.coll.hash, c.coll.allowed, c.coll.since = hash, allowed, s.now()
 	return nil
 }
 
@@ -170,6 +188,56 @@ func (s *Server) collectorConfig(ctx context.Context, deviceID int64) (poller.Re
 	return cfg, allowed, nil
 }
 
+// errNotStored: a batch of results is not in the database. The channel is
+// closed then: an acknowledgement of a later batch would cover this one
+// too, and the collector sends everything unacknowledged again when it is
+// back.
+var errNotStored = errors.New("the results are not stored")
+
+// maxStoreFails is how often a collector may bring the same results in vain
+// before they are left out: they would keep all later ones from coming.
+const maxStoreFails = 10
+
+// storeResults stores a batch, with a second try before it is given back.
+func (s *Server) storeResults(ctx context.Context, c *agentConn, rr *poller.RemoteResults) error {
+	err := s.collectorResults(ctx, c, rr)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, errNotReady) {
+		_ = s.sendCollectorConfig(ctx, c, true)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(storeRetry):
+	}
+	if err = s.collectorResults(ctx, c, rr); err == nil {
+		return nil
+	}
+	if len(rr.Results) > 0 && !errors.Is(err, errNotReady) && ctx.Err() == nil {
+		first := rr.Results[0].Result
+		l := c.limits
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if head := strconv.FormatInt(first.CheckID, 10) + " " + first.At.String(); head != l.failed {
+			l.failed, l.fails = head, 0
+		}
+		if l.fails++; l.fails >= maxStoreFails {
+			s.log.Error("results of a remote collector cannot be stored and are left out", "device", c.deviceID, "count", len(rr.Results), "err", err)
+			l.failed, l.fails = "", 0
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %w", errNotStored, err)
+}
+
+var storeRetry = 2 * time.Second
+
+// minResultGap is the least time between two results of a check (checks
+// run at most every ten seconds).
+const minResultGap = time.Second
+
 // collectorResults stores what a collector ran — only for checks it was
 // given, with their own series.
 func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.RemoteResults) error {
@@ -180,8 +248,10 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 		return errNotReady // no checks sent yet: not acknowledged, the collector sends it again
 	}
 	var ids []int64
-	for _, r := range rr.Results {
+	latest := map[int64]int{} // the last result of each check in the batch
+	for i, r := range rr.Results {
 		ids = append(ids, r.Result.CheckID)
+		latest[r.Result.CheckID] = i
 	}
 	// older than what is stored already (a backup ran it meanwhile, or a
 	// batch came twice): not taken
@@ -199,7 +269,7 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 	changed := false                         // checks the collector must hear of
 	moved := map[int64]poller.RemoteResult{} // checks whose interface or storage has another index now
 	roots := map[int64]string{}              // spanning tree checks that saw another root bridge
-	for _, r := range rr.Results {
+	for i, r := range rr.Results {
 		series, ok := allowed[r.Result.CheckID]
 		if !ok || (r.Result.Status != store.StatusUp && r.Result.Status != store.StatusDown) {
 			continue
@@ -214,8 +284,16 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 		if at := r.Result.At; at.After(now.Add(time.Minute)) || at.Before(now.Add(-25*time.Hour)) {
 			r.Result.At, clamped = now, true
 		}
-		if t, ok := last[r.Result.CheckID]; ok && !clamped && !r.Result.At.After(t) {
+		// Nor what is newer by less than any check takes to run again. This
+		// goes by the times of the results: those of a day may come at once.
+		// Of several without a time only the last one says how it is now.
+		if clamped && i != latest[r.Result.CheckID] {
 			continue
+		}
+		if t, ok := last[r.Result.CheckID]; ok {
+			if d := r.Result.At.Sub(t); d < minResultGap && (!clamped || d > -minResultGap) {
+				continue
+			}
 		}
 		last[r.Result.CheckID] = r.Result.At
 		if len(r.Result.Text) > 500 {
@@ -262,6 +340,14 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 	if s.tsdb != nil {
 		s.tsdb.Add(samples...)
 	}
+	c.coll.mu.Lock()
+	c.coll.heard, c.coll.newest = now, time.Time{}
+	for _, r := range res {
+		if r.At.After(c.coll.newest) {
+			c.coll.newest = r.At
+		}
+	}
+	c.coll.mu.Unlock()
 	for id, r := range moved {
 		ok, err := s.store.SetCheckIndex(ctx, id, r.Name, r.Index)
 		if err != nil {
@@ -376,18 +462,19 @@ var collectorJobs = struct {
 	from map[string]int64 // job → the collector that must answer it
 }{wait: map[string]chan poller.RemoteJobResult{}, from: map[string]int64{}}
 
-// snmpProfiles opens the SNMP profiles for a collector (all of them, or
-// just one).
-func (s *Server) snmpProfiles(ctx context.Context, only int64) map[int64]poller.RemoteSNMP {
-	out := map[int64]poller.RemoteSNMP{}
-	prs, err := s.store.SNMPProfiles(ctx)
+// snmpProfile opens one SNMP profile for a collector.
+func (s *Server) snmpProfile(ctx context.Context, id int64) map[int64]poller.RemoteSNMP {
+	pr, err := s.store.SNMPProfileByID(ctx, id)
 	if err != nil {
-		return out
+		return map[int64]poller.RemoteSNMP{}
 	}
+	return s.openProfiles([]*store.SNMPProfile{pr})
+}
+
+// openProfiles opens SNMP profiles for a collector.
+func (s *Server) openProfiles(prs []*store.SNMPProfile) map[int64]poller.RemoteSNMP {
+	out := map[int64]poller.RemoteSNMP{}
 	for _, pr := range prs {
-		if only != 0 && pr.ID != only {
-			continue
-		}
 		if sc, err := s.store.SNMPConfig(pr); err == nil {
 			out[pr.ID] = poller.RemoteSNMP{Config: sc, Port: pr.Port}
 		}
@@ -462,7 +549,7 @@ func (s *Server) remoteRefresh(ctx context.Context, d *store.Device) error {
 	if d.SNMPProfile == 0 {
 		return nil
 	}
-	r, err := s.collectorJob(ctx, s.collectorOf(d), poller.RemoteJob{Kind: poller.JobRead, Address: d.Address, Profile: d.SNMPProfile, SNMP: s.snmpProfiles(ctx, d.SNMPProfile)}, 3*time.Minute)
+	r, err := s.collectorJob(ctx, s.collectorOf(d), poller.RemoteJob{Kind: poller.JobRead, Address: d.Address, Profile: d.SNMPProfile, SNMP: s.snmpProfile(ctx, d.SNMPProfile)}, 3*time.Minute)
 	if err != nil {
 		return err
 	}
@@ -486,7 +573,8 @@ var errNotReady = errors.New("results before the collector got its checks")
 // RunCollectorSweep marks the checks of devices whose collector (and its
 // backup) is not connected as unknown once they are overdue — also when a
 // collector never came back after a console restart, or was assigned while
-// it was offline.
+// it was offline. So it does with those of a connected collector that sends
+// no results.
 func (s *Server) RunCollectorSweep(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
@@ -513,7 +601,14 @@ func (s *Server) SweepCollectors(ctx context.Context) {
 		if !poller.RemoteType(c.Type) || c.Paused || c.DevPaused || c.Status == store.StatusUnknown {
 			continue
 		}
-		if s.hub.get(c.Collector) != nil || (c.Backup != 0 && s.hub.get(c.Backup) != nil) {
+		conn := s.hub.get(c.Collector)
+		if conn == nil && c.Backup != 0 {
+			conn = s.hub.get(c.Backup)
+		}
+		if conn != nil {
+			if conn.coll.silent(c, now) {
+				res = append(res, store.CheckResult{CheckID: c.ID, At: now, Status: store.StatusUnknown, Text: "the remote collector sends no results"})
+			}
 			continue
 		}
 		grace := time.Duration(2*c.IntervalS)*time.Second + time.Minute

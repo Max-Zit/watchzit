@@ -52,7 +52,7 @@ func TestSilentConnection(t *testing.T) {
 			Sample:  func(context.Context, []string) *proto.Report { return &proto.Report{} },
 			Events:  func(ctx context.Context) []proto.Event { return nil },
 			Collect: func(context.Context) *proto.Inventory { return &proto.Inventory{} }}
-		a.coll = newCollectorRun()
+		a.coll = newCollectorRun(quiet)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // the first report comes after 3 s
 		start := time.Now()
 		err = a.session(ctx)

@@ -118,6 +118,9 @@ type Disk struct {
 	FS    string `json:"fs,omitempty"`
 	Total uint64 `json:"total"`
 	Used  uint64 `json:"used"`
+	// NoAnswer: a network drive whose server is away (Total is 0 then, which
+	// consoles before 1.14 leave out)
+	NoAnswer bool `json:"no_answer,omitempty"`
 }
 
 // Net is a network interface; rates are per second since the last report

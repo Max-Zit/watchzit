@@ -86,6 +86,22 @@ func LoadPending(dir string) (EnrollData, bool) {
 	return d, err == nil
 }
 
+// EnrollPending finishes a stored enrollment; ok=false: there is none. A
+// code the server refused is not tried again.
+func EnrollPending(ctx context.Context, dir string) (c *Config, ok bool, err error) {
+	d, ok := LoadPending(dir)
+	if !ok {
+		return nil, false, nil
+	}
+	c, err = Enroll(ctx, dir, d)
+	var refused *RefusedError
+	if errors.As(err, &refused) && refused.Code {
+		_ = os.Remove(filepath.Join(dir, pendingFile))
+		return nil, true, fmt.Errorf("%w; enroll this computer again with a new code from the console", err)
+	}
+	return c, true, err
+}
+
 // Forget removes the enrollment (uninstall): configuration, key and a
 // pending enrollment. The log stays.
 func Forget(dir string) error {
@@ -132,7 +148,12 @@ var ErrPinMismatch = errors.New("server certificate does not match the pinned fi
 
 // RefusedError is a definitive refusal (wrong token, wrong server); trying
 // again with the same data does not help.
-type RefusedError struct{ Msg string }
+// Code: the server knows the code no more (expired, revoked or used up); a
+// wrong certificate or an address that is not allowed may still change.
+type RefusedError struct {
+	Msg  string
+	Code bool
+}
 
 func (e *RefusedError) Error() string { return "enrollment refused: " + e.Msg }
 
@@ -198,14 +219,15 @@ func Enroll(ctx context.Context, dir string, d EnrollData) (*Config, error) {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode != http.StatusOK {
 		var e proto.Error
-		msg := fmt.Sprintf("HTTP %d", resp.StatusCode)
+		msg, code := fmt.Sprintf("HTTP %d", resp.StatusCode), false
 		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
-			msg = e.Error
+			// a refused address gets 403 too, without an explanation
+			msg, code = e.Error, resp.StatusCode == http.StatusForbidden
 		}
 		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
 			return nil, fmt.Errorf("server error: %s", msg)
 		}
-		return nil, &RefusedError{Msg: msg}
+		return nil, &RefusedError{Msg: msg, Code: code}
 	}
 	var er proto.EnrollResponse
 	if err := json.Unmarshal(raw, &er); err != nil || er.AgentID == "" {
