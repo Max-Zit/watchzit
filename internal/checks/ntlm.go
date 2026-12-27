@@ -333,6 +333,9 @@ func (c *ntlmClient) unseal(sig, sealed []byte) ([]byte, error) {
 	if len(sig) != 16 {
 		return nil, errors.New("bad NTLM signature")
 	}
+	if c.recvSeal == nil { // the keys come with the sign-in
+		return nil, errors.New("the server sent an encrypted answer before the sign-in was finished")
+	}
 	msg := make([]byte, len(sealed))
 	c.recvSeal.XORKeyStream(msg, sealed)
 	want := c.mac(c.recvSign, c.recvSeal, c.recvSeq, msg)
