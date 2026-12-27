@@ -1026,8 +1026,17 @@ func (p *CheckParams) cleanSNMP(typ string) error {
 	return nil
 }
 
-// UpdateCheckParams lets the poller save what it learned (the root bridge,
-// a host key).
+// SetCheckHostKey saves the SSH host key a check saw first; false when the
+// check was changed while it ran (another host or port, or it has a key by
+// now). What a person saved meanwhile stays as it is.
+func (s *Store) SetCheckHostKey(ctx context.Context, ran *Check, key string) (bool, error) {
+	t, err := s.db.Exec(ctx, `UPDATE checks SET params=jsonb_set(params, '{host_key}', to_jsonb($2::text))
+		WHERE id=$1 AND COALESCE(params->>'host_key', '')='' AND COALESCE((params->>'port')::int, 0)=$3
+		AND EXISTS (SELECT 1 FROM devices d WHERE d.id=device_id AND d.address=$4)`, ran.ID, key, ran.Params.Port, ran.Address)
+	return t.RowsAffected() > 0, err
+}
+
+// UpdateCheckParams lets the poller save what it learned.
 func (s *Store) UpdateCheckParams(ctx context.Context, id int64, p CheckParams) error {
 	raw, _ := json.Marshal(p) // #nosec G117 -- params as loaded: Secret stays sealed
 	_, err := s.db.Exec(ctx, `UPDATE checks SET params=$2 WHERE id=$1`, id, raw)

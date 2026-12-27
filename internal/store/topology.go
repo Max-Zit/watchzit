@@ -162,6 +162,9 @@ func (s *Store) LoadTopology(ctx context.Context) (*Topology, error) {
 		t.Neighbours = append(t.Neighbours, n)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows, err = s.db.Query(ctx, `SELECT device_id, if_index, mac, vlan FROM topo_fdb`)
 	if err != nil {
 		return nil, err
@@ -175,6 +178,9 @@ func (s *Store) LoadTopology(ctx context.Context) (*Topology, error) {
 		t.FDB = append(t.FDB, f)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows, err = s.db.Query(ctx, `SELECT device_id, address, mac, if_index FROM topo_arp`)
 	if err != nil {
 		return nil, err
@@ -335,6 +341,9 @@ func autoBefore(ctx context.Context, tx pgx.Tx, mapID, seenLink, seenNode int64)
 		links[TopoLinkKey(a, ai, b, bi)] = true
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
 	rows, err = tx.Query(ctx, `SELECT id, device_id FROM map_nodes WHERE map_id=$1 AND auto AND id <= $2 AND device_id IS NOT NULL`, mapID, seenNode)
 	if err != nil {
 		return nil, nil, err

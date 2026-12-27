@@ -395,6 +395,9 @@ func (s *Store) SaveMapLayout(ctx context.Context, mapID int64, in *MapLayout) (
 		old[id] = true
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM map_links WHERE map_id=$1`, mapID); err != nil {
 		return nil, err
 	}

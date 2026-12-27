@@ -698,11 +698,9 @@ func (p *Poller) runService(ctx context.Context, c *store.Check, o *outcome, sam
 	}
 	r := checks.Run(ctx, c.Type, c.Params, t, time.Duration(c.Params.TimeoutMS)*time.Millisecond)
 	if r.HostKey != "" && p.store != nil && c.Params.HostKey == "" {
-		params := c.Params
-		params.HostKey = r.HostKey
-		if err := p.store.UpdateCheckParams(ctx, c.ID, params); err != nil {
+		if saved, err := p.store.SetCheckHostKey(ctx, c, r.HostKey); err != nil {
 			p.log.Warn("poller: host key not saved", "check", c.ID, "err", err)
-		} else {
+		} else if saved {
 			p.log.Info("poller: SSH host key accepted on first use", "check", c.ID, "device", c.Device, "key", r.HostKey)
 			p.Reload() // the next run checks the saved key
 		}
