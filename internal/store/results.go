@@ -39,12 +39,11 @@ func (s *Store) SaveResults(ctx context.Context, rs []CheckResult) ([]StatusChan
 		}
 	}
 	for _, x := range saved.details {
-		derr := s.saveSwitchDetail(ctx, x.dev, x.d)
-		if isDataErr(derr) {
+		// the results are stored: an error here would cost the caller their
+		// samples and change notices, and the next run reads the tables again
+		if derr := s.saveSwitchDetail(ctx, x.dev, x.d); derr != nil {
 			s.log.Error("the tables of a switch check cannot be stored", "device", x.dev, "err", derr)
-			continue
 		}
-		err = errors.Join(err, derr)
 	}
 	for id := range saved.devs {
 		err = errors.Join(err, s.RefreshDeviceStatus(ctx, id))
@@ -137,6 +136,9 @@ func cleanResults(rs []CheckResult) []CheckResult {
 	return out
 }
 
+// int4 keeps a number of a device within the integer columns.
+func int4(v int) int { return max(math.MinInt32, min(v, math.MaxInt32)) }
+
 // cleanText makes s valid UTF-8 without NUL.
 func cleanText(s string) string {
 	return strings.ReplaceAll(strings.ToValidUTF8(s, "?"), "\x00", "")
@@ -165,8 +167,16 @@ func again(tx func() error) error {
 // isDataErr reports the database refusing the data itself (a value it
 // cannot hold, a constraint, a size), not a lost connection or a timeout.
 func isDataErr(err error) bool {
+	if err == nil {
+		return false
+	}
 	var pe *pgconn.PgError
-	if !errors.As(err, &pe) || len(pe.Code) != 5 {
+	if !errors.As(err, &pe) {
+		// the driver refuses a value that does not fit the column before it
+		// sends anything (pgx has no type for this error)
+		return strings.Contains(err.Error(), "failed to encode args[")
+	}
+	if len(pe.Code) != 5 {
 		return false
 	}
 	switch pe.Code[:2] {

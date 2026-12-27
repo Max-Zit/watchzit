@@ -352,7 +352,7 @@ func (s *Store) setInterfaces(ctx context.Context, deviceID int64, ifs []Interfa
 	now := s.now()
 	for _, i := range ifs {
 		if _, err := tx.Exec(ctx, `INSERT INTO device_interfaces(device_id, if_index, name, alias, descr, if_type, speed_bps, mac, admin_up, oper_up, updated_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, deviceID, i.Index, truncate(i.Name, 200), truncate(i.Alias, 200), truncate(i.Descr, 300), i.Type, i.Speed, i.MAC, i.AdminUp, i.OperUp, now); err != nil {
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, deviceID, i.Index, truncate(i.Name, 200), truncate(i.Alias, 200), truncate(i.Descr, 300), int4(i.Type), i.Speed, i.MAC, i.AdminUp, i.OperUp, now); err != nil {
 			return err
 		}
 	}
