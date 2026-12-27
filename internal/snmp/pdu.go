@@ -3,6 +3,7 @@ package snmp
 import (
 	"encoding/hex"
 	"fmt"
+	"math"
 	"net/netip"
 	"strconv"
 	"unicode/utf8"
@@ -56,7 +57,7 @@ func (v Variable) Float() (float64, bool) {
 		return float64(v.Uint), true
 	case KindOctetString, KindOpaque:
 		f, err := strconv.ParseFloat(string(v.Bytes), 64)
-		return f, err == nil
+		return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) // "nan" and "inf" are no measured values
 	}
 	return 0, false
 }
@@ -165,6 +166,7 @@ type pdu struct {
 	errStat  int64 // or non-repeaters
 	errIndex int64 // or max-repetitions
 	vars     []Variable
+	size     int // of the whole message it came in
 }
 
 func (p *pdu) encode() []byte {

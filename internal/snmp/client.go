@@ -162,6 +162,7 @@ func (c *Client) request(ctx context.Context, p *pdu) (*pdu, error) {
 		if err != nil || r.reqID != p.reqID || r.typ != pduResponse {
 			return false
 		}
+		r.size = len(b)
 		resp = r
 		return true
 	})
@@ -250,6 +251,11 @@ func (c *Client) requestV3(ctx context.Context, p *pdu) (*pdu, error) {
 			}
 		}
 		if m.flags&0x02 != 0 {
+			// decrypted only when the user has a privacy key and the digest
+			// was right: any other such answer is not the device's
+			if v.PrivProto == PrivNone || !authed {
+				return nil, errors.New("snmp: unexpected encrypted answer")
+			}
 			if err := v.open(m, &e); err != nil {
 				return nil, err
 			}
@@ -286,6 +292,7 @@ func (c *Client) requestV3(ctx context.Context, p *pdu) (*pdu, error) {
 		if authed && (m.boots != e.boots || m.time > e.time+monoSeconds()-e.since+1) {
 			c.remember(engine{id: e.id, boots: m.boots, time: m.time, since: monoSeconds()})
 		}
+		m.pdu.size = len(m.raw)
 		return m.pdu, nil
 	}
 	return nil, errors.New("snmp: the device keeps rejecting the time window")
@@ -348,38 +355,44 @@ func (c *Client) Get(ctx context.Context, oids ...OID) ([]Variable, error) {
 	return out, nil
 }
 
-// next returns the variables following cur (GETBULK, or GETNEXT on v1).
-func (c *Client) next(ctx context.Context, cur OID, maxRep int) ([]Variable, error) {
+// next returns the variables following cur (GETBULK, or GETNEXT on v1) and
+// the size of the answer that held them.
+func (c *Client) next(ctx context.Context, cur OID, maxRep int) ([]Variable, int, error) {
 	if c.cfg.Version == 1 {
 		r, err := c.request(ctx, &pdu{typ: pduGetNext, vars: vars([]OID{cur})})
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if r.errStat == 2 {
-			return []Variable{{OID: cur, Kind: KindEndOfMibView}}, nil
+			return []Variable{{OID: cur, Kind: KindEndOfMibView}}, 0, nil
 		}
 		if r.errStat != 0 {
-			return nil, &ErrStatus{r.errStat, r.errIndex}
+			return nil, 0, &ErrStatus{r.errStat, r.errIndex}
 		}
-		return r.vars, nil
+		return r.vars, r.size, nil
 	}
 	r, err := c.request(ctx, &pdu{typ: pduGetBulk, errStat: 0, errIndex: int64(maxRep), vars: vars([]OID{cur})})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if r.errStat != 0 {
-		return nil, &ErrStatus{r.errStat, r.errIndex}
+		return nil, 0, &ErrStatus{r.errStat, r.errIndex}
 	}
-	return r.vars, nil
+	return r.vars, r.size, nil
 }
+
+// maxWalkBytes bounds the answers of one walk: the values point into them,
+// so whoever keeps the rows keeps them too. The largest real tables (the MAC
+// addresses of a core switch) take a few megabytes.
+const maxWalkBytes = 32 << 20
 
 // Walk calls fn for every variable under root, in order.
 func (c *Client) Walk(ctx context.Context, root OID, fn func(Variable) error) error {
 	cur := root
 	maxRep := c.cfg.MaxRepetitions
-	total := 0
+	total, size := 0, 0
 	for {
-		vs, err := c.next(ctx, cur, maxRep)
+		vs, n, err := c.next(ctx, cur, maxRep)
 		var es *ErrStatus
 		if errors.As(err, &es) && es.Status == 1 && maxRep > 1 { // tooBig
 			maxRep /= 2
@@ -390,6 +403,9 @@ func (c *Client) Walk(ctx context.Context, root OID, fn func(Variable) error) er
 		}
 		if len(vs) == 0 {
 			return nil
+		}
+		if size += n; size > maxWalkBytes {
+			return errors.New("snmp: the table is too large")
 		}
 		for _, v := range vs {
 			if v.Kind == KindEndOfMibView || !v.OID.HasPrefix(root) {
