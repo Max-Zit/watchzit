@@ -26,7 +26,7 @@ func (e *endless) Read(p []byte) (int, error) {
 				b = binary.BigEndian.AppendUint32(appendString(appendString(b, strings.Repeat("x", 900)), ""), 0)
 			}
 		}
-		if e.n > 2_000_000 {
+		if e.n > 2_000_000 || e.n > 2000 && e.names > 0 { // far above the limit
 			return 0, io.EOF
 		}
 		e.buf = append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...)
