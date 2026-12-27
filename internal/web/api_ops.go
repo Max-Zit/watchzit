@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -617,7 +618,7 @@ func (s *Server) backupForOp(ctx context.Context, b *store.DeviceBackup) (change
 		defer func() {
 			if p := recover(); p != nil {
 				safe.Log(s.log, "configuration backup", p)
-				ch <- answer{err: errors.New("internal error during the backup")}
+				ch <- answer{err: fmt.Errorf("internal error during the backup")}
 			}
 		}()
 		c, t, err := s.backupWhole(ctx, b, true)
