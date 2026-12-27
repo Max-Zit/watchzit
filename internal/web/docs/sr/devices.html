@@ -13,7 +13,7 @@
 
 
 <h2 id="discovery">Otkrivanje</h2>
-<p><a href="/discovery">Uređaji → Otkrivanje</a> pronalazi hostove mreže: dodajte opseg (npr. <code>192.168.1.0/24</code>, do /22, ili jednu adresu) i skenirajte ga sada, svaki dan ili svake nedelje. WatchZit pinguje svaku adresu, proba uobičajene portove (SSH, Telnet, web, RDP, WinBox, SMB, štampači, VNC), pita SNMP vašim SNMP profilima za ime, opis i proizvođača i traži DNS ime. Hostovi koji još nisu uređaji prikazuju se sa imenom, pretpostavljenom vrstom i onim što je odgovorilo; označite ih i kliknite <b>Dodaj kao uređaje</b> (po želji u grupu): svaki dobija ping proveru (ili TCP proveru kada je ping blokiran) i SNMP profil koji je odgovorio. <b>Sakrij</b> uklanja host sa spiska; skriveni hostovi mogu ponovo da se prikažu. Sa rasporedom se novi hostovi koji se pojave u mreži ovde sami prikazuju. Sa <a href="/docs/agents#collector">udaljenim kolektorima</a> izaberite koji skenira opseg: on skenira mrežu svoje lokacije.</p>
+<p><a href="/discovery">Uređaji → Otkrivanje</a> pronalazi hostove mreže: dodajte opseg (npr. <code>192.168.1.0/24</code>, do /22, ili jednu adresu) i skenirajte ga sada, svaki dan ili svake nedelje. WatchZit pinguje svaku adresu, proba uobičajene portove (SSH, Telnet, web, RDP, WinBox, SMB, štampači, VNC), pita SNMP vašim SNMP profilima za ime, opis i proizvođača i traži DNS ime. Hostovi koji još nisu uređaji prikazuju se sa imenom, pretpostavljenom vrstom i onim što je odgovorilo; označite ih i kliknite <b>Dodaj kao uređaje</b> (po želji u grupu): svaki dobija ping proveru (ili TCP proveru kada je ping blokiran) i SNMP profil koji je odgovorio. <b>Sakrij</b> uklanja host sa spiska; skriveni hostovi mogu ponovo da se prikažu. Sa rasporedom se novi hostovi koji se pojave u mreži ovde sami prikazuju. Sa <a href="/docs/agents#collector">udaljenim kolektorima</a> izaberite koji skenira opseg: on skenira mrežu svoje lokacije. Koje SNMP profile opseg isprobava bira administrator, jer njihove lozinke idu na svaku adresu u njemu. Ako se ništa ne izabere, konzola isprobava sve profile, a udaljeni kolektor samo profile uređaja koje nadzire.</p>
 <h2 id="capture">Topologija iz snimka</h2>
 <p>Administratori mogu da otpreme snimak mreže pod <b>Otkrivanje → Topologija iz snimka</b>: pcap ili pcapng fajl iz Wireshark-a, tcpdump-a ili dumpcap-a, do 200 MB. WatchZit ga čita sopstvenim parserom dok stiže i ne čuva fajl. Prikazuje svič i port na kome je snimljeno i druge uređaje koji se najavljuju (LLDP, CDP: ime, port, VLAN, adresa, platforma), hostove sa IP i MAC adresama i imenima (ARP, DHCP, mDNS, NetBIOS), spanning tree root bridge-ove (po VLAN-u za PVST+) i verovatni gateway. Više snimaka se sabira dok ne ispraznite listu. Označite hostove i kliknite <b>Dodaj izabrane hostove</b>: postaju uređaji sa ping proverom, po želji u grupi i na mapi, pored sviča na kome je snimano.</p>
 <p>Na mapi WatchZit crta samo ono što snimak pokazuje: stavku <b>Mesto snimanja</b> za mašinu na kojoj je snimano, povezanu sa svičem koji se tu najavio (veza nosi port i VLAN sviča); veze od mesta snimanja do ostalih LLDP ili CDP suseda, sa portom koji je svaki najavio; belešku <b>Spanning tree root</b> iznad sviča koji BPDU-ovi navode kao koren; i hostove ispod sviča, grupisane po VLAN-u, bez veza, jer snimak nikad ne kaže na kom je portu host (ni preslikani port to ne kaže). Susedi se pojavljuju na mapi kad su uređaji, pa i svič dodajte sa liste. Kad hostovi postanu uređaji, automatske veze mape (LLDP i MAC tabele preko SNMP-a) nacrtaju prave kablove.</p>
@@ -34,8 +34,8 @@
   <tr><td>Ping (ICMP)</td><td>Vreme odziva i gubitak paketa.</td></tr>
   <tr><td>TCP port</td><td>Da li port prima veze i koliko brzo.</td></tr>
   <tr><td>Mrežna putanja (traceroute)</td><td>Svaki ruter na putu do uređaja sa gubitkom i kašnjenjem, kao MTR, čuva se 30 dana, i kada se putanja promenila. Pogledajte <a href="#path">Mrežna putanja</a>.</td></tr>
-  <tr><td>Web stranica (HTTP)</td><td>Statusni kod, vreme odziva, tekst koji mora biti na stranici, dani do isteka sertifikata.</td></tr>
-  <tr><td>TLS sertifikat</td><td>Dani do isteka i da li mu se veruje (bilo koji TLS port, sa imenom servera za SNI).</td></tr>
+  <tr><td>Web stranica (HTTP)</td><td>Statusni kod, vreme odziva, tekst koji mora biti na stranici, dani do isteka sertifikata. Stranica koja se prekine pre kraja računa se kao da ne radi.</td></tr>
+  <tr><td>TLS sertifikat</td><td>Dani do isteka i da li mu se veruje (bilo koji TLS port, sa imenom servera za SNI). Kada je zadata samo IP adresa, ime u sertifikatu se ne proverava; to piše u rezultatu.</td></tr>
   <tr><td>DNS</td><td>Uređaj je DNS server: mora da odgovori na ime sa vrstom zapisa (A, AAAA, MX …) i, po želji, očekivanom vrednošću.</td></tr>
   <tr><td>PostgreSQL, MySQL / MariaDB</td><td>Prijava korisnikom za praćenje, verzija, broj konekcija, vreme odziva.</td></tr>
   <tr><td>MikroTik RouterOS (API)</td><td>Procesor, memorija, vreme rada i temperatura preko REST API-ja RouterOS-a 7.</td></tr>
@@ -47,7 +47,7 @@
   <tr><td>Port security, pristupne tačke (API); sat, spanning tree, port security, bežični kontroler (SNMP)</td><td>Vidi <a href="#switching">Spanning tree, port security i bežični kontroleri</a> i <a href="#clock">Sat i NTP</a>.</td></tr>
   <tr><td>SNMP</td><td>Dostupnost i vreme rada; interfejsi, procesor i skladišta koje pronađe otkrivanje; bilo koji numerički OID.</td></tr>
 </table>
-<p>Lozinke i tokeni provera se čuvaju šifrovani i više se ne prikazuju; kada menjate proveru, ostavite polje prazno da zadržite sačuvanu.</p>
+<p>Lozinke i tokeni provera se čuvaju šifrovani i više se ne prikazuju; kada menjate proveru, ostavite polje prazno da zadržite sačuvanu. Ne šalju se dalje kada stranica preusmeri na drugu adresu, a PostgreSQL lozinka se nikada ne šalje nešifrovano preko veze bez TLS-a.</p>
 
 <h2 id="snmp">SNMP</h2>
 <ol>
@@ -101,7 +101,7 @@
 <h2 id="config-backup">Backup konfiguracije</h2>
 <p>Operateri i administratori mogu da čuvaju konfiguraciju mrežnih uređaja: u odeljku <b>Backup konfiguracije</b> na uređaju izaberite način — <b>MikroTik RouterOS</b> (<code>/export terse show-sensitive</code>), <b>Cisco IOS</b> (<code>show running-config</code>), <b>FortiGate</b> (<code>show full-configuration</code>) ili sopstvenu komandu — i SSH korisnika, port i lozinku ili privatni ključ. Lozinka i ključ se čuvaju šifrovani. Koristite korisnika koji sme samo da čita.</p>
 <ul>
-  <li>Backup se pravi svake noći u 02:00 (vreme servera) i dugmetom <b>Napravi backup sada</b>. Nova verzija se čuva samo kada se konfiguracija promenila; čuva se poslednjih 50 verzija svakog uređaja.</li>
+  <li>Backup se pravi svake noći u 02:00 (vreme servera) i dugmetom <b>Napravi backup sada</b>. Nova verzija se čuva samo kada se konfiguracija promenila; čuva se poslednjih 50 verzija svakog uređaja. Konfiguracija koju uređaj nije poslao do kraja označena je kao <b>nepotpuna</b>: upisuje se u log, ne poredi se sa kasnijima i nikada ne istiskuje celu.</li>
   <li>SSH host ključ se čuva pri prvom backup-u i posle se proverava. Kada se promeni, backup ne uspeva; ako je to očekivano (novi uređaj ili firmware), koristite <b>Zaboravi host ključ</b>.</li>
   <li>Svaka verzija prikazuje izmene u odnosu na prethodnu (+ dodati, − uklonjeni redovi, uz <b>Cela konfiguracija</b> za sve) i može da se preuzme kao tekstualni fajl.</li>
   <li>Izmene i neuspesi se upisuju u log uređaja (tag <code>config-backup</code>), pa log okidač može da pošalje obaveštenje.</li>
@@ -113,8 +113,8 @@
 <h2 id="hypervisor">Hipervizori</h2>
 <p>Dodajte proveru <b>Hipervizor (vSphere, Proxmox VE)</b> uređaju ESXi hosta, vCenter-a ili Proxmox VE čvora (bilo koji čvor klastera čita ceo klaster). Dovoljan je korisnik koji sme samo da čita: uloga <b>Read-only</b> u vSphere-u, <b>PVEAuditor</b> na <code>/</code> u Proxmox VE — ili API token (<code>user@realm!name</code> kao korisnik i njegova tajna kao lozinka). Port ostavite prazan za 443 (vSphere) ili 8006 (Proxmox VE); uključite <b>Prihvati sertifikate kojima se ne veruje</b> za samopotpisani sertifikat koji oni podrazumevano imaju.</p>
 <ul>
-  <li>Svako pokretanje čuva procesor i memoriju svih hostova, mašine koje rade i ukupno, hostove u kvaru i koliko je pun najpuniji datastore; uz to dolaze okidači <b>Datastore almost full</b> (preko 90 %) i <b>Hypervisor host down</b>.</li>
-  <li>Stranica uređaja prikazuje hostove, svaku virtuelnu mašinu i kontejner (stanje, procesor, memorija, adresa, gostujući sistem) i datastore-ove. Gostujući sistemi i adrese se čitaju svakih deset minuta (Proxmox VE čita adrese preko QEMU guest agenta).</li>
+  <li>Svako pokretanje čuva procesor i memoriju svih hostova, mašine koje rade i ukupno, hostove u kvaru i koliko je pun najpuniji datastore; uz to dolaze okidači <b>Datastore skoro pun</b> (preko 90 %) i <b>Host hipervizora ne radi</b>.</li>
+  <li>Stranica uređaja prikazuje hostove, svaku virtuelnu mašinu i kontejner (stanje, procesor, memorija, adresa, gostujući sistem) i datastore-ove. Gostujući sistemi i adrese se čitaju svakih deset minuta (Proxmox VE čita adrese preko QEMU guest agenta). Za ove adrese korisniku je potrebna i privilegija <b>VM.Monitor</b> (Proxmox VE 9: <b>VM.GuestAgent.Audit</b>); stranica uređaja javlja kada ona nedostaje.</li>
   <li>Za <b>Hyper-V</b> i <b>Docker</b> nije potrebna provera: WatchZit agent na Windows hostu (sa Hyper-V) ili Linux hostu (sa Docker-om) javlja svoje mašine ili kontejnere svakih pet minuta.</li>
   <li>Na mapama kutija hipervizora može sama da prikaže te mašine (pogledajte uputstvo za mape).</li>
 </ul>
@@ -133,6 +133,6 @@
 <ul>
   <li>Stranica uređaja prikazuje putanju poslednjeg pokretanja, svaki hop u poslednja 24 sata i poslednjih deset promena sa hopovima pre i posle. Svako pokretanje se čuva 30 dana.</li>
   <li>Ruter koji odbacuje samo odgovore o sebi (mnogi ih ograničavaju), dok hopovi posle njega ništa ne gube, ne gubi saobraćaj; provera navodi hop od kojeg počinje gubitak koji se nastavlja do odredišta.</li>
-  <li>Vrednosti: vreme i gubitak do odredišta, broj hopova i <code>path_changed</code> (1 kada hop koji je odgovorio oba puta ima drugu adresu ili je odredište na drugom broju hopova). Uz nju dolazi okidač <b>Loss on the network path</b> (preko 20 % tokom 10 minuta); dodajte metrički okidač na <code>path_changed</code> da biste saznali za promene rute.</li>
+  <li>Vrednosti: vreme i gubitak do odredišta, broj hopova i <code>path_changed</code> (1 kada hop koji je odgovorio oba puta ima drugu adresu ili je odredište na drugom broju hopova). Uz nju dolazi okidač <b>Gubitak na mrežnoj putanji</b> (preko 20 % tokom 10 minuta); dodajte metrički okidač na <code>path_changed</code> da biste saznali za promene rute.</li>
   <li>Udaljeni kolektor prati putanju sa svoje lokacije: stavite proveru na uređaj koji kolektor pokreće da vidite putanju iz filijale.</li>
 </ul>

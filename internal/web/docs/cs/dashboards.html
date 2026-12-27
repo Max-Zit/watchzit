@@ -17,9 +17,9 @@
 <h2 id="reports">Zprávy o dostupnosti</h2>
 <p><a href="/reports">Zprávy</a> ukazují pro každé zařízení za posledních 7, 30 nebo 90 dní, tento nebo minulý měsíc:</p>
 <ul>
-  <li><b>Dostupnost</b> — podíl času, kdy zařízení nebylo nefunkční. Čas, kdy bylo nedostupné za nefunkčním zařízením, se počítá jako výpadek; čas <b>údržby</b> se ukazuje zvlášť a nepočítá se. Výpadek se počítá jednou, i když ho hlásí více spouštěčů. Zařízení, které nepokrývá žádný zapnutý spouštěč <i>Zařízení nefunguje</i>, místo toho ukazuje <b>Nesleduje se</b> (v CSV <code>not watched</code>): doba výpadku se nezaznamenává a nepočítá se do průměrů ani do SLA.</li>
+  <li><b>Dostupnost</b> — podíl času, kdy zařízení nebylo nefunkční. Čas, kdy bylo nedostupné za nefunkčním zařízením, se počítá jako výpadek; čas <b>údržby</b> se ukazuje zvlášť a nepočítá se. Výpadek se počítá jednou, i když ho hlásí více spouštěčů. Zařízení, které nepokrývá žádný zapnutý spouštěč <i>Zařízení nefunguje</i>, místo toho ukazuje <b>Nesleduje se</b> (v CSV <code>not watched</code>): doba výpadku se nezaznamenává a nepočítá se do průměrů ani do SLA. Z výpadku se jako údržba počítá jen část uvnitř okna údržby.</li>
   <li><b>Doba výpadku</b>, počet <b>problémů</b> a průměrná doba <b>pingu</b>.</li>
 </ul>
 <p>Stáhněte ji jako <b>CSV</b> pro tabulkový procesor nebo ji <b>vytiskněte či uložte jako PDF</b>.</p>
 <p><b>SLA:</b> zadejte skupině <b>cíl SLA</b> (např. 99,9 %) v části <a href="/groups">Skupiny</a>. Zpráva pak ukazuje <b>SLA podle skupin</b> — dostupnost všech jejích zařízení dohromady (vážená časem) oproti cíli, <b>splněno</b> nebo <b>nesplněno</b> — a obarví každé zařízení podle cíle jeho skupiny.</p>
-<p><b>E-mailem:</b> správci v části <b>Poslat e-mailem</b> nastaví, zda zpráva chodí každé pondělí (posledních 7 dní) nebo každého 1. v měsíci (minulý měsíc), pro všechna zařízení nebo skupinu, a na které adresy. Odesílá se v 07:00 času serveru s přiloženým CSV; <b>Poslat nyní</b> ji odešle hned.</p>
+<p><b>E-mailem:</b> správci v části <b>Poslat e-mailem</b> nastaví, zda zpráva chodí každé pondělí (posledních 7 dní) nebo každého 1. v měsíci (minulý měsíc), pro všechna zařízení nebo skupinu, a na které adresy. Odesílá se v 07:00 času serveru s přiloženým CSV; <b>Poslat nyní</b> ji odešle hned. Když ji nelze odeslat, zkouší se to znovu v následujících dnech.</p>

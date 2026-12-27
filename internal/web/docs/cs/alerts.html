@@ -30,7 +30,7 @@
 <p><a href="/problems">Problémy</a> uvádí, co je otevřené, od nejzávažnějších; číslo v nabídce počítá odeslané problémy (červené, když je některý kritický). Tlačítkem <b>Potvrdit</b> potvrďte problém s poznámkou, aby ostatní věděli, že se mu někdo věnuje. Vyřešené problémy zůstávají v historii jeden rok.</p>
 
 <h2 id="dependencies">Závislosti</h2>
-<p>Nastavte u zařízení <b>Závisí na</b> (například router pobočky). Když tento router nefunguje, zařízení za ním jsou jen <b>nedostupná</b>: jejich problémy se zaznamenají, ale neodešlou — dostanete jednu zprávu o routeru, ne padesát. Na mapách jsou taková zařízení šedá s přerušovaným obrysem místo červené a jejich panel uvádí, že problém je nad nimi.</p>
+<p>Nastavte u zařízení <b>Závisí na</b> (například router pobočky). Když tento router nefunguje, zařízení za ním jsou jen <b>nedostupná</b>: jejich problémy se zaznamenají, ale neodešlou — dostanete jednu zprávu o routeru, ne padesát. Na mapách jsou taková zařízení šedá s přerušovaným obrysem místo červené a jejich panel uvádí, že problém je nad nimi. Když se směrovač vrátí, zařízení za ním čekají na vlastní nový výsledek, než se cokoli odešle.</p>
 
 <p>Chcete-li je nastavit pro celou síť najednou, otevřete mapu a klikněte na <b>Závislosti</b>: podle kabelů od zařízení, na kterém síť visí (ve výchozím stavu router nebo firewall s nejvíce kabely; chcete-li, zvolte jiné), se každému zařízení nabídne to, které je před ním — switch závisí na routeru, přístupové body na switchi, virtuální stroje na svém serveru. Napájecí kabely, kabely HA a VXLAN se nepočítají. Zařízení bez závislosti jsou označená; ta, která už závisí na jiném zařízení, se zobrazí, ale označená nejsou. Klikněte na <b>Nastavit označené závislosti</b>.</p>
 
@@ -43,7 +43,7 @@
   <li><b>E-mailový server</b> — SMTP se STARTTLS, TLS nebo bez šifrování; heslo se ukládá zašifrovaně. Odešlete zkušební e-mail.</li>
   <li><b>Kanály</b> — příjemci e-mailu, <b>webhook</b> (JSON, podepsaný HMAC-SHA256 v <code>X-WatchZit-Signature</code>, když nastavíte klíč), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (token bota od @BotFather a ID chatu), <b>ntfy</b> (push na telefony přes ntfy.sh nebo váš vlastní server ntfy), <b>PagerDuty</b> (integrační klíč Events API v2; problémy otevírají a řeší incidenty), <b>SMS přes Twilio</b> (SID účtu, ověřovací token, odesílatel, telefonní čísla) nebo <b>SMS přes vlastní bránu</b> (libovolná adresa HTTP s <code>{text}</code> v místě zprávy). Každý kanál má nejnižší závažnost a může hlásit i vyřešení problémů.</li>
   <li><b>Jazyk</b> oznámení a <b>adresa konzole</b> pro odkazy v nich.</li>
-  <li><b>Neúspěšná doručení</b> se zkoušejí znovu po 30 sekundách, 2 minutách a 10 minutách; zprávy, které už odešly, se neposílají dvakrát. Kanál ukazuje poslední chybu; doručení, které selhalo pokaždé, se zapíše do <a href="/audit">Protokolu auditu</a>. Více než 50 problémů najednou odejde v několika zprávách po nejvýše 50.</li>
+  <li><b>Neúspěšná doručení</b> se zkoušejí znovu po 30 sekundách, 2 minutách a 10 minutách; zprávy, které už odešly, se neposílají dvakrát. Kanál ukazuje poslední chybu; doručení, které selhalo pokaždé, se zapíše do <a href="/audit">Protokolu auditu</a>. Více než 50 problémů najednou odejde v několika zprávách po nejvýše 50. Dosud neodeslané zprávy přežijí restart serveru až jeden den a „vyřešeno“ nikdy nedorazí dřív než příslušný problém.</li>
 </ul>
 
 <h2 id="escalation">Eskalace a pohotovost</h2>
@@ -58,7 +58,7 @@
 <h2 id="logs">Syslog a trapy SNMP</h2>
 <p>Zařízení mohou do WatchZit posílat své zprávy logů a trapy SNMP. Zapněte to v <a href="/settings/logs">Nastavení → Syslog a trapy</a>: ve výchozím stavu syslog na UDP 514 a trapy (SNMP v1 a v2c; na informy od zařízení ve WatchZitu se odpovídá) na UDP 162, volitelně jen trapy s danými komunitami, uchovávané 30 dní. Otevřete tyto porty ve firewallu serveru a nastavte na zařízeních WatchZit jako cíl, např. na MikroTiku <code>/system logging action set remote remote=&lt;server&gt;</code> a pravidlo logování s akcí <code>remote</code>, na FortiGate <code>config log syslogd setting</code>, na Linuxu řádek rsyslog <code>*.* @&lt;server&gt;:514</code>.</p>
 <ul>
-  <li><a href="/logs">Logy</a> uvádí zprávy od nejnovějších, s vyhledáváním, zařízením, zdrojem (syslog nebo trapy) a nejméně důležitou úrovní (0 emergency … 7 debug). Zpráva z adresy, která není zařízením, se zobrazí se svou adresou. Každá stránka zařízení má tlačítko <b>Logy</b>.</li>
+  <li><a href="/logs">Logy</a> uvádí zprávy od nejnovějších, s vyhledáváním, zařízením, zdrojem (syslog nebo trapy) a nejméně důležitou úrovní (0 emergency … 7 debug). Zpráva z adresy, která není zařízením, se zobrazí se svou adresou. Každá stránka zařízení má tlačítko <b>Logy</b>. Rozpoznají se i zařízení přidaná podle názvu; název se vyhledává každou minutu.</li>
   <li>Spouštěč druhu <b>Syslog zpráva nebo trap</b> otevře problém, když zpráva obsahuje text (nebo odpovídá regulárnímu výrazu mezi lomítky, např. <code>/link (down|failure)/</code>) na úrovni alespoň tak důležité jako zvolená. Problém zůstává otevřený, dokud takové zprávy přicházejí, a uzavře se, když žádná nepřišla po dobu spouštěče. Tyto problémy se ve zprávách nepočítají jako výpadek.</li>
 </ul>
 

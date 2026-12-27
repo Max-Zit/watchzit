@@ -30,7 +30,7 @@
 <p><a href="/problems">Problemi</a> prikazuje šta je otvoreno, najgore prvo; broj u meniju broji poslate probleme (crven kada je neki kritičan). <b>Potvrdite</b> problem uz napomenu da drugi znaju da neko radi na njemu. Rešeni problemi ostaju u istoriji godinu dana.</p>
 
 <h2 id="dependencies">Zavisnosti</h2>
-<p>Podesite <b>Zavisi od</b> na uređaju (na primer ruter filijale). Kada taj ruter ne radi, uređaji iza njega su samo <b>nedostupni</b>: njihovi problemi se beleže ali ne šalju — dobijate jednu poruku za ruter, a ne pedeset. Na mapama su takvi uređaji sivi sa isprekidanom ivicom umesto crveni, a njihov panel kaže da je problem iznad njih.</p>
+<p>Podesite <b>Zavisi od</b> na uređaju (na primer ruter filijale). Kada taj ruter ne radi, uređaji iza njega su samo <b>nedostupni</b>: njihovi problemi se beleže ali ne šalju — dobijate jednu poruku za ruter, a ne pedeset. Na mapama su takvi uređaji sivi sa isprekidanom ivicom umesto crveni, a njihov panel kaže da je problem iznad njih. Kada ruter ponovo proradi, za uređaje iza njega čeka se njihov novi rezultat pre nego što se bilo šta pošalje.</p>
 
 <p>Da ih podesite za celu mrežu odjednom, otvorite mapu i kliknite <b>Zavisnosti</b>: prateći kablove od uređaja na kome mreža visi (podrazumevano ruter ili firewall sa najviše kablova; po želji izaberite drugi), svakom uređaju se predlaže onaj pre njega — svič zavisi od rutera, pristupne tačke od sviča, virtuelne mašine od svog servera. Kablovi za napajanje, HA i VXLAN se ne računaju. Uređaji bez zavisnosti su označeni; oni koji već zavise od drugog uređaja su prikazani ali nisu označeni. Kliknite <b>Postavi označene zavisnosti</b>.</p>
 
@@ -43,7 +43,7 @@
   <li><b>Email server</b> — SMTP sa STARTTLS-om, TLS-om ili bez; lozinka se čuva šifrovana. Pošaljite probni email.</li>
   <li><b>Kanali</b> — email primaoci, <b>webhook</b> (JSON, potpisan HMAC-SHA256 u <code>X-WatchZit-Signature</code> kada podesite ključ), <b>Slack</b>, <b>Microsoft Teams</b>, <b>Discord</b>, <b>Telegram</b> (token bota od @BotFather i ID četa), <b>ntfy</b> (obaveštenja na telefon preko ntfy.sh ili vašeg ntfy servera), <b>PagerDuty</b> (integracioni ključ Events API v2; problemi otvaraju i zatvaraju incidente), <b>SMS preko Twilio-a</b> (account SID, auth token, pošiljalac, brojevi) ili <b>SMS preko vašeg gateway-a</b> (bilo koja HTTP adresa sa <code>{text}</code> na mestu poruke). Svaki kanal ima najnižu ozbiljnost i može da javlja i kada se problemi reše.</li>
   <li><b>Jezik</b> obaveštenja i <b>adresa konzole</b> za linkove u njima.</li>
-  <li><b>Neuspela slanja</b> se ponovo pokušavaju posle 30 sekundi, 2 minuta i 10 minuta; poruke koje su već otišle ne šalju se dvaput. Kanal prikazuje poslednju grešku; slanje koje nije uspelo nijednom beleži se u <a href="/audit">Dnevniku aktivnosti</a>. Više od 50 problema odjednom odlazi u nekoliko poruka od najviše 50.</li>
+  <li><b>Neuspela slanja</b> se ponovo pokušavaju posle 30 sekundi, 2 minuta i 10 minuta; poruke koje su već otišle ne šalju se dvaput. Kanal prikazuje poslednju grešku; slanje koje nije uspelo nijednom beleži se u <a href="/audit">Dnevniku aktivnosti</a>. Više od 50 problema odjednom odlazi u nekoliko poruka od najviše 50. Poruke koje još nisu poslate preživljavaju ponovno pokretanje servera do jednog dana, a „rešen” nikada ne stiže pre svog problema.</li>
 </ul>
 
 <h2 id="escalation">Eskalacija i dežurstvo</h2>
@@ -58,7 +58,7 @@
 <h2 id="logs">Syslog i SNMP trapovi</h2>
 <p>Uređaji mogu da šalju svoje log poruke i SNMP trapove WatchZit-u. Uključite to pod <a href="/settings/logs">Podešavanja → Syslog i trapovi</a>: syslog na UDP 514 i trapove (SNMP v1 i v2c; na inform poruke uređaja iz WatchZit-a se odgovara) na UDP 162 podrazumevano, po želji samo trapove sa zadatim community vrednostima, čuvaju se 30 dana. Otvorite ove portove u firewall-u servera i na uređajima podesite WatchZit kao odredište, npr. na MikroTik-u <code>/system logging action set remote remote=&lt;server&gt;</code> i pravilo logovanja sa akcijom <code>remote</code>, na FortiGate-u <code>config log syslogd setting</code>, na Linux-u rsyslog red <code>*.* @&lt;server&gt;:514</code>.</p>
 <ul>
-  <li><a href="/logs">Logovi</a> prikazuju poruke, najnovije prve, sa pretragom, uređajem, izvorom (syslog ili trapovi) i najmanje važnim nivoom (0 hitno … 7 otklanjanje grešaka). Poruka sa adrese koja nije uređaj prikazuje se sa svojom adresom. Svaka stranica uređaja ima dugme <b>Logovi</b>.</li>
+  <li><a href="/logs">Logovi</a> prikazuju poruke, najnovije prve, sa pretragom, uređajem, izvorom (syslog ili trapovi) i najmanje važnim nivoom (0 hitno … 7 otklanjanje grešaka). Poruka sa adrese koja nije uređaj prikazuje se sa svojom adresom. Svaka stranica uređaja ima dugme <b>Logovi</b>. Prepoznaju se i uređaji dodati po imenu; ime se razrešava svakog minuta.</li>
   <li>Okidač vrste <b>Syslog poruka ili trap</b> otvara problem kada poruka sadrži tekst (ili odgovara regularnom izrazu između kosih crta, npr. <code>/link (down|failure)/</code>) na nivou bar toliko važnom koliko je izabrano. Problem ostaje otvoren dok takve poruke stižu i zatvara se kada nijedna nije stigla tokom vremena okidača. Ovi problemi se ne računaju kao vreme bez rada u izveštajima.</li>
 </ul>
 

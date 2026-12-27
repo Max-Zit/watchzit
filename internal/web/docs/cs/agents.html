@@ -8,6 +8,7 @@
 <p>Stáhněte MSI ze stránky Agenti a nainstalujte ho; vyžádá si kód. Na mnoha počítačích ho instalujte potichu (GPO, Intune, skript):</p>
 <pre>msiexec /i watchzit-agent-x64.msi ENROLLCODE="WZ1-…" /qn</pre>
 <p>Agent běží jako služba <b>WatchZitAgent</b>.</p>
+<p>Chcete-li nainstalovaného agenta znovu zaregistrovat, spusťte jako správce <code>watchzit-agent enroll --force --code "WZ1-…"</code>; opětovné spuštění téhož MSI to neudělá.</p>
 
 <h2 id="linux">Linux</h2>
 <p>Stránka Agenti ukazuje příkaz, který stáhne agenta z portu agentů, ověří jeho SHA-256 a nainstaluje ho s kódem (služba systemd <code>watchzit-agent</code>):</p>
@@ -19,7 +20,7 @@ sudo systemctl start watchzit-agent</pre>
 
 <h2 id="what">Co agent hlásí</h2>
 <ul>
-  <li>Zatížení <b>CPU</b> (a na Linuxu průměrné zatížení), <b>paměť</b> a swap, každý <b>disk</b>, každé <b>síťové rozhraní</b> s provozem — samy se z nich stanou kontroly s grafy.</li>
+  <li>Zatížení <b>CPU</b> (a na Linuxu průměrné zatížení), <b>paměť</b> a swap, každý <b>disk</b>, každé <b>síťové rozhraní</b> s provozem — samy se z nich stanou kontroly s grafy. Síťový disk (NFS, SMB), jehož server neodpovídá, se hlásí jako nefunkční.</li>
   <li><b>Inventář</b>: operační systém, model CPU, paměť, výrobce, model, sériové číslo, adresy, služby.</li>
   <li>Stroje <b>Hyper-V</b> (Windows) a kontejnery <b>Docker</b> (Linux), každých pět minut, s jejich stavem, CPU, pamětí a adresami; zobrazují se na stránce zařízení a v polích hypervizorů na mapách.</li>
   <li><b>Sledované služby</b>: zvolte je na stránce zařízení v části <b>Sledovat služby</b>; služba, která se zastaví, otevře problém.</li>
@@ -35,7 +36,7 @@ sudo systemctl start watchzit-agent</pre>
 
 <h2 id="collector">Vzdálené kolektory</h2>
 <p>Zařízení v jiné síti — na pobočce, u zákazníka za NAT, v uzavřené správcovské VLAN — často z konzole dosažitelné není. Nainstalujte agenta na libovolný počítač v té síti (Linux nebo Windows; stačí malý virtuální stroj nebo počítač třídy Raspberry Pi) a klikněte na <b>Použít jako vzdálený kolektor</b> v části Agent na stránce jeho zařízení. Pak ho zvolte v poli <b>Sledováno z</b> u zařízení této sítě (nebo pro mnoho najednou v seznamu zařízení v <b>Změnit vybrané</b>). Kolektor dostane jejich kontroly — ping, TCP, SNMP, webové stránky a scénáře, certifikáty, DNS, databáze, RouterOS, JSON API — s potřebnými hesly a nastavením SNMP, spouští je v jejich intervalech a výsledky posílá přes vlastní šifrované spojení. V lokalitě nepotřebuje žádný otevřený port a nemá vlastní webové rozhraní; vše se nastavuje v konzoli.</p>
-<p>Když je spojení s konzolí přerušeno, kolektor kontroly dál spouští; výsledky (až za jeden den, nejnovějších 200 000) na něm čekají a dorazí, jakmile se spojení obnoví, takže v grafech nevznikne mezera. Kontroly jeho zařízení mezitím ukazují <b>neznámý</b> místo nefunguje (v lokalitě může být vše v pořádku) a kontrola agenta kolektoru otevře problém. Uchované výsledky nepřežijí restart kolektoru: své kontroly si pak znovu načte z konzole. Zařízení, které při přerušení spojení nefungovalo, zůstává nefunkční, dokud některá z jeho kontrol znovu neodpoví.</p>
+<p>Když je spojení s konzolí přerušeno, kolektor kontroly dál spouští; výsledky (až za jeden den, nejnovějších 200 000) na něm čekají a dorazí, jakmile se spojení obnoví, takže v grafech nevznikne mezera. Kontroly jeho zařízení mezitím ukazují <b>neznámý</b> místo nefunguje (v lokalitě může být vše v pořádku) a kontrola agenta kolektoru otevře problém. Uchované výsledky nepřežijí restart kolektoru: své kontroly si pak znovu načte z konzole. Zařízení, které při přerušení spojení nefungovalo, zůstává nefunkční, dokud některá z jeho kontrol znovu neodpoví. Když připojený kolektor nějakou dobu neposílá výsledky, i kontroly jeho zařízení ukazují neznámý.</p>
 <p><b>Záložní kolektor:</b> nainstalujte agenta na druhý počítač v lokalitě, také z něj udělejte kolektor a zvolte ho jako <b>Záložní</b> vedle <b>Sledováno z</b> (nebo pro mnoho zařízení v seznamu zařízení v <b>Změnit vybrané → Záložní kolektor</b>). Dokud je první offline, spouští jejich kontroly záložní; když se první vrátí, znovu je převezme.</p>
 <p><b>Zjišťování a SNMP:</b> v <a href="/discovery">Zařízení → Zjišťování</a> zvolte kolektor vedle nového rozsahu: prohledá tuto síť své lokality a zařízení, která z ní přidáte, jsou sledována z něj. Zjišťování SNMP na stránce zařízení a čtení údajů, rozhraní a VLAN také probíhá přes kolektor. Kontroly hypervizorů zůstávají u konzole. <b>Přestat sbírat</b> vrátí zařízení konzoli.</p>
 

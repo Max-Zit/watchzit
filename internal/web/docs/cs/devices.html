@@ -13,7 +13,7 @@
 
 
 <h2 id="discovery">Zjišťování</h2>
-<p><a href="/discovery">Zařízení → Zjišťování</a> najde hostitele v síti: přidejte rozsah (např. <code>192.168.1.0/24</code>, nejvýše /22, nebo jednu adresu) a prohledejte ho hned, denně nebo týdně. WatchZit pingne každou adresu, zkusí běžné porty (SSH, Telnet, web, RDP, WinBox, SMB, tiskárny, VNC), zeptá se přes SNMP s vašimi profily SNMP na název, popis a výrobce a vyhledá název v DNS. Hostitelé, kteří ještě nejsou zařízeními, se zobrazí s názvem, odhadnutým druhem a tím, co odpovědělo; označte je a klikněte na <b>Přidat jako zařízení</b> (volitelně do skupiny): každé dostane kontrolu ping (nebo kontrolu TCP, když je ping blokován) a profil SNMP, který odpověděl. <b>Skrýt</b> vyřadí hostitele ze seznamu; skryté hostitele lze znovu zobrazit. S nastaveným plánem se zde noví hostitelé, kteří se v síti objeví, zobrazí sami. Máte-li <a href="/docs/agents#collector">vzdálené kolektory</a>, zvolte, který z nich rozsah prohledává: prohledá síť své vlastní lokality.</p>
+<p><a href="/discovery">Zařízení → Zjišťování</a> najde hostitele v síti: přidejte rozsah (např. <code>192.168.1.0/24</code>, nejvýše /22, nebo jednu adresu) a prohledejte ho hned, denně nebo týdně. WatchZit pingne každou adresu, zkusí běžné porty (SSH, Telnet, web, RDP, WinBox, SMB, tiskárny, VNC), zeptá se přes SNMP s vašimi profily SNMP na název, popis a výrobce a vyhledá název v DNS. Hostitelé, kteří ještě nejsou zařízeními, se zobrazí s názvem, odhadnutým druhem a tím, co odpovědělo; označte je a klikněte na <b>Přidat jako zařízení</b> (volitelně do skupiny): každé dostane kontrolu ping (nebo kontrolu TCP, když je ping blokován) a profil SNMP, který odpověděl. <b>Skrýt</b> vyřadí hostitele ze seznamu; skryté hostitele lze znovu zobrazit. S nastaveným plánem se zde noví hostitelé, kteří se v síti objeví, zobrazí sami. Máte-li <a href="/docs/agents#collector">vzdálené kolektory</a>, zvolte, který z nich rozsah prohledává: prohledá síť své vlastní lokality. Správci volí, které profily SNMP rozsah zkouší, protože jejich hesla jdou na každou jeho adresu. Bez volby konzole zkouší všechny profily, vzdálený kolektor jen profily zařízení, která sleduje.</p>
 <h2 id="capture">Topologie ze záznamu</h2>
 <p>Administrátoři mohou nahrát záznam sítě v <b>Zjišťování → Topologie ze záznamu</b>: soubor pcap nebo pcapng z Wiresharku, tcpdump nebo dumpcap, až 200 MB. WatchZit ho čte vlastním parserem za běhu nahrávání a soubor neuchovává. Ukáže přepínač a port, na kterém záznam vznikl, a další zařízení, která se ohlašují (LLDP, CDP: jméno, port, VLAN, adresa, platforma), hostitele s adresami IP a MAC a jmény (ARP, DHCP, mDNS, NetBIOS), kořenové mosty spanning tree (u PVST+ po VLAN) a pravděpodobnou bránu. Více záznamů se sčítá, dokud seznam nevyprázdníte. Zaškrtněte hostitele a klikněte na <b>Přidat vybrané hostitele</b>: stanou se zařízeními s kontrolou ping, volitelně ve skupině a na mapě vedle přepínače, na kterém záznam vznikl.</p>
 <p>Na mapě WatchZit kreslí jen to, co záznam ukazuje: položku <b>Místo záznamu</b> pro počítač, na kterém záznam vznikl, spojenou s přepínačem, který se tam ohlásil (spojení nese port a VLAN přepínače); spojení z místa záznamu k ostatním sousedům LLDP nebo CDP s portem, který každý ohlásil; poznámku <b>Kořen spanning tree</b> nad přepínačem, který BPDU uvádějí jako kořen; a hostitele pod přepínačem, seskupené podle VLAN, bez spojení, protože záznam nikdy neřekne, na kterém portu hostitel je (ani zrcadlený port to neřekne). Sousedé se na mapě objeví, když jsou zařízeními, proto ze seznamu přidejte i přepínač. Jakmile jsou hostitelé zařízeními, automatická spojení mapy (LLDP a tabulky MAC přes SNMP) nakreslí skutečné kabely.</p>
@@ -34,8 +34,8 @@
   <tr><td>Ping (ICMP)</td><td>Dobu odezvy a ztrátu paketů.</td></tr>
   <tr><td>Port TCP</td><td>Zda port přijímá spojení a jak rychle.</td></tr>
   <tr><td>Síťová cesta (traceroute)</td><td>Každý směrovač na cestě k zařízení s jeho ztrátou a zpožděním, jako MTR, uchováno 30 dní, a kdy se cesta změnila. Viz <a href="#path">Síťová cesta</a>.</td></tr>
-  <tr><td>Webová stránka (HTTP)</td><td>Stavový kód, dobu odezvy, text, který musí být na stránce, dny do vypršení certifikátu.</td></tr>
-  <tr><td>Certifikát TLS</td><td>Dny do vypršení a zda je důvěryhodný (libovolný port TLS, s názvem serveru pro SNI).</td></tr>
+  <tr><td>Webová stránka (HTTP)</td><td>Stavový kód, dobu odezvy, text, který musí být na stránce, dny do vypršení certifikátu. Stránka, jejíž přenos skončí před koncem, se počítá jako nefunkční.</td></tr>
+  <tr><td>Certifikát TLS</td><td>Dny do vypršení a zda je důvěryhodný (libovolný port TLS, s názvem serveru pro SNI). Když je zadána jen IP adresa, název v certifikátu se nekontroluje; výsledek to uvádí.</td></tr>
   <tr><td>DNS</td><td>Zařízení je server DNS: musí odpovědět na název s typem záznamu (A, AAAA, MX …) a volitelně s očekávanou hodnotou.</td></tr>
   <tr><td>PostgreSQL, MySQL / MariaDB</td><td>Přihlášení monitorovacím uživatelem, verzi, počet spojení, dobu odezvy.</td></tr>
   <tr><td>MikroTik RouterOS (API)</td><td>CPU, paměť, dobu provozu a teplotu přes REST API RouterOS 7.</td></tr>
@@ -47,7 +47,7 @@
   <tr><td>Zabezpečení portů, přístupové body (API); hodiny, spanning tree, zabezpečení portů, bezdrátový kontrolér (SNMP)</td><td>Viz <a href="#switching">Spanning tree, zabezpečení portů a bezdrátové kontroléry</a> a <a href="#clock">Hodiny a NTP</a>.</td></tr>
   <tr><td>SNMP</td><td>Dostupnost a dobu provozu; rozhraní, CPU a úložiště nalezená zjišťováním; libovolný číselný OID.</td></tr>
 </table>
-<p>Hesla a tokeny kontrol se ukládají zašifrovaně a už nikdy se nezobrazí; když kontrolu upravujete, nechte pole prázdné a uložená hodnota zůstane.</p>
+<p>Hesla a tokeny kontrol se ukládají zašifrovaně a už nikdy se nezobrazí; když kontrolu upravujete, nechte pole prázdné a uložená hodnota zůstane. Neposílají se dál, když stránka přesměruje na jinou adresu, a heslo PostgreSQL se nikdy neposílá jako prostý text přes spojení bez TLS.</p>
 
 <h2 id="snmp">SNMP</h2>
 <ol>
@@ -101,7 +101,7 @@
 <h2 id="config-backup">Zálohy konfigurace</h2>
 <p>Operátoři a správci mohou uchovávat konfiguraci síťových zařízení: v části <b>Zálohy konfigurace</b> zařízení zvolte metodu — <b>MikroTik RouterOS</b> (<code>/export terse show-sensitive</code>), <b>Cisco IOS</b> (<code>show running-config</code>), <b>FortiGate</b> (<code>show full-configuration</code>) nebo vlastní příkaz — a uživatele SSH, port a heslo nebo soukromý klíč. Heslo a klíč se ukládají zašifrovaně. Použijte uživatele, který smí jen číst.</p>
 <ul>
-  <li>Zálohy běží každou noc ve 02:00 (čas serveru) a tlačítkem <b>Zálohovat nyní</b>. Nová verze se uloží jen tehdy, když se konfigurace změnila; uchovává se posledních 50 verzí každého zařízení.</li>
+  <li>Zálohy běží každou noc ve 02:00 (čas serveru) a tlačítkem <b>Zálohovat nyní</b>. Nová verze se uloží jen tehdy, když se konfigurace změnila; uchovává se posledních 50 verzí každého zařízení. Konfigurace, kterou zařízení neposlalo až do konce, se označí jako <b>neúplná</b>: zapíše se do logu, neporovnává se s pozdějšími a nikdy nevytlačí úplnou.</li>
   <li>Klíč hostitele SSH se uloží při první záloze a poté se kontroluje. Když se změní, záloha selže; pokud to bylo očekávané (nové zařízení nebo firmware), použijte <b>Zapomenout klíč hostitele</b>.</li>
   <li>Každá verze ukazuje změny oproti předchozí (+ přidané, − odebrané řádky, <b>Celá konfigurace</b> zobrazí vše) a lze ji stáhnout jako textový soubor.</li>
   <li>Změny a chyby se zapisují do logu zařízení (štítek <code>config-backup</code>), takže na ně může upozornit spouštěč logů.</li>
@@ -114,7 +114,7 @@
 <p>Přidejte kontrolu <b>Hypervisor (vSphere, Proxmox VE)</b> k zařízení hostitele ESXi, vCenteru nebo uzlu Proxmox VE (libovolný uzel clusteru čte celý cluster). Stačí uživatel, který smí jen číst: role <b>Read-only</b> ve vSphere, <b>PVEAuditor</b> na <code>/</code> v Proxmox VE — nebo API token (<code>user@realm!name</code> jako uživatel a jeho tajný klíč jako heslo). Port nechte prázdný pro 443 (vSphere) nebo 8006 (Proxmox VE); zaškrtněte <b>Přijímat nedůvěryhodné certifikáty</b> pro certifikát podepsaný sám sebou, který mají ve výchozím stavu.</p>
 <ul>
   <li>Každé spuštění uloží CPU a paměť všech hostitelů, počet běžících a všech strojů, nefunkční hostitele a zaplnění nejplnějšího úložiště dat; spolu s ní přicházejí spouštěče <b>Úložiště dat téměř plné</b> (přes 90 %) a <b>Hostitel hypervizoru nefunguje</b>.</li>
-  <li>Stránka zařízení uvádí hostitele, každý virtuální stroj a kontejner (stav, CPU, paměť, adresa, hostovaný systém) a úložiště dat. Hostované systémy a adresy se čtou každých deset minut (Proxmox VE čte adresy přes hostovaného agenta QEMU).</li>
+  <li>Stránka zařízení uvádí hostitele, každý virtuální stroj a kontejner (stav, CPU, paměť, adresa, hostovaný systém) a úložiště dat. Hostované systémy a adresy se čtou každých deset minut (Proxmox VE čte adresy přes hostovaného agenta QEMU). Pro tyto adresy potřebuje uživatel také oprávnění <b>VM.Monitor</b> (Proxmox VE 9: <b>VM.GuestAgent.Audit</b>); stránka zařízení uvádí, když chybí.</li>
   <li><b>Hyper-V</b> a <b>Docker</b> žádnou kontrolu nepotřebují: agent WatchZit na hostiteli Windows (s Hyper-V) nebo na hostiteli Linux (s Dockerem) hlásí své stroje nebo kontejnery každých pět minut.</li>
   <li>Na mapách může pole hypervizoru tyto stroje zobrazit samo (viz průvodce mapami).</li>
 </ul>
@@ -133,6 +133,6 @@
 <ul>
   <li>Stránka zařízení ukazuje cestu posledního běhu, každý skok za posledních 24 hodin a posledních deset změn se skoky před a po. Každý běh se uchovává 30 dní.</li>
   <li>Směrovač, který zahazuje jen odpovědi o sobě (mnohé je omezují), zatímco skoky po něm nic neztrácejí, neztrácí provoz; kontrola uvede skok, od kterého začíná ztráta pokračující až do cíle.</li>
-  <li>Hodnoty: čas a ztráta do cíle, počet skoků a <code>path_changed</code> (1, když skok, který odpověděl v obou bězích, má jinou adresu nebo je cíl v jiném počtu skoků). Je k ní spouštěč <b>Loss on the network path</b> (přes 20 % po 10 minut); přidejte metrický spouštěč na <code>path_changed</code>, abyste se dozvěděli o změnách trasy.</li>
+  <li>Hodnoty: čas a ztráta do cíle, počet skoků a <code>path_changed</code> (1, když skok, který odpověděl v obou bězích, má jinou adresu nebo je cíl v jiném počtu skoků). Je k ní spouštěč <b>Ztráta na síťové cestě</b> (přes 20 % po 10 minut); přidejte metrický spouštěč na <code>path_changed</code>, abyste se dozvěděli o změnách trasy.</li>
   <li>Vzdálený kolektor sleduje cestu ze svého místa: dejte kontrolu na zařízení, které kolektor spouští, abyste viděli cestu z pobočky.</li>
 </ul>
