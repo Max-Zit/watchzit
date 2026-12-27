@@ -156,6 +156,10 @@ func (d *DB) Run(ctx context.Context) {
 // rollups and removes data past its retention.
 func (d *DB) Maintain(ctx context.Context) error {
 	now := d.now().UTC()
+	hold, err := d.checkClock(ctx, now)
+	if err != nil {
+		return err
+	}
 	if err := d.partitions(ctx, now); err != nil {
 		return err
 	}
@@ -165,7 +169,60 @@ func (d *DB) Maintain(ctx context.Context) error {
 	if err := d.rollup(ctx, now, tier1h); err != nil {
 		return fmt.Errorf("hourly rollup: %w", err)
 	}
+	if err := d.rollupLate(ctx, now); err != nil {
+		return fmt.Errorf("rollup of late samples: %w", err)
+	}
+	if hold {
+		return nil
+	}
 	return d.expire(ctx, now)
+}
+
+const (
+	clockJump = 48 * time.Hour     // a longer time since the last run: stopped, or a wrong clock
+	clockHold = 7 * 24 * time.Hour // how long nothing expires after that
+)
+
+// checkClock compares the clock with the last run (the first time: with the
+// newest packed samples). After a jump ahead nothing expires for a week
+// (hold): a clock that is wrong would delete all data, and it is usually
+// set right long before that. A server that was only switched off keeps its
+// oldest data a week longer.
+func (d *DB) checkClock(ctx context.Context, now time.Time) (hold bool, err error) {
+	last, ok, err := getMark(ctx, d.pool, "clock")
+	if err == nil && !ok {
+		last, ok, err = getMark(ctx, d.pool, "raw")
+	}
+	if err != nil {
+		return false, err
+	}
+	until, holding, err := getMark(ctx, d.pool, "hold")
+	if err != nil {
+		return false, err
+	}
+	err = d.withTx(ctx, func(tx pgx.Tx) error {
+		switch {
+		case ok && now.Sub(last) > clockJump:
+			d.log.Warn("the clock is far ahead of the last run: no metric data expires for a week", "last run", last, "now", now)
+			until, holding = now.Add(clockHold), true
+			if err := setMark(ctx, tx, "hold", until); err != nil {
+				return err
+			}
+		case holding && (now.After(until) || until.Sub(now) > clockHold): // over, or the clock was set back
+			holding = false
+			if _, err := tx.Exec(ctx, `DELETE FROM tsdb_marks WHERE kind='hold'`); err != nil {
+				return err
+			}
+		}
+		// what was finished under a clock that ran ahead is not finished yet
+		for kind, end := range map[string]time.Time{"raw": now.Truncate(time.Hour), "5m": dayStart(now), "1h": monthStart(now)} {
+			if _, err := tx.Exec(ctx, `UPDATE tsdb_marks SET upto=$2 WHERE kind=$1 AND upto > $3`, kind, end, now.Add(clockJump)); err != nil {
+				return err
+			}
+		}
+		return setMark(ctx, tx, "clock", now)
+	})
+	return holding, err
 }
 
 // partitions makes the coming hour partitions and packs the closed ones. Both
@@ -287,6 +344,11 @@ func (d *DB) compact(ctx context.Context, now time.Time) error {
 func (d *DB) compactHour(ctx context.Context, h time.Time, advance bool) error {
 	return d.withTx(ctx, func(tx pgx.Tx) error {
 		end := h.Add(time.Hour)
+		// writers wait, so no sample comes between the read and the removal
+		// (readers go on)
+		if _, err := tx.Exec(ctx, `LOCK TABLE samples_hot IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT series_id, ts, value FROM samples_hot WHERE ts >= $1 AND ts < $2 ORDER BY series_id, ts`, h, end)
 		if err != nil {
 			return err
@@ -369,7 +431,10 @@ func (d *DB) compactHour(ctx context.Context, h time.Time, advance bool) error {
 			return err
 		}
 		if !advance {
-			return nil
+			// the 5-minute summary of a closed day lacks these samples
+			_, err := tx.Exec(ctx, `INSERT INTO tsdb_late(day, series_id) SELECT $1, unnest($2::int[])
+				WHERE EXISTS (SELECT 1 FROM tsdb_marks WHERE kind='5m' AND upto > $1) ON CONFLICT DO NOTHING`, dayStart(h), order)
+			return err
 		}
 		return setMark(ctx, tx, "raw", end)
 	})
@@ -459,47 +524,173 @@ func (d *DB) rollup(ctx context.Context, now time.Time, t tier) error {
 
 func (d *DB) rollupPeriod(ctx context.Context, t tier, from, to time.Time) error {
 	return d.withTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT series_id, block FROM `+t.src+` WHERE `+t.srcKey+` >= $1 AND `+t.srcKey+` < $2 ORDER BY series_id, `+t.srcKey, from, to)
+		out, err := summaries(ctx, tx, t, from, to, nil)
 		if err != nil {
-			return err
-		}
-		var out [][]any
-		var cur int32 = -1
-		var pts []Agg
-		emit := func() {
-			if cur >= 0 && len(pts) > 0 {
-				out = append(out, []any{cur, from, encodeAggs(Downsample(pts, t.step))})
-			}
-			pts = pts[:0]
-		}
-		for rows.Next() {
-			var id int32
-			var b []byte
-			if err := rows.Scan(&id, &b); err != nil {
-				rows.Close()
-				return err
-			}
-			if id != cur {
-				emit()
-				cur = id
-			}
-			a, err := decodeAggs(b)
-			if err != nil {
-				continue
-			}
-			pts = append(pts, a...)
-		}
-		emit()
-		rows.Close()
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM `+t.table+` WHERE `+t.keyCol+`=$1`, from); err != nil {
 			return err
 		}
-		_, err = tx.CopyFrom(ctx, pgx.Identifier{t.table}, []string{"series_id", t.keyCol, "block"}, pgx.CopyFromRows(out))
-		return err
+		return copySummaries(ctx, tx, t, from, out)
 	})
+}
+
+// summary is the coarser data of a series in a period.
+type summary struct {
+	series int32
+	pts    []Agg
+}
+
+// samples is how many raw samples points stand for.
+func samples(pts []Agg) (n float64) {
+	for _, p := range pts {
+		n += p.N
+	}
+	return n
+}
+
+// summaries works a period out from the finer data (nil: of all series).
+func summaries(ctx context.Context, tx pgx.Tx, t tier, from, to time.Time, series []int32) ([]summary, error) {
+	rows, err := tx.Query(ctx, `SELECT series_id, block FROM `+t.src+` WHERE `+t.srcKey+` >= $1 AND `+t.srcKey+` < $2 AND ($3::int[] IS NULL OR series_id = ANY($3))
+		ORDER BY series_id, `+t.srcKey, from, to, series)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []summary
+	var cur int32 = -1
+	var pts []Agg
+	emit := func() {
+		if cur >= 0 && len(pts) > 0 {
+			out = append(out, summary{cur, Downsample(pts, t.step)})
+		}
+		pts = pts[:0]
+	}
+	for rows.Next() {
+		var id int32
+		var b []byte
+		if err := rows.Scan(&id, &b); err != nil {
+			return nil, err
+		}
+		if id != cur {
+			emit()
+			cur = id
+		}
+		a, err := decodeAggs(b)
+		if err != nil {
+			continue
+		}
+		pts = append(pts, a...)
+	}
+	emit()
+	return out, rows.Err()
+}
+
+func copySummaries(ctx context.Context, tx pgx.Tx, t tier, from time.Time, sums []summary) error {
+	rows := make([][]any, len(sums))
+	for i, s := range sums {
+		rows[i] = []any{s.series, from, encodeAggs(s.pts)}
+	}
+	_, err := tx.CopyFrom(ctx, pgx.Identifier{t.table}, []string{"series_id", t.keyCol, "block"}, pgx.CopyFromRows(rows))
+	return err
+}
+
+// rollupLate builds the summaries of closed days again for the series that
+// got samples late (a collector that was offline), and of their months when
+// those are closed too.
+func (d *DB) rollupLate(ctx context.Context, now time.Time) error {
+	rows, err := d.pool.Query(ctx, `SELECT day, array_agg(series_id) FROM tsdb_late GROUP BY day ORDER BY day LIMIT 60`)
+	if err != nil {
+		return err
+	}
+	type late struct {
+		day    time.Time
+		series []int32
+	}
+	var days []late
+	for rows.Next() {
+		var l late
+		if err := rows.Scan(&l.day, &l.series); err != nil {
+			rows.Close()
+			return err
+		}
+		l.day = l.day.UTC()
+		days = append(days, l)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(days) == 0 {
+		return nil
+	}
+	r := d.retention()
+	raw, fine := now.AddDate(0, 0, -r.RawDays), now.AddDate(0, 0, -r.FiveMinDays)
+	month, closed, err := getMark(ctx, d.pool, tier1h.name)
+	if err != nil {
+		return err
+	}
+	for _, l := range days {
+		err := d.withTx(ctx, func(tx pgx.Tx) error {
+			if !l.day.Before(raw) { // its samples are still there
+				if err := again(ctx, tx, tier5m, l.day, l.series); err != nil {
+					return err
+				}
+				if m := monthStart(l.day); closed && m.Before(month) && !m.Before(fine) {
+					if err := again(ctx, tx, tier1h, m, l.series); err != nil {
+						return err
+					}
+				}
+			}
+			_, err := tx.Exec(ctx, `DELETE FROM tsdb_late WHERE day=$1 AND series_id = ANY($2)`, l.day, l.series)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// again replaces the summaries of a period of some series, each only when
+// the new one stands for at least as many samples as the old one: finer
+// data that is gone already must not empty it.
+func again(ctx context.Context, tx pgx.Tx, t tier, from time.Time, series []int32) error {
+	sums, err := summaries(ctx, tx, t, from, t.next(from), series)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT series_id, block FROM `+t.table+` WHERE `+t.keyCol+`=$1 AND series_id = ANY($2)`, from, series)
+	if err != nil {
+		return err
+	}
+	had := map[int32]float64{}
+	for rows.Next() {
+		var id int32
+		var b []byte
+		if err := rows.Scan(&id, &b); err != nil {
+			rows.Close()
+			return err
+		}
+		if a, err := decodeAggs(b); err == nil {
+			had[id] = samples(a)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var better []summary
+	var ids []int32
+	for _, s := range sums {
+		if samples(s.pts) >= had[s.series] {
+			better, ids = append(better, s), append(ids, s.series)
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM `+t.table+` WHERE `+t.keyCol+`=$1 AND series_id = ANY($2)`, from, ids); err != nil {
+		return err
+	}
+	return copySummaries(ctx, tx, t, from, better)
 }
 
 // expire removes data past the retention, but never finer data that was
@@ -539,7 +730,7 @@ func (d *DB) Forget(ctx context.Context, ids []int32) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	for _, t := range []string{"samples_hot", "samples_raw", "samples_5m", "samples_1h"} {
+	for _, t := range []string{"samples_hot", "samples_raw", "samples_5m", "samples_1h", "tsdb_late"} {
 		if _, err := d.pool.Exec(ctx, `DELETE FROM `+t+` WHERE series_id = ANY($1)`, ids); err != nil {
 			return err
 		}

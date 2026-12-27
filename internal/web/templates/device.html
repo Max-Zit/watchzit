@@ -544,8 +544,8 @@
   {{if .Data.Versions}}
   <div class="table-wrap mt"><table>
     <thead><tr><th>{{.T "Saved"}}</th><th class="num">{{.T "Size"}}</th><th>{{.T "Changes"}}</th><th></th></tr></thead>
-    <tbody>{{range $i, $v := .Data.Versions}}<tr>
-      <td>{{$.Time $v.At}}{{if eq $i 0}} <span class="badge ok">{{$.T "current"}}</span>{{end}}</td>
+    <tbody>{{$cur := true}}{{range $v := .Data.Versions}}<tr>
+      <td>{{$.Time $v.At}}{{if $v.Incomplete}} <span class="badge warn">{{$.T "incomplete"}}</span>{{else if $cur}}{{$cur = false}} <span class="badge ok">{{$.T "current"}}</span>{{end}}</td>
       <td class="num">{{$v.Size}} B</td>
       <td class="small">{{if or $v.Added $v.Removed}}<span class="ok-text">+{{$v.Added}}</span> <span class="warntext">−{{$v.Removed}}</span>{{else}}<span class="muted">{{$.T "first"}}</span>{{end}}</td>
       <td class="actions nowrap"><a class="btn ghost sm" href="/devices/{{$d.ID}}/configs/{{$v.ID}}">{{$.T "Show"}}</a> <a class="btn ghost sm" href="/devices/{{$d.ID}}/configs/{{$v.ID}}?download=1" title="{{$.T "Download"}}">{{template "icon" "download"}}</a></td>

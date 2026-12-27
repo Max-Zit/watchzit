@@ -3,13 +3,10 @@ package store
 import (
 	"bytes"
 	"context"
-	"os"
 	"testing"
 
 	"github.com/max-zit/watchzit/internal/testdb"
 )
-
-func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }
 
 // TestFactorsMoveOver: the authenticator an account has before the update
 // works after it, with its replay guard; an account that says it has one

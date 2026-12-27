@@ -42,6 +42,7 @@ func Defaults() Config {
 type Store interface {
 	AddLogs(ctx context.Context, ms []store.LogMessage) error
 	DeviceAddresses(ctx context.Context) (map[netip.Addr]int64, error)
+	SenderAddresses(ctx context.Context) (map[netip.Addr]int64, error) // also of devices added by name
 	PruneLogs(ctx context.Context, before time.Time) (int64, error)
 }
 
@@ -226,7 +227,8 @@ func (r *Receiver) enqueue(m store.LogMessage) {
 	r.Received++
 }
 
-// Flush stores the waiting messages.
+// Flush stores the waiting messages. Those the database did not take stay
+// for the next time, up to maxQueue; what does not fit counts as dropped.
 func (r *Receiver) Flush(ctx context.Context) error {
 	r.mu.Lock()
 	q := r.queue
@@ -234,7 +236,19 @@ func (r *Receiver) Flush(ctx context.Context) error {
 	r.mu.Unlock()
 	for len(q) > 0 {
 		n := min(len(q), 1000)
-		if err := r.st.AddLogs(ctx, q[:n]); err != nil {
+		err := r.st.AddLogs(ctx, q[:n])
+		if store.RefusedOne(err) {
+			// a message the database never takes must not hold up the others
+			err = r.oneByOne(ctx, q[:n])
+		}
+		if err != nil {
+			r.mu.Lock()
+			q = append(q[:len(q):len(q)], r.queue...)
+			if over := len(q) - maxQueue; over > 0 {
+				q, r.dropped = q[:maxQueue], r.dropped+over
+			}
+			r.queue = q
+			r.mu.Unlock()
 			return err
 		}
 		q = q[n:]
@@ -242,9 +256,33 @@ func (r *Receiver) Flush(ctx context.Context) error {
 	return nil
 }
 
-// refresh reloads the device addresses.
-func (r *Receiver) refresh(ctx context.Context) {
-	a, err := r.st.DeviceAddresses(ctx)
+// oneByOne stores a batch message by message, without the ones the database
+// refuses. After another error what was stored may come a second time.
+func (r *Receiver) oneByOne(ctx context.Context, ms []store.LogMessage) error {
+	refused := 0
+	for i := range ms {
+		err := r.st.AddLogs(ctx, ms[i:i+1])
+		if store.RefusedOne(err) {
+			refused++
+			r.log.Warn("syslog: message refused", "source", ms[i].Source, "err", err)
+		} else if err != nil {
+			return err
+		}
+	}
+	r.mu.Lock()
+	r.dropped += refused
+	r.mu.Unlock()
+	return nil
+}
+
+// refresh reloads the device addresses, with names the ones of devices that
+// were added by name too (that can take some seconds).
+func (r *Receiver) refresh(ctx context.Context, names bool) {
+	read := r.st.DeviceAddresses
+	if names {
+		read = r.st.SenderAddresses
+	}
+	a, err := read(ctx)
 	if err != nil {
 		r.log.Error("syslog: device addresses", "err", err)
 		return
@@ -254,10 +292,26 @@ func (r *Receiver) refresh(ctx context.Context) {
 	r.mu.Unlock()
 }
 
+// follow keeps the device addresses up to date until ctx ends.
+func (r *Receiver) follow(ctx context.Context) {
+	defer safe.Recover(r.log, "syslog: device addresses")
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		r.refresh(ctx, true)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 // Run stores messages every second, reloads device addresses every minute
 // and deletes old messages every hour, until ctx ends.
 func (r *Receiver) Run(ctx context.Context) {
-	r.refresh(ctx)
+	r.refresh(ctx, false)
+	go r.follow(ctx) // looking names up must not hold up the messages
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	var n int
@@ -265,16 +319,17 @@ func (r *Receiver) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			r.Close()
-			_ = r.Flush(context.Background())
+			last, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := r.Flush(last); err != nil {
+				r.log.Error("syslog: the last messages were not stored", "err", err)
+			}
 			return
 		case <-tick.C:
 			if err := r.Flush(ctx); err != nil {
 				r.log.Error("syslog: storing messages", "err", err)
 			}
 			n++
-			if n%60 == 0 {
-				r.refresh(ctx)
-			}
 			if n%3600 == 1 {
 				r.mu.Lock()
 				days := r.cfg.KeepDays
@@ -300,7 +355,7 @@ func (r *Receiver) Close() {
 }
 
 // Refresh reloads the device addresses now (tests, after adding devices).
-func (r *Receiver) Refresh(ctx context.Context) { r.refresh(ctx) }
+func (r *Receiver) Refresh(ctx context.Context) { r.refresh(ctx, true) }
 
 // SetClock replaces the clock (tests).
 func (r *Receiver) SetClock(now func() time.Time) { r.now = now }

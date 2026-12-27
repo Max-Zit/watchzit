@@ -9,7 +9,8 @@
     <a class="btn secondary sm" href="?download=1">{{template "icon" "download"}}{{.T "Download"}}</a>
   </div>
 </div>
-{{with .Data.Prev}}<p class="muted small">{{$.T "Compared with the version of %s" ($.Time .At)}}: <span class="ok-text">+{{$v.Added}}</span> <span class="warntext">−{{$v.Removed}}</span></p>{{end}}
+{{if $v.Incomplete}}<p class="warntext">{{.T "The device did not send its whole configuration. This is what it sent."}}</p>
+{{end}}{{with .Data.Prev}}<p class="muted small">{{$.T "Compared with the version of %s" ($.Time .At)}}: <span class="ok-text">+{{$v.Added}}</span> <span class="warntext">−{{$v.Removed}}</span></p>{{end}}
 <section class="panel">
   {{if .Data.Diff}}<pre class="cfgdiff">{{range .Data.Diff}}{{if eq .Op 126}}<span class="gap">⋯</span>
 {{else if eq .Op 43}}<span class="add">+ {{.Text}}</span>

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
@@ -58,10 +59,12 @@ type outage struct {
 	planned  bool // in maintenance
 }
 
-// outages reads the "device down" problems of a period per device, by
-// their start.
+// outages reads the "device down" problems of a period per device, cut into
+// their parts in and out of maintenance, by their start.
 func (s *Store) outages(ctx context.Context, from, to time.Time, groupID int64) (map[int64][]outage, error) {
-	rows, err := s.db.Query(ctx, `SELECT p.device_id, GREATEST(p.started_at,$1), LEAST(COALESCE(p.resolved_at,$2),$2), p.suppressed='maintenance'
+	rows, err := s.db.Query(ctx, `SELECT p.device_id, GREATEST(p.started_at,$1), LEAST(COALESCE(p.resolved_at,$2),$2),
+		COALESCE((SELECT array_agg(m.from_at ORDER BY m.from_at) FROM problem_planned m WHERE m.problem_id=p.id), '{}'),
+		COALESCE((SELECT array_agg(COALESCE(m.to_at,p.resolved_at,$2) ORDER BY m.from_at) FROM problem_planned m WHERE m.problem_id=p.id), '{}')
 		FROM problems p JOIN devices d ON d.id=p.device_id
 		WHERE p.check_id IS NULL AND p.key NOT LIKE '%:ha%' AND p.key NOT LIKE '%:log' AND p.started_at < $2 AND COALESCE(p.resolved_at,$2) > $1
 		AND ($3::bigint = 0 OR d.group_id = $3) ORDER BY p.started_at`, from, to, groupID)
@@ -73,12 +76,38 @@ func (s *Store) outages(ctx context.Context, from, to time.Time, groupID int64) 
 	for rows.Next() {
 		var id int64
 		var o outage
-		if err := rows.Scan(&id, &o.from, &o.to, &o.planned); err != nil {
+		var since, until []time.Time
+		if err := rows.Scan(&id, &o.from, &o.to, &since, &until); err != nil {
 			return nil, err
 		}
-		out[id] = append(out[id], o)
+		out[id] = append(out[id], splitOutage(o, since, until)...)
+	}
+	for _, os := range out {
+		slices.SortStableFunc(os, func(a, b outage) int { return a.from.Compare(b.from) })
 	}
 	return out, rows.Err()
+}
+
+// splitOutage cuts an outage at its times in maintenance (from since[i]
+// until until[i], by their start).
+func splitOutage(o outage, since, until []time.Time) []outage {
+	var out []outage
+	at := o.from
+	add := func(to time.Time, planned bool) {
+		if to.After(o.to) {
+			to = o.to
+		}
+		if to.After(at) {
+			out = append(out, outage{at, to, planned})
+			at = to
+		}
+	}
+	for i := range since {
+		add(since[i], false)
+		add(until[i], true)
+	}
+	add(o.to, false)
+	return out
 }
 
 // downtime is how long a device was down outside and inside maintenance,

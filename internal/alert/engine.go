@@ -37,8 +37,10 @@ type Engine struct {
 	st  *store.Store
 	log *slog.Logger
 	now func() time.Time
-	// Notify gets the events of an evaluation (may be nil).
-	Notify func(ctx context.Context, events []Event)
+	// Notify takes the events of an evaluation over (may be nil). It keeps
+	// them safe and marks their problems as told (Store.QueueNotices does
+	// both at once); after an error the next evaluation tells them again.
+	Notify func(ctx context.Context, events []Event) error
 	// Every is the evaluation period.
 	Every time.Duration
 	// History reads the stored values of a check's metric (forecast
@@ -51,8 +53,9 @@ type Engine struct {
 	mu        sync.Mutex // one evaluation at a time
 	started   time.Time  // since when evaluations run without a gap (see resume)
 	lastDone  time.Time  // the end of the last evaluation that worked
-	untold    []Event    // "resolved" that waits for the database (see tell)
 	intervals map[int64]interval
+	down      map[int64]bool      // devices that were down at the last evaluation
+	back      map[int64]time.Time // devices that were down: since when they are not
 	pending   map[string]time.Time
 	missing   map[string]missing // open problems whose check is up without the value
 	trends    map[string]trend
@@ -62,7 +65,8 @@ type Engine struct {
 
 // New creates an engine.
 func New(st *store.Store, log *slog.Logger) *Engine {
-	return &Engine{st: st, log: log, now: time.Now, Every: 15 * time.Second, pending: map[string]time.Time{}, missing: map[string]missing{}, trends: map[string]trend{}, baselines: map[string]*baseline{}, kick: make(chan struct{}, 1)}
+	return &Engine{st: st, log: log, now: time.Now, Every: 15 * time.Second, pending: map[string]time.Time{}, missing: map[string]missing{},
+		down: map[int64]bool{}, back: map[int64]time.Time{}, trends: map[string]trend{}, baselines: map[string]*baseline{}, kick: make(chan struct{}, 1)}
 }
 
 // SetClock replaces the clock (tests).
@@ -113,8 +117,9 @@ type condition struct {
 	check    *store.AlertCheck // nil for device_down
 	detail   string
 	suppress string
-	ha       int64 // HA group of an ha_degraded problem
-	log      bool  // a log trigger's problem
+	planned  time.Time // since when the maintenance window is on
+	ha       int64     // HA group of an ha_degraded problem
+	log      bool      // a log trigger's problem
 }
 
 func (c *condition) key() string {
@@ -154,6 +159,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 		return err
 	}
 	e.noteIntervals(checks, now)
+	e.noteReturns(devs, now)
 	byID := make(map[int64]*store.AlertDevice, len(devs))
 	for i := range devs {
 		byID[devs[i].ID] = &devs[i]
@@ -248,11 +254,12 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 	}
 
 	// Suppression: maintenance first, then a down parent somewhere above.
-	for _, c := range active {
+	for k, c := range active {
+		from, planned := inMaintenance(maint, c.device, now)
 		switch {
-		case inMaintenance(maint, c.device, now):
-			c.suppress = "maintenance"
-		case parentDown(byID, c.device):
+		case planned:
+			c.suppress, c.planned = "maintenance", from
+		case parentDown(byID, c.device), e.afterParent(byID, c, checksOf[c.device.ID], openByKey[k], now):
 			c.suppress = "dependency"
 		}
 	}
@@ -262,9 +269,8 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 	// stops, and what was collected goes out however it ends.
 	ctx, done := finish(ctx)
 	defer done()
-	var events []Event
-	var notified []int64
-	defer func() { e.tell(ctx, events, notified, now) }()
+	var events []Event // new problems; "resolved" is read from the database
+	defer func() { e.tell(ctx, events, now) }()
 	for _, p := range open {
 		c := active[p.Key]
 		if c == nil {
@@ -272,14 +278,8 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 				if !store.RefusedOne(err) {
 					return err
 				}
-				continue // tried again next time
 			}
-			if p.NotifiedAt != nil {
-				r := *p
-				r.ResolvedAt = &now
-				events = append(events, Event{Kind: EventResolved, Problem: r})
-			}
-			continue
+			continue // a refused one is tried again next time
 		}
 		detail := store.ProblemDetail(c.detail) // as stored, so a long one is not written again every time
 		if c.trigger.Severity != p.Severity || c.trigger.Name != p.Title || detail != p.Detail || c.suppress != p.Suppressed {
@@ -291,7 +291,6 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 		if p.Suppressed == "" && p.NotifiedAt == nil {
 			// suppressed until now (maintenance over, parent back up)
 			events = append(events, Event{Kind: EventProblem, Problem: *p})
-			notified = append(notified, p.ID)
 		}
 	}
 	for k, c := range active {
@@ -307,7 +306,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 			since = p
 		}
 		n := store.NewProblem{Key: k, TriggerID: c.trigger.ID, DeviceID: c.device.ID, Severity: c.trigger.Severity, Title: c.trigger.Name,
-			Detail: c.detail, Suppressed: c.suppress, At: since}
+			Detail: c.detail, Suppressed: c.suppress, At: since, PlannedAt: c.planned}
 		if c.check != nil {
 			n.CheckID = c.check.ID
 		}
@@ -326,7 +325,6 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 				p.CheckID, p.Check = c.check.ID, c.check.Name
 			}
 			events = append(events, Event{Kind: EventProblem, Problem: p})
-			notified = append(notified, id)
 		}
 	}
 	e.lastDone = e.now().Round(0)
@@ -344,33 +342,95 @@ func finish(ctx context.Context) (context.Context, context.CancelFunc) {
 	return out, func() { stop(); cancel() }
 }
 
-// tell hands the events of an evaluation to the notifier. When the
-// database does not answer, "resolved" waits in e.untold for the next
-// evaluation (its problem is closed, nothing else would bring it back); a
-// new problem that could not be marked is still open and not marked, so
-// the next evaluation tells it.
-func (e *Engine) tell(ctx context.Context, events []Event, notified []int64, now time.Time) {
-	events = append(e.untold, events...)
-	e.untold = nil
-	if len(events) == 0 {
-		return
-	}
-	err := e.st.MarkNotified(ctx, notified, now)
-	if err == nil && len(notified) == 0 {
-		err = e.st.Pool().Ping(ctx) // the notifier reads its channels there
+// tellFor is how long after its end a problem is still told as resolved
+// (the server or its database was away meanwhile).
+const tellFor = 24 * time.Hour
+
+// tell hands the events of an evaluation to the notifier: first the
+// problems that are resolved, as the database knows them (also those of an
+// evaluation that was cut off), then the new ones. When the database does
+// not answer, both wait for the next evaluation: neither is marked.
+func (e *Engine) tell(ctx context.Context, events []Event, now time.Time) {
+	over, err := e.st.UntoldResolved(ctx, now.Add(-tellFor))
+	if err == nil && len(over)+len(events) > 0 {
+		var all []Event
+		for _, p := range over {
+			all = append(all, Event{Kind: EventResolved, Problem: *p})
+		}
+		all = append(all, events...)
+		if e.Notify != nil {
+			err = e.Notify(ctx, all)
+		} else {
+			var ids []int64
+			for _, ev := range all {
+				ids = append(ids, ev.Problem.ID)
+			}
+			err = e.st.MarkNotified(ctx, ids, now)
+		}
 	}
 	if err != nil {
 		e.log.Error("alerts: the database does not answer, notifications wait", "err", err)
-		for _, ev := range events {
-			if ev.Kind == EventResolved {
-				e.untold = append(e.untold, ev)
-			}
+	}
+}
+
+// noteReturns remembers since when a device that was down is not any more
+// (what is behind it waits for its own next result, see afterParent).
+func (e *Engine) noteReturns(devs []store.AlertDevice, now time.Time) {
+	for i := range devs {
+		d := &devs[i]
+		if d.Status == store.StatusDown {
+			e.down[d.ID] = true
+			delete(e.back, d.ID)
+		} else if e.down[d.ID] {
+			delete(e.down, d.ID)
+			e.back[d.ID] = d.StatusSince
 		}
-		return
 	}
-	if e.Notify != nil {
-		e.Notify(ctx, events)
+	for id, t := range e.back {
+		if now.Sub(t) > 3*time.Hour { // longer than two runs of any check
+			delete(e.back, id)
+		}
 	}
+}
+
+// afterParent tells whether a problem is still the one of a device above
+// that was down until now: the results behind it are from before its
+// return. It holds until a newer result, at most for two runs.
+func (e *Engine) afterParent(byID map[int64]*store.AlertDevice, c *condition, cs []*store.AlertCheck, p *store.Problem, now time.Time) bool {
+	if c.log {
+		return false // a message that came in is news
+	}
+	var back time.Time
+	seen := map[int64]bool{c.device.ID: true}
+	for a := byID[c.device.Parent]; a != nil && !seen[a.ID]; a = byID[a.Parent] {
+		t, ok := e.back[a.ID]
+		if !ok && p != nil && p.Suppressed == "dependency" {
+			t = a.StatusSince // the server started meanwhile
+		}
+		if t.After(back) {
+			back = t
+		}
+		seen[a.ID] = true
+	}
+	if back.IsZero() {
+		return false
+	}
+	if c.check != nil {
+		cs = []*store.AlertCheck{c.check}
+	}
+	var wait time.Duration
+	for _, x := range cs {
+		if x.Paused {
+			continue
+		}
+		if x.LastRun != nil && x.LastRun.After(back) {
+			return false
+		}
+		if w := twoRuns(x); wait == 0 || w < wait {
+			wait = w
+		}
+	}
+	return now.Sub(back) < wait
 }
 
 // interval is how often a check runs and when that was changed (zero: not
@@ -681,13 +741,18 @@ func downDetail(cs []*store.AlertCheck) string {
 	return strings.Join(parts, "; ")
 }
 
-func inMaintenance(ms []*store.Maintenance, d *store.AlertDevice, now time.Time) bool {
+// inMaintenance reports whether a window holds the device now, and since
+// when.
+func inMaintenance(ms []*store.Maintenance, d *store.AlertDevice, now time.Time) (from time.Time, ok bool) {
 	for _, m := range ms {
-		if m.Active(now) && m.Covers(d.ID, d.GroupID) {
-			return true
+		if !m.Covers(d.ID, d.GroupID) || !m.Active(now) {
+			continue
+		}
+		if f, _, _ := m.Window(now); !ok || f.Before(from) {
+			from, ok = f, true
 		}
 	}
-	return false
+	return from, ok
 }
 
 // parentDown reports whether a device above this one is down.
@@ -740,14 +805,28 @@ func round(v float64) float64 {
 // some member devices down, not all (all down is the devices' own problem).
 // The problem belongs to the first member that is down.
 func (e *Engine) matchHA(ctx context.Context, t *store.Trigger, byID map[int64]*store.AlertDevice, now time.Time, open map[string]*store.Problem, seen map[string]bool) []*condition {
+	var out []*condition
 	groups, err := e.st.HAGroups(ctx)
 	if err != nil {
+		// nothing is known now: what is open stays open, what waits goes on
 		e.log.Warn("alerts: HA groups not read", "err", err)
-		return nil
+		prefix := "t" + strconv.FormatInt(t.ID, 10) + ":ha"
+		for k := range e.pending {
+			if strings.HasPrefix(k, prefix) {
+				seen[k] = true
+			}
+		}
+		for k, p := range open {
+			id, ok := strings.CutPrefix(k, prefix)
+			ha, err := strconv.ParseInt(id, 10, 64)
+			if d := byID[p.DeviceID]; ok && err == nil && d != nil {
+				out = append(out, &condition{trigger: t, device: d, ha: ha, detail: p.Detail})
+			}
+		}
+		return out
 	}
-	var out []*condition
 	for _, g := range groups {
-		var down, up []*store.AlertDevice
+		var down, up, unknown []*store.AlertDevice
 		scoped := t.DeviceID == 0 && t.GroupID == 0
 		for _, id := range g.Members {
 			d := byID[id]
@@ -757,13 +836,16 @@ func (e *Engine) matchHA(ctx context.Context, t *store.Trigger, byID map[int64]*
 			if t.DeviceID == d.ID || (t.GroupID != 0 && t.GroupID == d.GroupID) {
 				scoped = true
 			}
-			if d.Status == store.StatusDown {
+			switch d.Status {
+			case store.StatusDown:
 				down = append(down, d)
-			} else {
+			case store.StatusUnknown:
+				unknown = append(unknown, d)
+			default:
 				up = append(up, d)
 			}
 		}
-		if !scoped || len(down) == 0 || len(up) == 0 {
+		if !scoped || len(down) == 0 || len(up)+len(unknown) == 0 {
 			continue
 		}
 		c := &condition{trigger: t, device: down[0], ha: g.ID}
@@ -781,7 +863,13 @@ func (e *Engine) matchHA(ctx context.Context, t *store.Trigger, byID map[int64]*
 		if name == "" {
 			name = g.Map
 		}
-		c.detail = fmt.Sprintf("%s: %s down, %s still up", name, deviceNames(down), deviceNames(up))
+		c.detail = name + ": " + deviceNames(down) + " down"
+		if len(up) > 0 {
+			c.detail += ", " + deviceNames(up) + " still up"
+		}
+		if len(unknown) > 0 {
+			c.detail += ", " + deviceNames(unknown) + " unknown"
+		}
 		out = append(out, c)
 	}
 	return out

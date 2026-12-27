@@ -2,6 +2,7 @@ package logrecv
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/max-zit/watchzit/internal/snmp"
 	"github.com/max-zit/watchzit/internal/store"
@@ -38,13 +41,30 @@ func TestParseSyslog(t *testing.T) {
 type memStore struct {
 	mu  sync.Mutex
 	got []store.LogMessage
+	err error // of AddLogs
+
+	during func() // runs in AddLogs
 }
 
 func (m *memStore) AddLogs(_ context.Context, ms []store.LogMessage) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.during != nil {
+		m.during()
+	}
+	if m.err != nil {
+		return m.err
+	}
+	for _, x := range ms {
+		if x.Message == "refused" {
+			return &pgconn.PgError{Code: "22021"}
+		}
+	}
 	m.got = append(m.got, ms...)
 	return nil
+}
+func (m *memStore) SenderAddresses(ctx context.Context) (map[netip.Addr]int64, error) {
+	return m.DeviceAddresses(ctx)
 }
 func (m *memStore) DeviceAddresses(context.Context) (map[netip.Addr]int64, error) {
 	return map[netip.Addr]int64{netip.MustParseAddr("127.0.0.1"): 7}, nil
@@ -154,5 +174,43 @@ func TestInformFromUnknownNotAnswered(t *testing.T) {
 	defer st.mu.Unlock()
 	if len(st.got) != 1 {
 		t.Fatalf("stored %d messages", len(st.got))
+	}
+}
+
+// TestStoreFails: messages the database did not take wait for the next
+// time, in order and up to the limit of the queue; one it never takes is
+// left out.
+func TestStoreFails(t *testing.T) {
+	st := &memStore{err: errors.New("no database")}
+	r := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r.cfg.Unknown = true
+	add := func(from, to int) {
+		for i := from; i < to; i++ {
+			r.enqueue(store.LogMessage{Message: strconv.Itoa(i)})
+		}
+	}
+	add(0, 1500)
+	if err := r.Flush(context.Background()); err == nil {
+		t.Fatal("no error")
+	}
+	add(1500, 2000)
+	r.enqueue(store.LogMessage{Message: "refused"})
+	st.err = nil
+	if err := r.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.got) != 2000 || st.got[0].Message != "0" || st.got[1999].Message != "1999" {
+		t.Fatalf("%d messages stored, want 2000 in order", len(st.got))
+	}
+	if _, _, dropped, _ := r.Status(); dropped != 1 {
+		t.Fatalf("dropped %d, want the refused one", dropped)
+	}
+	// others came in while a full queue was away
+	add(0, maxQueue)
+	st.err = errors.New("no database")
+	st.during = func() { add(0, 10) }
+	_ = r.Flush(context.Background())
+	if _, _, dropped, _ := r.Status(); len(r.queue) != maxQueue || dropped != 11 {
+		t.Fatalf("%d waiting, %d dropped", len(r.queue), dropped)
 	}
 }

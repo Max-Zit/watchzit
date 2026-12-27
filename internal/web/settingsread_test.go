@@ -95,6 +95,17 @@ func TestFailedReadIsNotDefaults(t *testing.T) {
 			t.Fatalf("the next backup: %v", got)
 		}
 	})
+	t.Run("configuration backups", func(t *testing.T) {
+		e := newEnv(t)
+		const saved = `{"hour": 0, "keep": 500}`
+		if _, err := e.st.Pool().Exec(context.Background(), `INSERT INTO settings(key, value) VALUES('config_backup', $1)`, saved); err != nil {
+			t.Fatal(err)
+		}
+		killRead(t, e, true, func() { e.srv.NightlyBackups(context.Background()) })
+		if got := setting(e, "config_backup"); got != saved {
+			t.Fatalf("the nightly run wrote %s", got)
+		}
+	})
 	t.Run("forms", func(t *testing.T) {
 		e := newEnv(t)
 		admin, _ := e.setupAdmin("192.168.1.10")

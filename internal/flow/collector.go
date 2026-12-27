@@ -35,6 +35,7 @@ func Defaults() Config { return Config{NetFlowPort: 2055, SFlowPort: 6343, KeepD
 type Store interface {
 	AddFlows(ctx context.Context, rows []store.FlowRow) error
 	DeviceAddresses(ctx context.Context) (map[netip.Addr]int64, error)
+	SenderAddresses(ctx context.Context) (map[netip.Addr]int64, error) // also of devices added by name
 	PruneFlows(ctx context.Context, before time.Time) (int64, error)
 }
 
@@ -260,11 +261,28 @@ func Rows(at time.Time, sums map[aggKey]*agg, addrs map[netip.Addr]int64) []stor
 }
 
 // RefreshDevices reads which addresses belong to which devices.
-func (c *Collector) RefreshDevices(ctx context.Context) {
-	if m, err := c.st.DeviceAddresses(ctx); err == nil {
+func (c *Collector) RefreshDevices(ctx context.Context) { c.refresh(ctx, c.st.SenderAddresses) }
+
+func (c *Collector) refresh(ctx context.Context, read func(context.Context) (map[netip.Addr]int64, error)) {
+	if m, err := read(ctx); err == nil {
 		c.mu.Lock()
 		c.addrs = m
 		c.mu.Unlock()
+	}
+}
+
+// follow keeps the device addresses fresh until ctx ends.
+func (c *Collector) follow(ctx context.Context) {
+	defer safe.Recover(c.log, "flows: device addresses")
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		c.RefreshDevices(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
 	}
 }
 
@@ -273,9 +291,9 @@ func (c *Collector) RefreshDevices(ctx context.Context) {
 func (c *Collector) Run(ctx context.Context) {
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
-	refresh := func() { c.RefreshDevices(ctx) }
-	refresh()
-	var lastPrune, lastAddrs time.Time
+	c.refresh(ctx, c.st.DeviceAddresses)
+	go c.follow(ctx) // looking names up must not hold up the minutes
+	var lastPrune time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -284,15 +302,13 @@ func (c *Collector) Run(ctx context.Context) {
 				_ = x.Close()
 			}
 			c.mu.Unlock()
-			c.Flush(context.WithoutCancel(ctx), true)
+			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			c.Flush(last, true)
 			return
 		case <-t.C:
 			c.Flush(ctx, false)
 			now := c.now()
-			if now.Sub(lastAddrs) >= time.Minute {
-				refresh()
-				lastAddrs = now
-			}
 			if now.Sub(lastPrune) >= time.Hour {
 				c.mu.Lock()
 				days := c.cfg.KeepDays

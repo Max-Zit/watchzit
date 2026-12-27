@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,8 +59,12 @@ func (h *hookServer) take() []string {
 	return out
 }
 
+// smtpHangsUp makes fakeSMTP end the connection without an answer to QUIT.
+var smtpHangsUp atomic.Bool
+
 // fakeSMTP accepts messages without TLS or sign-in and keeps their text.
 func fakeSMTP(t *testing.T) (port int, mails chan string) {
+	smtpHangsUp.Store(false)
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -102,6 +107,8 @@ func fakeSMTP(t *testing.T) (port int, mails chan string) {
 						}
 						mails <- data.String()
 						say("250 queued")
+					case cmd == "QUIT" && smtpHangsUp.Load():
+						return
 					case cmd == "QUIT":
 						say("221 bye")
 						return
@@ -244,13 +251,19 @@ func TestAlerts(t *testing.T) {
 		t.Fatal("suppressed problems not shown on request")
 	}
 
-	// router back: its problem resolves (sent), the pc's is sent now
+	// router back: its problem resolves (sent); the pc's waits for a result
+	// of its own from after that, and is sent when it is still down
 	e.now = e.now.Add(time.Minute)
 	result(routerPing, "up", map[string]float64{"rtt_ms": 1, "loss_pct": 0})
 	eval()
-	got := hook.take()
-	if len(got) != 2 || !contains(got, "resolved router Device down") || !contains(got, "problem pc Device down") {
+	if got := hook.take(); len(got) != 1 || got[0] != "resolved router Device down" {
 		t.Fatalf("after recovery: %v", got)
+	}
+	e.now = e.now.Add(30 * time.Second)
+	result(pcPing, "down", nil)
+	eval()
+	if got := hook.take(); len(got) != 1 || got[0] != "problem pc Device down" {
+		t.Fatalf("pc still down: %v", got)
 	}
 	// acknowledge
 	ps = openProblems()
@@ -339,13 +352,4 @@ func TestAlerts(t *testing.T) {
 			t.Fatalf("%s: %d", p, r.code)
 		}
 	}
-}
-
-func contains(xs []string, x string) bool {
-	for _, y := range xs {
-		if y == x {
-			return true
-		}
-	}
-	return false
 }

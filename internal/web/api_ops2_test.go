@@ -443,10 +443,14 @@ func TestOpsIncompleteBackup(t *testing.T) {
 	if v, _ := e.st.LatestConfig(ctx, e.dev); v.ID != whole.ID || len(d.Commands()) != 0 {
 		t.Fatalf("version %d, commands %v", v.ID, d.Commands())
 	}
-	// the backup of the console itself keeps it, as before
+	// the backup of the console itself keeps it, marked, and the last whole
+	// configuration stays the one that counts
 	e.admin.post("/devices/" + strconv.FormatInt(e.dev, 10) + "/backup/run")
-	if v, _ := e.st.LatestConfig(ctx, e.dev); v.ID == whole.ID {
-		t.Fatal("the console's own backup changed its behaviour")
+	if vs, _ := e.st.ConfigVersions(ctx, e.dev); len(vs) != 2 || !vs[0].Incomplete || vs[1].Incomplete {
+		t.Fatalf("versions: %+v", vs)
+	}
+	if v, _ := e.st.LatestConfig(ctx, e.dev); v.ID != whole.ID {
+		t.Fatal("an incomplete configuration counts as the last one")
 	}
 }
 

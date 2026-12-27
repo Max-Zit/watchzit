@@ -194,6 +194,9 @@ func (s *Store) mapVMs(ctx context.Context, l *MapLayout, devs map[int64]*LiveDe
 		all = append(all, d)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	deviceOf := func(v hypervisor.VM) int64 {
 		for _, d := range all {
 			for _, ip := range v.IPs {

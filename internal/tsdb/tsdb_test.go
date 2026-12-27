@@ -101,10 +101,20 @@ func TestLifecycle(t *testing.T) {
 	if r.Step != 3600 || len(r.Points) != days*24 || r.Points[5].Avg != 29.5 || r.Points[5].Min != 0 || r.Points[5].Max != 59 || r.Points[5].N != 60 {
 		t.Fatalf("1h: step %d, %d points, %+v", r.Step, len(r.Points), r.Points[5])
 	}
-	// 40 days later: March is rolled up hourly, raw data past retention is gone.
+	// 40 days later (the server was off): March is rolled up hourly, raw data
+	// past retention is gone after a week that proves the clock right.
 	now = start.AddDate(0, 0, 40)
 	if err := d.Maintain(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM samples_raw`); n != 2*days*24 {
+		t.Fatalf("%d raw blocks right after a jump of the clock", n)
+	}
+	for range 8 {
+		now = now.AddDate(0, 0, 1)
+		if err := d.Maintain(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if n := count(t, pool, `SELECT count(*) FROM samples_1h`); n != 4 { // March and April, 2 series
 		t.Fatalf("%d hourly blocks", n)

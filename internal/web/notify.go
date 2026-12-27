@@ -20,7 +20,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/max-zit/watchzit/internal/alert"
@@ -253,7 +252,8 @@ func sendMailFile(ctx context.Context, e EmailSettings, to []string, subject, bo
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return c.Quit()
+	_ = c.Quit() // the server took the message: an error now must not send it again
+	return nil
 }
 
 // parseRecipients checks a comma or space separated list of addresses.
@@ -297,7 +297,8 @@ type notifyEvent struct {
 // (migration 006); shown translated, while names people type stay as typed.
 var builtinTriggers = []string{"Device down", "Check down", "High CPU load", "Memory almost full", "Disk almost full", "Disk full", "Packet loss",
 	"Certificate expires soon", "Certificate expires", "High temperature", "Disk full within two weeks", "Toner or ink low", "UPS runtime short",
-	"Clock off", "Clock far off", "Spanning tree root bridge changed", "Many spanning tree changes", "Port security violation", "Port shut down by port security", "Access point down"}
+	"Clock off", "Clock far off", "Hypervisor host down", "Datastore almost full", "Loss on the network path", "HA group without redundancy",
+	"Spanning tree root bridge changed", "Many spanning tree changes", "Port security violation", "Port shut down by port security", "Access point down"}
 
 func toNotifyEvent(ev alert.Event, base string) notifyEvent {
 	p := ev.Problem
@@ -314,14 +315,20 @@ func toNotifyEvent(ev alert.Event, base string) notifyEvent {
 
 // line is one problem as a sentence (chat and email).
 func (n notifyEvent) line(lang string) string {
+	return n.lineAs(lang, func(s string) string { return s })
+}
+
+// lineAs is line for a service that reads markup in texts: what comes from
+// names, results and logs goes through esc.
+func (n notifyEvent) lineAs(lang string, esc func(string) string) string {
 	state := map[string]string{store.SeverityCritical: "🔴 " + translate(lang, "CRITICAL"), store.SeverityWarning: "🟠 " + translate(lang, "WARNING"),
 		store.SeverityInfo: "🔵 " + translate(lang, "INFO")}[n.Severity]
 	if n.Event == alert.EventResolved {
 		state = "✅ " + translate(lang, "RESOLVED")
 	}
-	s := fmt.Sprintf("%s: %s · %s (%s)", state, n.Device, translate(lang, n.Title), n.Address)
+	s := fmt.Sprintf("%s: %s · %s (%s)", state, esc(n.Device), esc(translate(lang, n.Title)), esc(n.Address))
 	if n.Detail != "" {
-		s += " — " + n.Detail
+		s += " — " + esc(n.Detail)
 	}
 	return s
 }
@@ -377,13 +384,16 @@ func durationText(lang string, d time.Duration) string {
 	return translate(lang, "%d days %d h", int(d.Hours())/24, int(d.Hours())%24)
 }
 
+// slackText keeps Slack from reading links and mentions in a text.
+var slackText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
+
 // channelPayload builds the request body for a web channel.
 func channelPayload(kind, lang string, events []notifyEvent) ([]byte, error) {
 	switch kind {
 	case store.ChannelSlack:
 		var b strings.Builder
 		for _, e := range events {
-			b.WriteString(e.line(lang))
+			b.WriteString(e.lineAs(lang, slackText))
 			if e.URL != "" {
 				b.WriteString(" <" + e.URL + ">")
 			}
@@ -394,11 +404,12 @@ func channelPayload(kind, lang string, events []notifyEvent) ([]byte, error) {
 		// A Teams workflow "when a webhook request is received" posts this card.
 		var body []map[string]any
 		for _, e := range events {
-			text := e.line(lang)
+			// a TextRun is shown as it is, a TextBlock reads Markdown:
+			// names and texts go into the first, only our link into the second
+			body = append(body, map[string]any{"type": "RichTextBlock", "inlines": []map[string]any{{"type": "TextRun", "text": e.line(lang)}}})
 			if e.URL != "" {
-				text += " [" + translate(lang, "Open") + "](" + e.URL + ")"
+				body = append(body, map[string]any{"type": "TextBlock", "text": "[" + translate(lang, "Open") + "](" + e.URL + ")", "spacing": "None"})
 			}
-			body = append(body, map[string]any{"type": "TextBlock", "text": text, "wrap": true})
 		}
 		return json.Marshal(map[string]any{"type": "message", "attachments": []map[string]any{{
 			"contentType": "application/vnd.microsoft.card.adaptive",
@@ -436,7 +447,7 @@ func (s *Server) deliver(ctx context.Context, c *store.Channel, n NotifySettings
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
+	req, err := channelRequest(ctx, http.MethodPost, u, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -451,7 +462,7 @@ func (s *Server) deliver(ctx context.Context, c *store.Channel, n NotifySettings
 	}
 	resp, err := channelClient.Do(req) // #nosec G704 -- the address is set by an administrator
 	if err != nil {
-		return fmt.Errorf("cannot reach the channel: %w", err)
+		return unreachable(req.URL, err)
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
@@ -461,254 +472,51 @@ func (s *Server) deliver(ctx context.Context, c *store.Channel, n NotifySettings
 	return nil
 }
 
-// Notify sends the events of an alert evaluation to every enabled channel
-// that wants them (the alert engine calls it).
-func (s *Server) Notify(ctx context.Context, events []alert.Event) {
+// Notify queues the events of an alert evaluation for every enabled channel
+// that wants them and marks their problems as told (the alert engine calls
+// it). After an error nothing is queued.
+func (s *Server) Notify(ctx context.Context, events []alert.Event) error {
+	s.out.decide.Lock()
+	defer s.out.decide.Unlock()
 	chans, err := s.store.Channels(ctx)
 	if err != nil {
-		s.log.Error("cannot load notification channels", "err", err)
-		return
+		return err
 	}
-	n := s.notifySettings(ctx)
-	sent, _ := s.store.Sent(ctx, s.now())
 	now := s.now()
+	sent, err := s.store.Sent(ctx, now)
+	if err != nil {
+		return err
+	}
+	var list []store.Notice
+	var told []int64
+	for _, e := range events {
+		if e.Problem.ID > 0 {
+			told = append(told, e.Problem.ID)
+		}
+	}
 	for _, c := range chans {
 		if !c.Enabled {
 			continue
 		}
-		var list []notifyEvent
 		for _, e := range events {
 			if store.SeverityRank(e.Problem.Severity) < store.SeverityRank(c.MinSeverity) || (e.Kind == alert.EventResolved && !c.OnResolve) {
 				continue
 			}
 			if c.Escalates() {
 				// new problems wait for the escalation round (delay, hours of
-				// duty); "resolved" goes only where the problem was told
+				// duty), which may have been first; "resolved" goes only where
+				// the problem was told
 				if e.Kind != alert.EventResolved && (c.DelayMin > 0 || !c.OnDuty(now)) {
 					continue
 				}
-				if _, told := sent[c.ID][e.Problem.ID]; e.Kind == alert.EventResolved && !told {
+				if _, known := sent[c.ID][e.Problem.ID]; known != (e.Kind == alert.EventResolved) {
 					continue
 				}
 			}
-			list = append(list, toNotifyEvent(e, n.ConsoleURL))
-		}
-		s.send(c, n, list)
-	}
-}
-
-// notifyPart is how many events go into one message; a longer list goes
-// out in several parts.
-const notifyPart = 50
-
-// defaultNotifyRetry are the pauses before the next tries of a failed
-// delivery.
-var defaultNotifyRetry = []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute}
-
-// send delivers events to a channel in the background, in parts of
-// notifyPart, and records which problems it was told about. A part that
-// fails is tried again after each pause of NotifyRetry; a part that went
-// out is never sent twice. The pauses end early when the server stops.
-func (s *Server) send(c *store.Channel, n NotifySettings, list []notifyEvent) {
-	if len(list) == 0 {
-		return
-	}
-	var parts [][]notifyEvent
-	for len(list) > 0 {
-		k := min(len(list), notifyPart)
-		parts = append(parts, list[:k:k])
-		list = list[k:]
-	}
-	retry := defaultNotifyRetry
-	if s.NotifyRetry != nil {
-		retry = s.NotifyRetry
-	}
-	life := s.life
-	if life == nil {
-		life = context.Background()
-	}
-	var ids []int64
-	for _, p := range parts {
-		ids = append(ids, problemIDs(p)...)
-	}
-	s.sending.add(c.ID, ids)
-	left := map[int64]bool{} // problems this delivery has not taken off s.sending yet
-	for _, id := range ids {
-		left[id] = true
-	}
-	s.wg.Add(1)
-	go func() { // #nosec G118 -- delivery outlives the evaluation; own timeouts
-		defer s.wg.Done()
-		id := c.ID
-		defer func() { // what is left: given up, dropped, server stopping
-			var rest []int64
-			for id := range left {
-				rest = append(rest, id)
-			}
-			s.sending.remove(id, rest)
-		}()
-		for try := 0; ; try++ {
-			if try > 0 {
-				if c = s.channelNow(c.ID); c == nil {
-					return // removed or switched off meanwhile
-				}
-				if parts = s.stillNews(parts); len(parts) == 0 {
-					return
-				}
-			}
-			err := s.deliverParts(c, n, &parts, left)
-			if err == nil {
-				return
-			}
-			if try >= len(retry) {
-				s.log.Warn("notification failed, not tried again", "channel", c.Name, "tries", try+1, "err", err)
-				actx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				_ = s.store.Audit(actx, "-", "server", "notify.failed", "channel:"+strconv.FormatInt(c.ID, 10),
-					"notification to "+c.Name+" failed "+strconv.Itoa(try+1)+" times: "+err.Error())
-				cancel()
-				return
-			}
-			s.log.Warn("notification failed, trying again", "channel", c.Name, "in", retry[try].String(), "err", err)
-			t := time.NewTimer(retry[try])
-			select {
-			case <-life.Done():
-				t.Stop()
-				s.log.Warn("notification not sent: the server stops", "channel", c.Name)
-				return
-			case <-t.C:
-			}
-		}
-	}()
-}
-
-// channelNow reloads a channel before another try (nil: removed or
-// switched off).
-func (s *Server) channelNow(id int64) *store.Channel {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	chans, err := s.store.Channels(ctx)
-	if err != nil {
-		return nil
-	}
-	for _, c := range chans {
-		if c.ID == id && c.Enabled {
-			return c
+			list = append(list, notice(c.ID, e))
 		}
 	}
-	return nil
-}
-
-// deliverParts sends the parts in order; each one that went out is
-// recorded and taken off the list. It stops at the first failure.
-func (s *Server) deliverParts(c *store.Channel, n NotifySettings, parts *[][]notifyEvent, left map[int64]bool) error {
-	for len(*parts) > 0 {
-		p := (*parts)[0]
-		cctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		err := s.deliver(cctx, c, n, p)
-		_ = s.store.ChannelResult(cctx, c.ID, s.now(), err)
-		if err != nil {
-			cancel()
-			return err
-		}
-		told := problemIDs(p)
-		_ = s.store.MarkSent(cctx, c.ID, told, s.now())
-		cancel()
-		s.sending.remove(c.ID, told)
-		for _, id := range told {
-			delete(left, id)
-		}
-		*parts = (*parts)[1:]
-	}
-	return nil
-}
-
-// stillNews drops, before another try, the "problem" events of problems
-// that were resolved meanwhile (a late "problem" after its "resolved"
-// would only confuse).
-func (s *Server) stillNews(parts [][]notifyEvent) [][]notifyEvent {
-	var ids []int64
-	for _, p := range parts {
-		ids = append(ids, problemIDs(p)...)
-	}
-	if len(ids) == 0 {
-		return parts
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	open, err := s.store.OpenProblemIDs(ctx, ids)
-	if err != nil {
-		return parts // cannot tell: send them as they are
-	}
-	var out [][]notifyEvent
-	for _, p := range parts {
-		var keep []notifyEvent
-		for _, e := range p {
-			if e.Event == alert.EventResolved || e.ID <= 0 || open[e.ID] {
-				keep = append(keep, e)
-			}
-		}
-		if len(keep) > 0 {
-			out = append(out, keep)
-		}
-	}
-	return out
-}
-
-// problemIDs are the problems a list tells about as open (not resolved).
-func problemIDs(list []notifyEvent) []int64 {
-	var ids []int64
-	for _, e := range list {
-		if e.Event != alert.EventResolved && e.ID > 0 {
-			ids = append(ids, e.ID)
-		}
-	}
-	return ids
-}
-
-// inFlight counts, per channel, the problems a delivery (with its retries)
-// still works on, so escalation does not send them a second time
-// meanwhile.
-type inFlight struct {
-	mu sync.Mutex
-	m  map[int64]map[int64]int // channel → problem → deliveries
-}
-
-func (f *inFlight) add(ch int64, ids []int64) {
-	if len(ids) == 0 {
-		return
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.m == nil {
-		f.m = map[int64]map[int64]int{}
-	}
-	if f.m[ch] == nil {
-		f.m[ch] = map[int64]int{}
-	}
-	for _, id := range ids {
-		f.m[ch][id]++
-	}
-}
-
-func (f *inFlight) remove(ch int64, ids []int64) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, id := range ids {
-		if f.m[ch][id] > 1 {
-			f.m[ch][id]--
-		} else {
-			delete(f.m[ch], id)
-		}
-	}
-	if len(f.m[ch]) == 0 {
-		delete(f.m, ch)
-	}
-}
-
-func (f *inFlight) has(ch, id int64) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.m[ch][id] > 0
+	return s.queue(ctx, list, told)
 }
 
 // WaitNotifications waits for deliveries in flight (shutdown, tests).

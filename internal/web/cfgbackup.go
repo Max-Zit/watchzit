@@ -29,10 +29,10 @@ type ConfigBackupSettings struct {
 	Last string `json:"last,omitempty"` // the day of the last nightly run
 }
 
-func (s *Server) configBackupSettings(ctx context.Context) ConfigBackupSettings {
+func (s *Server) configBackupSettings(ctx context.Context) (ConfigBackupSettings, error) {
 	c := ConfigBackupSettings{Hour: 2, Keep: 50}
-	_ = s.store.GetSetting(ctx, settingConfigBackup, &c)
-	return c
+	err := s.store.GetSetting(ctx, settingConfigBackup, &c)
+	return c, err
 }
 
 // FetchConfig reads configurations (tests replace it).
@@ -45,12 +45,14 @@ func (s *Server) backupDevice(ctx context.Context, b *store.DeviceBackup) (chang
 	return changed, err
 }
 
-// errIncomplete: a network action needs the whole configuration.
+// errIncomplete: a network action needs the whole configuration; the
+// backups keep what came, marked as incomplete.
 var errIncomplete = fmt.Errorf("the device did not send the whole configuration")
 
 // backupWhole is backupDevice that also returns what was read. With whole
-// set, a configuration that was not read to its end is an error and is not
-// stored.
+// set, a configuration that was not read to its end is not stored; without
+// it, one that surely lacks a part is stored as incomplete. Both return
+// errIncomplete.
 func (s *Server) backupWhole(ctx context.Context, b *store.DeviceBackup, whole bool) (changed bool, text string, err error) {
 	res, err := FetchConfig(ctx, cfgbackup.Target{Address: b.Address, Port: b.Port, User: b.User, Password: b.Secret, Key: b.Key,
 		HostKey: b.HostKey, Method: b.Method, Command: b.Command})
@@ -62,7 +64,24 @@ func (s *Server) backupWhole(ctx context.Context, b *store.DeviceBackup, whole b
 	if err == nil && whole && (res.Incomplete || !cfgbackup.Complete(b.Method, res.Text)) {
 		err = errIncomplete
 	}
-	_ = s.store.BackupRan(ctx, b.DeviceID, now, hostKey, err)
+	var last *store.ConfigVersion
+	h, cut := "", false
+	if err == nil {
+		if last, err = s.store.LatestConfig(ctx, b.DeviceID); err != nil {
+			return false, "", err
+		}
+		h = cfgbackup.Hash(res.Text)
+		before := ""
+		if last != nil {
+			before = last.Content
+		}
+		cut = (last == nil || last.Hash != h) && cfgbackup.CutShort(b.Method, res, before)
+	}
+	if cut {
+		_ = s.store.BackupRan(ctx, b.DeviceID, now, hostKey, errIncomplete)
+	} else {
+		_ = s.store.BackupRan(ctx, b.DeviceID, now, hostKey, err)
+	}
 	logMsg := func(sev int, text string) {
 		_ = s.store.AddLogs(ctx, []store.LogMessage{{At: now, DeviceID: b.DeviceID, Source: netip.IPv4Unspecified(), Kind: store.LogSyslog, Facility: -1, Severity: sev,
 			Host: "watchzit", Tag: "config-backup", Message: text}})
@@ -71,20 +90,24 @@ func (s *Server) backupWhole(ctx context.Context, b *store.DeviceBackup, whole b
 		logMsg(3, "configuration backup failed: "+err.Error())
 		return false, "", err
 	}
-	last, err := s.store.LatestConfig(ctx, b.DeviceID)
-	if err != nil {
-		return false, "", err
-	}
-	h := cfgbackup.Hash(res.Text)
 	if last != nil && last.Hash == h {
 		return false, res.Text, nil
 	}
-	v := store.ConfigVersion{DeviceID: b.DeviceID, At: now, Hash: h, Content: res.Text, Method: b.Method}
+	v := store.ConfigVersion{DeviceID: b.DeviceID, At: now, Hash: h, Content: res.Text, Method: b.Method, Incomplete: cut}
 	if last != nil {
 		_, v.Added, v.Removed = cfgbackup.Diff(last.Content, res.Text)
 	}
-	if _, err := s.store.AddConfigVersion(ctx, v, s.configBackupSettings(ctx).Keep); err != nil {
+	conf, err := s.configBackupSettings(ctx)
+	if err != nil {
+		conf.Keep = 0 // unknown now: nothing is deleted this time
+	}
+	id, err := s.store.AddConfigVersion(ctx, v, conf.Keep)
+	if err != nil {
 		return false, "", err
+	}
+	if cut {
+		logMsg(4, "configuration backup incomplete: "+errIncomplete.Error())
+		return id != 0, res.Text, errIncomplete
 	}
 	if last != nil {
 		logMsg(5, "configuration changed: +"+strconv.Itoa(v.Added)+" −"+strconv.Itoa(v.Removed)+" lines")
@@ -107,25 +130,41 @@ func (s *Server) RunConfigBackups(ctx context.Context) {
 }
 
 // NightlyBackups runs the backups if it is their hour and they did not run
-// today.
+// today. Each device remembers its night: after a restart in the middle the
+// others are still done.
 func (s *Server) NightlyBackups(ctx context.Context) {
-	c := s.configBackupSettings(ctx)
+	c, err := s.configBackupSettings(ctx)
+	if err != nil {
+		s.log.Error("config backups", "err", err)
+		return
+	}
 	now := s.now().Local()
 	day := now.Format("2006-01-02")
 	if now.Hour() < c.Hour || c.Last == day {
 		return
 	}
-	c.Last = day
-	_ = s.store.SetSetting(ctx, settingConfigBackup, c)
 	bs, err := s.store.DeviceBackups(ctx)
 	if err != nil {
 		s.log.Error("config backups", "err", err)
 		return
 	}
 	for _, b := range bs {
-		if _, err := s.backupDevice(ctx, b); err != nil {
+		if b.LastNight == day {
+			continue
+		}
+		_, err := s.backupDevice(ctx, b)
+		if ctx.Err() != nil {
+			return // the server stops: this one and the rest after the start
+		}
+		if err != nil {
 			s.log.Warn("config backup failed", "device", b.Device, "err", err)
 		}
+		if err := s.store.BackupNight(ctx, b.DeviceID, day); err != nil {
+			s.log.Error("config backups", "device", b.Device, "err", err)
+		}
+	}
+	if err := s.store.SetSettingField(ctx, settingConfigBackup, "last", day); err != nil {
+		s.log.Error("config backups", "err", err)
 	}
 }
 
@@ -223,6 +262,10 @@ func (s *Server) handleBackupRun(w http.ResponseWriter, r *http.Request) {
 	changed, err := s.backupDevice(ctx, b)
 	s.audit(r, "backup.run", "device:"+strconv.FormatInt(id, 10), "configuration backup: changed %v, %s", changed, errText(err))
 	if err != nil {
+		if errors.Is(err, errIncomplete) {
+			s.redirectErr(w, r, back, "The device did not send its whole configuration. What it sent was saved, marked as incomplete.")
+			return
+		}
 		if errors.Is(err, cfgbackup.ErrHostKey) {
 			s.redirectErr(w, r, back, "The SSH host key of the device changed. If that was expected (new device or firmware), forget the saved key and back up again.")
 			return
@@ -266,6 +309,7 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.FormValue("download") == "1" {
+		s.audit(r, "backup.view", "device:"+strconv.FormatInt(dev, 10), "configuration version %d downloaded", vid)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+safeFileName(d.Name)+"-"+cur.At.Format("20060102-1504")+`.txt"`)
 		w.Header().Set("Cache-Control", "no-store")

@@ -353,7 +353,7 @@ func run() error {
 	}
 	log.Info("WatchZit server started", "version", version)
 
-	done := make(chan struct{}, 3)
+	done := make(chan struct{}, 5)
 	go func() { db.Run(ctx); done <- struct{}{} }()
 	go func() { pl.Run(ctx); done <- struct{}{} }()
 	// a panic in one of these is logged and the job starts again; db and pl
@@ -362,8 +362,9 @@ func run() error {
 	go func() { safe.Loop(ctx, log, "alerts", alerts.Run); done <- struct{}{} }()
 	job("escalation", srv.RunEscalation)
 	job("report email", srv.RunReportMail)
-	job("syslog and traps", logs.Run)
-	job("flows", flows.Run)
+	// both store what they still hold at the end
+	go func() { safe.Loop(ctx, log, "syslog and traps", logs.Run); done <- struct{}{} }()
+	go func() { safe.Loop(ctx, log, "flows", flows.Run); done <- struct{}{} }()
 	job("discovery", srv.RunDiscovery)
 	job("collector sweep", srv.RunCollectorSweep)
 	job("agent sweep", srv.RunAgentSweep)
@@ -415,9 +416,9 @@ func run() error {
 	for _, h := range servers {
 		_ = h.Shutdown(shut)
 	}
-	<-done
-	<-done
-	<-done
+	for range cap(done) {
+		<-done
+	}
 	srv.WaitNotifications()
 	log.Info("stopped")
 	return nil

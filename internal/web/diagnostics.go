@@ -214,7 +214,7 @@ func (s *Server) diagDevices(ctx context.Context, w io.Writer) error {
 	c := csv.NewWriter(w)
 	_ = c.Write([]string{"id", "group", "name", "address", "kind", "status", "since", "checks", "checks_down", "paused", "snmp"})
 	for _, d := range list {
-		_ = c.Write([]string{strconv.FormatInt(d.ID, 10), d.Group, d.Name, d.Address, d.Kind, d.Status, d.StatusSince.Format(time.RFC3339),
+		_ = c.Write([]string{strconv.FormatInt(d.ID, 10), csvSafe(d.Group), csvSafe(d.Name), csvSafe(d.Address), d.Kind, d.Status, d.StatusSince.Format(time.RFC3339),
 			strconv.Itoa(d.Checks), strconv.Itoa(d.ChecksDown), strconv.FormatBool(d.Paused), strconv.FormatBool(d.SNMPProfile != 0)})
 	}
 	c.Flush()
@@ -236,7 +236,7 @@ func (s *Server) diagAgents(ctx context.Context, w io.Writer) error {
 	c := csv.NewWriter(w)
 	_ = c.Write([]string{"device_id", "device", "version", "os", "online", "last_seen", "ip"})
 	for _, a := range list {
-		_ = c.Write([]string{strconv.FormatInt(a.DeviceID, 10), a.Device, a.Version, a.OS, strconv.FormatBool(a.Online), fmtTime(a.Seen), a.IP})
+		_ = c.Write([]string{strconv.FormatInt(a.DeviceID, 10), csvSafe(a.Device), csvSafe(a.Version), csvSafe(a.OS), strconv.FormatBool(a.Online), fmtTime(a.Seen), a.IP})
 	}
 	c.Flush()
 	return c.Error()
@@ -254,7 +254,7 @@ func (s *Server) diagProblems(ctx context.Context, w io.Writer) error {
 	c := csv.NewWriter(w)
 	_ = c.Write([]string{"id", "device", "check", "severity", "started", "resolved", "title", "detail"})
 	for _, p := range append(open, closed...) {
-		_ = c.Write([]string{strconv.FormatInt(p.ID, 10), p.Device, p.Check, p.Severity, p.StartedAt.Format(time.RFC3339), fmtTime(p.ResolvedAt), redact(p.Title), redact(p.Detail)})
+		_ = c.Write([]string{strconv.FormatInt(p.ID, 10), csvSafe(p.Device), csvSafe(p.Check), p.Severity, p.StartedAt.Format(time.RFC3339), fmtTime(p.ResolvedAt), csvSafe(redact(p.Title)), csvSafe(redact(p.Detail))})
 	}
 	c.Flush()
 	return c.Error()
@@ -268,7 +268,7 @@ func (s *Server) diagAudit(ctx context.Context, w io.Writer) error {
 	c := csv.NewWriter(w)
 	_ = c.Write([]string{"id", "time", "user", "action", "target", "detail", "address"})
 	for _, e := range list {
-		_ = c.Write([]string{strconv.FormatInt(e.ID, 10), e.At.Format(time.RFC3339), e.Username, e.Action, e.Target, redact(e.Detail), e.IP})
+		_ = c.Write([]string{strconv.FormatInt(e.ID, 10), e.At.Format(time.RFC3339), csvSafe(e.Username), e.Action, csvSafe(e.Target), csvSafe(redact(e.Detail)), e.IP})
 	}
 	c.Flush()
 	return c.Error()

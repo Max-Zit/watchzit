@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/max-zit/watchzit/internal/cfgbackup"
 	"github.com/max-zit/watchzit/internal/store"
@@ -87,5 +88,139 @@ func TestConfigBackup(t *testing.T) {
 	}
 	if r := v.get("/devices/1"); strings.Contains(r.body, "Configuration backups") {
 		t.Fatal("viewer sees the backups")
+	}
+}
+
+// TestConfigBackupIncomplete: a configuration the device did not send to
+// its end is kept apart: marked, reported, never in the place of a whole
+// one; a device whose end cannot be recognised is not blamed.
+func TestConfigBackupIncomplete(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c, _ := e.setupAdmin("192.168.1.10")
+	for i, m := range []string{"mikrotik", "cisco", "cisco", "fortigate"} {
+		id := strconv.Itoa(i + 1)
+		c.post("/devices/new", "name", "d"+id, "address", "10.0.0."+id, "ping", "1")
+		c.post("/devices/"+id+"/backup", "method", m, "user", "backup", "port", "22", "secret", "s3cret!", "enabled", "1")
+	}
+	if err := e.st.SetSetting(ctx, "config_backup", map[string]any{"hour": 2, "keep": 4}); err != nil {
+		t.Fatal(err)
+	}
+	var res cfgbackup.Result
+	old := web.FetchConfig
+	web.FetchConfig = func(context.Context, cfgbackup.Target) (*cfgbackup.Result, error) { r := res; return &r, nil }
+	defer func() { web.FetchConfig = old }()
+	run := func(dev int, text string, incomplete bool) string {
+		t.Helper()
+		e.now = e.now.Add(time.Minute)
+		res = cfgbackup.Result{Text: text, HostKey: "k", Incomplete: incomplete}
+		r := c.post("/devices/" + strconv.Itoa(dev) + "/backup/run")
+		return c.get(strings.TrimSuffix(r.loc, "#backup")).body
+	}
+	state := func(dev int64) (whole, cut int, lastErr string) {
+		t.Helper()
+		vs, err := e.st.ConfigVersions(ctx, dev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range vs {
+			if v.Incomplete {
+				cut++
+			} else {
+				whole++
+			}
+		}
+		b, _ := e.st.DeviceBackupOf(ctx, dev)
+		return whole, cut, b.LastError
+	}
+	ros := func(n int) string {
+		return "/system identity set name=core" + strconv.Itoa(n) + "\n/ip address add address=10.0.0.1/24\n"
+	}
+	for i := range 6 {
+		run(1, ros(i), false)
+	}
+	for i := range 6 {
+		if b := run(1, ros(i)[:35], true); !strings.Contains(b, "did not send its whole configuration") || !strings.Contains(b, ">incomplete<") {
+			t.Fatalf("the page does not say that it is incomplete: message %v, badge %v", strings.Contains(b, "did not send its whole configuration"), strings.Contains(b, ">incomplete<"))
+		}
+	}
+	run(1, ros(5)[:35], true) // the same again
+	if w, n, msg := state(1); w != 4 || n != 3 || msg == "" {
+		t.Fatalf("%d whole and %d incomplete versions, error %q, want 4 and 3", w, n, msg)
+	}
+	if v, _ := e.st.LatestConfig(ctx, 1); v == nil || v.Content != ros(5) {
+		t.Fatalf("last whole one: %+v", v)
+	}
+	if ls, _ := e.st.Logs(ctx, store.LogFilter{DeviceID: 1, MaxLevel: 4}); len(ls) != 7 || !strings.Contains(ls[0].Message, "incomplete") {
+		t.Fatalf("log: %d", len(ls))
+	}
+	run(1, ros(5), false) // whole again, and not changed
+	if w, _, msg := state(1); w != 4 || msg != "" {
+		t.Fatalf("%d whole versions, error %q", w, msg)
+	}
+
+	ios := "version 15.2\nhostname sw\ninterface Gi1/0/1\n switchport mode access\nend\n"
+	run(2, ios, false)
+	run(2, ios[:50], false)
+	if w, n, msg := state(2); w != 1 || n != 1 || msg == "" {
+		t.Fatalf("IOS: %d whole, %d incomplete, %q", w, n, msg)
+	}
+	run(3, "hostname other\ninterface 1\nexit\n", false) // read like Cisco, another end
+	run(3, "hostname other\ninterface 2\nexit\n", false)
+	run(4, "config system global\nend\n", true)
+	for d, want := range map[int64]int{3: 2, 4: 1} {
+		if w, n, msg := state(d); w != want || n != 0 || msg != "" {
+			t.Fatalf("device %d: %d whole, %d incomplete, %q", d, w, n, msg)
+		}
+	}
+	vs, _ := e.st.ConfigVersions(ctx, 1)
+	c.get("/devices/1/configs/" + strconv.FormatInt(vs[0].ID, 10) + "?download=1")
+	if au, _ := e.st.AuditEntries(ctx, store.AuditFilter{Query: "backup.view"}); len(au) != 1 || !strings.Contains(au[0].Detail, "downloaded") {
+		t.Fatalf("audit of a download: %+v", au)
+	}
+}
+
+// TestNightlyBackupsResume: a night that a restart cut off goes on with the
+// devices that are left, and the settings a person made stay.
+func TestNightlyBackupsResume(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.setupAdmin("192.168.1.10")
+	for _, id := range []string{"1", "2", "3"} {
+		c.post("/devices/new", "name", "d"+id, "address", "10.0.0."+id, "ping", "1")
+		c.post("/devices/"+id+"/backup", "method", "mikrotik", "user", "backup", "port", "22", "secret", "s3cret!", "enabled", "1")
+	}
+	life, stop := context.WithCancel(context.Background())
+	var ran []string
+	old := web.FetchConfig
+	web.FetchConfig = func(ctx context.Context, t cfgbackup.Target) (*cfgbackup.Result, error) {
+		if t.Address == "10.0.0.2" && ctx == life { // the server stops during the second
+			if err := e.st.SetSetting(context.Background(), "config_backup", map[string]any{"hour": 1, "keep": 500}); err != nil {
+				return nil, err
+			}
+			stop()
+			return nil, ctx.Err()
+		}
+		ran = append(ran, t.Address)
+		return &cfgbackup.Result{Text: "/system identity set name=x\n", HostKey: "k"}, nil
+	}
+	defer func() { web.FetchConfig = old }()
+	e.srv.NightlyBackups(life)
+	if len(ran) != 1 {
+		t.Fatalf("ran %v", ran)
+	}
+	for range 2 {
+		e.srv.NightlyBackups(context.Background())
+	}
+	if strings.Join(ran, " ") != "10.0.0.1 10.0.0.2 10.0.0.3" {
+		t.Fatalf("ran %v, want each once", ran)
+	}
+	var s web.ConfigBackupSettings
+	if err := e.st.GetSetting(context.Background(), "config_backup", &s); err != nil || s.Hour != 1 || s.Keep != 500 || s.Last == "" {
+		t.Fatalf("settings %+v %v", s, err)
+	}
+	e.now = e.now.AddDate(0, 0, 1)
+	e.srv.NightlyBackups(context.Background())
+	if len(ran) != 6 {
+		t.Fatalf("the next night: %v", ran)
 	}
 }

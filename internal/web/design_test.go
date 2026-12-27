@@ -174,7 +174,7 @@ func TestKiosk(t *testing.T) {
 	if r := tv.get("/kiosk/" + token); r.code != http.StatusOK || !strings.Contains(r.body, `data-maps="1"`) || !strings.Contains(r.body, "map.js") {
 		t.Fatalf("kiosk page: %d %s", r.code, r.body)
 	}
-	if r := tv.get("/kiosk/" + token + "/layout/1"); r.code != http.StatusOK || !strings.Contains(r.body, `"can_edit":false`) {
+	if r := tv.get("/kiosk/" + token + "/layout/1"); r.code != http.StatusOK || !strings.Contains(r.body, `"can_edit":false`) || !strings.Contains(r.body, `"name":"Shown"`) || strings.Contains(r.body, "Hidden") {
 		t.Fatalf("kiosk layout: %d %s", r.code, r.body)
 	}
 	if r := tv.get("/kiosk/" + token + "/live/1"); r.code != http.StatusOK {
