@@ -166,15 +166,15 @@ func TestMailSentOnce(t *testing.T) {
 func TestLateReportMail(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	c, _ := e.setupAdmin("192.168.1.10")
 	at := func(day, hour int) { e.now = time.Date(2026, 11, day, hour, 0, 0, 0, time.Local) } // the 2nd is a Monday
+	at(4, 12)
+	c, _ := e.setupAdmin("192.168.1.10")
 	due := func(want bool) {
 		t.Helper()
 		if err := e.srv.SendDueReport(ctx); (err != nil) != want {
 			t.Fatalf("%v: tried %v (%v), want %v", e.now, err != nil, err, want)
 		}
 	}
-	at(4, 12)
 	c.post("/reports/mail", "every", "week", "to", "boss@example.com", "group", "0")
 	due(false) // set up on a Wednesday
 	at(9, 6)
@@ -188,7 +188,9 @@ func TestLateReportMail(t *testing.T) {
 	e.now = e.now.Add(10 * time.Minute)
 	due(false) // a pause
 	port, mails := fakeSMTP(t)
-	c.post("/settings/notifications", "smtp_host", "127.0.0.1", "smtp_port", strconv.Itoa(port), "smtp_security", "none", "smtp_from", "w@example.com")
+	if err := e.st.SetSetting(ctx, "notify", web.NotifySettings{Email: web.EmailSettings{Host: "127.0.0.1", Port: port, Security: "none", From: "w@example.com"}}); err != nil {
+		t.Fatal(err)
+	}
 	at(11, 9)
 	due(false)
 	if len(mails) != 1 {

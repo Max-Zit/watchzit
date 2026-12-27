@@ -115,7 +115,7 @@ func TestConfigBackupIncomplete(t *testing.T) {
 		e.now = e.now.Add(time.Minute)
 		res = cfgbackup.Result{Text: text, HostKey: "k", Incomplete: incomplete}
 		r := c.post("/devices/" + strconv.Itoa(dev) + "/backup/run")
-		return c.get(r.loc).body
+		return c.get(strings.TrimSuffix(r.loc, "#backup")).body
 	}
 	state := func(dev int64) (whole, cut int, lastErr string) {
 		t.Helper()
@@ -141,7 +141,7 @@ func TestConfigBackupIncomplete(t *testing.T) {
 	}
 	for i := range 6 {
 		if b := run(1, ros(i)[:35], true); !strings.Contains(b, "did not send its whole configuration") || !strings.Contains(b, ">incomplete<") {
-			t.Fatal("the page does not say that it is incomplete")
+			t.Fatalf("the page does not say that it is incomplete: message %v, badge %v", strings.Contains(b, "did not send its whole configuration"), strings.Contains(b, ">incomplete<"))
 		}
 	}
 	run(1, ros(5)[:35], true) // the same again
@@ -154,10 +154,9 @@ func TestConfigBackupIncomplete(t *testing.T) {
 	if ls, _ := e.st.Logs(ctx, store.LogFilter{DeviceID: 1, MaxLevel: 4}); len(ls) != 7 || !strings.Contains(ls[0].Message, "incomplete") {
 		t.Fatalf("log: %d", len(ls))
 	}
-	if run(1, ros(5), false); true { // whole again, and not changed
-		if w, _, msg := state(1); w != 4 || msg != "" {
-			t.Fatalf("%d whole versions, error %q", w, msg)
-		}
+	run(1, ros(5), false) // whole again, and not changed
+	if w, _, msg := state(1); w != 4 || msg != "" {
+		t.Fatalf("%d whole versions, error %q", w, msg)
 	}
 
 	ios := "version 15.2\nhostname sw\ninterface Gi1/0/1\n switchport mode access\nend\n"
@@ -194,7 +193,7 @@ func TestNightlyBackupsResume(t *testing.T) {
 	var ran []string
 	old := web.FetchConfig
 	web.FetchConfig = func(ctx context.Context, t cfgbackup.Target) (*cfgbackup.Result, error) {
-		if t.Address == "10.0.0.2" && len(ran) == 1 { // the server stops during the second
+		if t.Address == "10.0.0.2" && ctx == life { // the server stops during the second
 			if err := e.st.SetSetting(context.Background(), "config_backup", map[string]any{"hour": 1, "keep": 500}); err != nil {
 				return nil, err
 			}
