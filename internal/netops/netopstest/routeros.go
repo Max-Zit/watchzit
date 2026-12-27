@@ -37,7 +37,8 @@ type RouterOS struct {
 	StaysDown  bool
 	WrongAfter string // runs this version after an update
 
-	NoPolicy   bool // the login has no policy right (RouterOS group write)
+	Answers    map[string]string // these commands only print this
+	NoPolicy   bool              // the login has no policy right (RouterOS group write)
 	downloaded bool
 	downUntil  time.Time
 }
@@ -95,6 +96,13 @@ func (r *RouterOS) exec(user, cmd string, ch io.ReadWriter) {
 		return
 	}
 	r.note(cmd)
+	r.mu.Lock()
+	said, fixed := r.Answers[cmd]
+	r.mu.Unlock()
+	if fixed {
+		put("%s", said)
+		return
+	}
 	if cmd == "/system reboot" {
 		r.reboot(ch)
 		return
