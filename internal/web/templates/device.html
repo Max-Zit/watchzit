@@ -164,6 +164,7 @@
       <td class="hide-sm mono small">{{join .IPs ", "}}</td><td class="hide-sm muted small">{{.OS}}</td></tr>{{else}}<tr><td colspan="7" class="muted">—</td></tr>{{end}}
     </tbody>
   </table></div>
+  {{if .NoGuestIPs}}<p class="muted small">{{$.T "The addresses of virtual machines are missing: the user of the check may not ask their guest agents. Give it the VM.Monitor privilege too (Proxmox VE 9: VM.GuestAgent.Audit)."}}</p>{{end}}
   {{if .Datastores}}<h3 class="mt">{{$.T "Datastores"}}</h3>
   <div class="table-wrap"><table class="list">
     <thead><tr><th>{{$.T "Name"}}</th><th class="hide-sm">{{$.T "Type"}}</th><th class="num">{{$.T "Size"}}</th><th class="num">{{$.T "Free"}}</th><th>{{$.T "Used"}}</th></tr></thead>
