@@ -239,10 +239,7 @@ func mikrotikNeighbours(ctx context.Context, c *snmp.Client) ([]Neighbour, error
 			case mtxrNbIdentity.String():
 				n.Name = str(v)
 			case mtxrNbIf.String():
-				n.LocalIf = int(v.Int)
-				if v.Kind != snmp.KindInteger {
-					n.LocalIf = int(v.Uint) // #nosec G115 -- ifIndex
-				}
+				n.LocalIf = whole(v)
 			}
 			return nil
 		})

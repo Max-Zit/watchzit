@@ -114,7 +114,7 @@ func hpPortSecurity(ctx context.Context, c *snmp.Client) ([]store.PortSecurity, 
 			if len(v.OID) != len(col)+2 {
 				return nil
 			}
-			port := int(v.OID[len(col)+1])
+			port := arc(v.OID[len(col)+1])
 			r := rows[port]
 			if r == nil {
 				r = &row{}

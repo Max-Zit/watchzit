@@ -2,6 +2,7 @@ package snmpmon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"net"
@@ -65,9 +66,16 @@ func STP(ctx context.Context, c *snmp.Client) ([]store.STPTree, error) {
 	if t == nil {
 		return nil, errMissing
 	}
-	vs, _ := c.Get(ctx, stpxSpanningTreeType)
-	kind := vs[0].Int
-	if !vs[0].Exists() || (kind != 1 && kind != 5) {
+	vs, err := c.Get(ctx, stpxSpanningTreeType)
+	var es *snmp.ErrStatus
+	if err != nil && !errors.As(err, &es) {
+		return nil, err // no answer: one tree read now would look like another root
+	}
+	var kind int64 // a device that refuses the question has one tree
+	if err == nil && vs[0].Exists() {
+		kind = vs[0].Int
+	}
+	if kind != 1 && kind != 5 {
 		return []store.STPTree{*t}, nil
 	}
 	proto := map[int64]string{1: "PVST+", 5: "Rapid PVST+"}[kind]
@@ -217,7 +225,7 @@ func walkLast(ctx context.Context, c *snmp.Client, root snmp.OID) (map[int]snmp.
 	m := map[int]snmp.Variable{}
 	err := c.Walk(ctx, root, func(v snmp.Variable) error {
 		if len(v.OID) > len(root) {
-			m[int(v.OID[len(v.OID)-1])] = v
+			m[arc(v.OID[len(v.OID)-1])] = v
 		}
 		return nil
 	})

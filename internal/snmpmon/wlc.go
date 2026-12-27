@@ -3,6 +3,7 @@ package snmpmon
 import (
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"sort"
@@ -88,7 +89,9 @@ func WirelessAPs(ctx context.Context, c *snmp.Client) ([]store.WirelessAP, error
 				channels[a.MAC] = append(channels[a.MAC], ch)
 			}
 		})
-		_ = walk(bsnApIfNoOfUsers, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) { a.Clients += whole(v) })
+		_ = walk(bsnApIfNoOfUsers, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) {
+			a.Clients = min(a.Clients+max(whole(v), 0), math.MaxInt32)
+		})
 		for mac, chs := range channels {
 			aps[mac].Channels = channelList(chs)
 		}

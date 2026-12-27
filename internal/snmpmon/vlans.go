@@ -2,6 +2,7 @@ package snmpmon
 
 import (
 	"context"
+	"math"
 	"sort"
 
 	"github.com/max-zit/watchzit/internal/snmp"
@@ -35,7 +36,7 @@ func VLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 		m := map[int]snmp.Variable{}
 		err := c.Walk(ctx, root, func(v snmp.Variable) error {
 			if len(v.OID) > len(root) {
-				m[int(v.OID[len(v.OID)-1])] = v
+				m[arc(v.OID[len(v.OID)-1])] = v
 			}
 			return nil
 		})
@@ -161,13 +162,18 @@ func portList(b []byte) []int {
 	return ports
 }
 
-// whole reads an INTEGER or an unsigned value (Gauge32, Unsigned32).
+// whole reads an INTEGER or an unsigned value (Gauge32, Unsigned32). It is
+// kept within 32 bits, as the database has these numbers.
 func whole(v snmp.Variable) int {
 	if v.Kind == snmp.KindInteger {
-		return int(v.Int)
+		return int(max(math.MinInt32, min(v.Int, math.MaxInt32)))
 	}
-	return int(v.Uint) // #nosec G115 -- VLAN and port numbers
+	return int(min(v.Uint, math.MaxInt32)) // #nosec G115 -- bounded
 }
+
+// arc reads a row number (interface, port, VLAN) from an OID; MIBs keep them
+// within 2147483647.
+func arc(x uint32) int { return int(min(x, math.MaxInt32)) }
 
 // CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB: Catalyst switches, which
 // report their VLANs here rather than in Q-BRIDGE-MIB.
@@ -190,7 +196,7 @@ func ciscoVLANs(ctx context.Context, c *snmp.Client) ([]store.VLANPort, error) {
 		m := map[int]snmp.Variable{}
 		err := c.Walk(ctx, root, func(v snmp.Variable) error {
 			if len(v.OID) > len(root) {
-				m[int(v.OID[len(v.OID)-1])] = v
+				m[arc(v.OID[len(v.OID)-1])] = v
 			}
 			return nil
 		})
