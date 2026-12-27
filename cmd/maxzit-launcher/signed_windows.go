@@ -59,7 +59,7 @@ func signedBy(path, company string) bool {
 		return false
 	}
 	name := make([]uint16, 512)
-	n := windows.CertGetNameString(pc.cert, windows.CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nil, &name[0], uint32(len(name)))
+	n := windows.CertGetNameString(pc.cert, windows.CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nil, &name[0], uint32(len(name))) // #nosec G115 -- 512
 	if n <= 1 {
 		return false
 	}
