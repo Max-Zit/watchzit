@@ -55,6 +55,9 @@ func docHTML(lang, slug string) template.HTML {
 // adminOnlyLink is a link of the guide to a page only administrators may open.
 var adminOnlyLink = regexp.MustCompile(`<a href="/(?:settings/[^"]*|users|audit)">(.*?)</a>`)
 
+// writeOnlyLink: pages viewers may not open.
+var writeOnlyLink = regexp.MustCompile(`<a href="/discovery">(.*?)</a>`)
+
 // adminLinksAsText shows such links as plain bold text to other users, so
 // the guide does not lead them to a page they may not open.
 func adminLinksAsText(h template.HTML) template.HTML {
@@ -96,6 +99,9 @@ func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	d.Body = docHTML(lang, slug)
 	if !userFrom(r).IsAdmin() {
 		d.Body = adminLinksAsText(d.Body)
+	}
+	if !userFrom(r).CanWrite() {
+		d.Body = template.HTML(writeOnlyLink.ReplaceAllString(string(d.Body), "<b>$1</b>")) // #nosec G203 -- our own guide without a link
 	}
 	s.render(w, r, http.StatusOK, "docs", &Page{Title: title, Nav: "docs", Lang: lang, Data: d})
 }

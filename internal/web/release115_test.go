@@ -252,3 +252,26 @@ func TestReplacedDeviceIsWhole(t *testing.T) {
 		}
 	}
 }
+
+// TestGuideLinksForViewers: the guide, in every menu now, leads nobody to a
+// page of another role.
+func TestGuideLinksForViewers(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.setupAdmin("192.168.1.10")
+	if b := c.get("/docs/devices").body; !strings.Contains(b, `href="/discovery"`) {
+		t.Fatal("an administrator misses the link to Discovery")
+	}
+	c.post("/users", "username", "watcher", "password", "watcher password 1", "role", "viewer")
+	v := e.client("192.168.1.30")
+	v.post("/login", "username", "watcher", "password", "watcher password 1")
+	e.enroll(v)
+	v.post("/account/password", "current", "watcher password 1", "password", "new watcher pass 1", "password2", "new watcher pass 1")
+	for _, p := range web.DocPages {
+		b := v.get("/docs/" + p.Slug).body
+		for _, bad := range []string{`href="/discovery"`, `href="/settings/`, `href="/users"`, `href="/audit"`} {
+			if strings.Contains(b, bad) {
+				t.Errorf("%s: %s for a viewer", p.Slug, bad)
+			}
+		}
+	}
+}
