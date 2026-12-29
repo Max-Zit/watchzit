@@ -161,13 +161,15 @@ func (s *Server) saveNotifySettings(ctx context.Context, n NotifySettings) error
 // headerSafe removes line breaks from header values.
 func headerSafe(s string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(s) }
 
-// mailPartly is the error of a mail some recipients did not get (nobody:
-// it did not go out at all).
+// mailPartly is the error of a mail (or SMS) some recipients did not get
+// (nobody: it did not go out at all).
 type mailPartly struct {
 	never, later []string // refused for good, or only now
 	nobody       bool
 	err          error // of the first one
 }
+
+func (e *mailPartly) Unwrap() error { return e.err }
 
 func (e *mailPartly) Error() string {
 	if e.nobody {
@@ -564,7 +566,7 @@ func (s *Server) deliver(ctx context.Context, c *store.Channel, n NotifySettings
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("the channel answered %s", resp.Status)
+		return &channelAnswer{resp.StatusCode, "the channel answered " + resp.Status}
 	}
 	return nil
 }

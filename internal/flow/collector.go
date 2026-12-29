@@ -72,7 +72,7 @@ type Collector struct {
 	errors int64
 
 	storing sync.Mutex
-	waiting []store.FlowRow // not stored yet: the database did not take them
+	waiting [][]store.FlowRow // minutes the database did not take yet
 }
 
 // New makes a collector; Run starts it.
@@ -241,25 +241,30 @@ const maxWaiting = 200000
 func (c *Collector) store(ctx context.Context, rows []store.FlowRow) {
 	c.storing.Lock()
 	defer c.storing.Unlock()
-	rows = append(c.waiting, rows...)
-	if len(rows) == 0 {
-		return
+	if len(rows) > 0 {
+		c.waiting = append(c.waiting, rows)
 	}
-	c.waiting = nil
-	err := c.st.AddFlows(ctx, rows)
-	if err == nil {
-		return
+	// minute by minute: what is wrong with one does not touch the others
+	for len(c.waiting) > 0 {
+		m := c.waiting[0]
+		err := c.st.AddFlows(ctx, m)
+		if err != nil && !store.RefusedOne(err) {
+			c.log.Warn("flows: cannot store, they wait", "minutes", len(c.waiting), "err", err)
+			break
+		}
+		if err != nil {
+			c.log.Error("flows: the database refuses a minute, it is left out", "rows", len(m), "err", err)
+		}
+		c.waiting = c.waiting[1:]
 	}
-	if store.RefusedOne(err) {
-		c.log.Error("flows: the database refuses them, they are left out", "rows", len(rows), "err", err)
-		return
+	n := 0
+	for i := len(c.waiting) - 1; i >= 0; i-- {
+		if n += len(c.waiting[i]); n > maxWaiting && i < len(c.waiting)-1 {
+			c.log.Error("flows: too many wait for the database, the oldest are lost", "minutes", i+1)
+			c.waiting = c.waiting[i+1:]
+			break
+		}
 	}
-	if over := len(rows) - maxWaiting; over > 0 {
-		c.log.Error("flows: too many wait for the database, the oldest are lost", "rows", over)
-		rows = rows[over:]
-	}
-	c.waiting = rows
-	c.log.Warn("flows: cannot store, they wait", "rows", len(rows), "err", err)
 }
 
 // maxMinute caps what one row counts: no link moves a pebibyte in a minute,

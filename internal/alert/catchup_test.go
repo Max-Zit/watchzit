@@ -61,3 +61,33 @@ func TestMissedPollKeepsWaiting(t *testing.T) {
 	run(7, 3, 90)
 	v.want("every third poll fails", "sw: Loss (ping)")
 }
+
+// TestCatchUpKeepsOpen: old results neither end an open problem nor open one
+// about the whole device.
+func TestCatchUpKeepsOpen(t *testing.T) {
+	v := newEval(t)
+	v.exec(`DELETE FROM triggers`)
+	d, coll := v.device("d1"), v.device("probe")
+	v.exec(`UPDATE devices SET agent_key='x', collector=true WHERE id=$1`, coll)
+	v.exec(`UPDATE devices SET collector_id=$2 WHERE id=$1`, d, coll)
+	c := v.check(d, store.CheckICMP, "ping")
+	v.trigger(store.TriggerInput{Name: "Loss", Kind: store.TriggerMetric, Metric: "loss_pct", Op: ">", Threshold: 50, CheckTypes: []string{store.CheckICMP}})
+	v.trigger(store.TriggerInput{Name: "Device down", Kind: store.TriggerDeviceDown})
+	v.result(store.StatusUp, map[string]float64{"loss_pct": 90}, c)
+	v.want("loss", "d1: Loss (ping)")
+	at := v.now
+	v.pass(4 * time.Hour)
+	for i := range 20 { // ten minutes of replay
+		now := v.now
+		v.now = at.Add(time.Duration(i+1) * time.Minute)
+		st := store.StatusUp
+		if i > 10 {
+			st = store.StatusDown
+		}
+		v.result(st, map[string]float64{"loss_pct": 90}, c)
+		v.now = now.Add(30 * time.Second)
+		v.want("replay", "d1: Loss (ping)")
+	}
+	v.result(store.StatusUp, map[string]float64{"loss_pct": 0}, c)
+	v.want("over", "")
+}

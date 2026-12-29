@@ -415,6 +415,14 @@ func TestDiscoverySites(t *testing.T) {
 	if _, err := e.st.CreateDiscoveryRange(ctx, "192.168.88.0/24", "", siteA, false); err != store.ErrConflict {
 		t.Fatalf("the same range twice: %v", err)
 	}
+	// the collector itself and a computer with an agent at its site are known
+	pc := e.device("pc-at-b", store.DeviceInput{Address: "192.168.88.20"})
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE devices SET agent_ip='203.0.113.7' WHERE id=ANY($1)`, []int64{siteB, pc}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Pool().Exec(ctx, `INSERT INTO discovered_hosts(address, collector_id, first_seen, last_seen) VALUES('10.0.0.6',$1,now(),now()), ('192.168.88.20',$1,now(),now())`, siteB); err != nil {
+		t.Fatal(err)
+	}
 	list := func() string {
 		hs, err := e.st.DiscoveredHosts(ctx, false)
 		if err != nil {
@@ -530,5 +538,118 @@ func TestMailAllRefused(t *testing.T) {
 	defer p.mu.Unlock()
 	if fmt.Sprint(p.got) != "map[a@x.test:1 b@x.test:1]" {
 		t.Fatalf("mails: %v", p.got)
+	}
+}
+
+// manyProblems adds n open problems of a device and returns their events.
+func manyProblems(e *env, n int) (evs []alert.Event) {
+	e.t.Helper()
+	dev := e.device("busy", store.DeviceInput{})
+	for i := range n {
+		var id int64
+		title := fmt.Sprintf("n%03dn", i)
+		if err := e.st.Pool().QueryRow(context.Background(), `INSERT INTO problems(key, title, severity, device_id, started_at) VALUES($1,$1,'critical',$2,$3) RETURNING id`, title, dev, e.now).Scan(&id); err != nil {
+			e.t.Fatal(err)
+		}
+		evs = append(evs, problem(id, title, e.now))
+	}
+	return evs
+}
+
+// TestBadNumberDoesNotBlock: a phone number that never works, for good or
+// because its service is away, holds up nobody else's messages, also when
+// there are more than go into one.
+func TestBadNumberDoesNotBlock(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusServiceUnavailable} {
+		var mu sync.Mutex
+		good, bad := 0, 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			if r.FormValue("To") == "+381600000002" {
+				bad++
+				w.WriteHeader(status)
+				return
+			}
+			good++
+		}))
+		web.SetChannelAPIs(srv.URL)
+		e := newEnv(t)
+		c, _ := e.setupAdmin("192.168.1.10")
+		e.srv.NotifyRetry, e.srv.NotifyAgain = []time.Duration{time.Millisecond, time.Millisecond}, time.Hour
+		c.post("/settings/notifications/channels", "name", "S", "kind", "twilio", "target", "+381600000001, +381600000002",
+			"tw_sid", "AC"+strings.Repeat("a", 32), "tw_token", "tokentokentoken12", "tw_from", "+15551234567", "min_severity", "info")
+		if err := e.srv.Notify(context.Background(), manyProblems(e, 120)); err != nil {
+			t.Fatal(err)
+		}
+		e.srv.WaitNotifications()
+		mu.Lock()
+		if good != 3 || bad == 0 || bad > 9 {
+			t.Errorf("status %d: the good number got %d messages, the bad one was tried %d times", status, good, bad)
+		}
+		mu.Unlock()
+		if ids, _ := e.st.NoticeChannels(context.Background()); len(ids) != 0 {
+			t.Errorf("status %d: still queued", status)
+		}
+		if sent, _ := e.st.Sent(context.Background(), e.now); len(sent) != 1 {
+			t.Errorf("status %d: not recorded as told: %v", status, sent)
+		}
+		srv.Close()
+	}
+}
+
+// TestRefusedMessageIsSplit: a message the service does not take is sent in
+// smaller ones; an event it never takes is left out, the others go; a
+// channel that is gone is not tried for a day.
+func TestRefusedMessageIsSplit(t *testing.T) {
+	var mu sync.Mutex
+	got := map[string]int{}
+	gone := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		if gone {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if strings.Count(string(b), `"event":`) > 7 || strings.Contains(string(b), "n010n") {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		for i := range 60 {
+			if k := fmt.Sprintf("n%03dn", i); strings.Contains(string(b), k) {
+				got[k]++
+			}
+		}
+	}))
+	defer srv.Close()
+	e := newEnv(t)
+	c, _ := e.setupAdmin("192.168.1.10")
+	e.srv.NotifyRetry, e.srv.NotifyAgain = []time.Duration{time.Millisecond, time.Millisecond}, time.Hour
+	c.post("/settings/notifications/channels", "name", "H", "kind", "webhook", "target", srv.URL, "min_severity", "info")
+	evs := manyProblems(e, 60)
+	if err := e.srv.Notify(context.Background(), evs); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.WaitNotifications()
+	mu.Lock()
+	for i := range 60 {
+		k, want := fmt.Sprintf("n%03dn", i), 1
+		if i == 10 {
+			want = 0
+		}
+		if got[k] != want {
+			t.Errorf("%s came %d times, want %d", k, got[k], want)
+		}
+	}
+	gone = true
+	mu.Unlock()
+	if err := e.srv.Notify(context.Background(), evs[:3]); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.WaitNotifications() // (would wait an hour)
+	if ids, _ := e.st.NoticeChannels(context.Background()); len(ids) != 0 {
+		t.Error("a channel that does not exist any more is tried for a day")
 	}
 }

@@ -402,7 +402,12 @@ func DNS(ctx context.Context, p store.CheckParams, t Target) Result {
 		resp, err = dnsAskUDP(ctx, addr, q, id)
 	}
 	if err == nil && resp.Truncated { // a long answer is fetched over TCP
-		resp, err = dnsAskTCP(ctx, addr, q, id)
+		whole, terr := dnsAskTCP(ctx, addr, q, id)
+		if terr == nil {
+			resp = whole
+		} else if len(resp.Answers) == 0 { // (else what came has to do)
+			err = terr
+		}
 	}
 	if isTimeout(err) {
 		return fail("no answer within the timeout")

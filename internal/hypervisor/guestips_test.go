@@ -43,4 +43,13 @@ func TestProxmoxGuestIPs(t *testing.T) {
 	if !inv.NoGuestIPs {
 		t.Error("the hint is gone after a run without details")
 	}
+	// the user got the right meanwhile: the next run with details says so
+	c.Details = true
+	if inv, err = Read(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	inv.Merge(first)
+	if inv.NoGuestIPs {
+		t.Error("the hint stays although the user may ask now")
+	}
 }

@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/textproto"
 	"slices"
 	"strconv"
 	"sync"
@@ -150,6 +153,7 @@ type sending struct {
 	tries   map[int64]try // by event, only those that failed
 	sent    []int64       // went out, but the database does not know it yet
 	got     toldTo        // who has them already (SMS, email)
+	part    int           // 0, or how many go into one message after a longer one was refused
 }
 
 type try struct {
@@ -178,6 +182,7 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 		}
 		for _, id := range q.sent {
 			delete(q.got, id)
+			delete(q.tries, id)
 		}
 		q.sent = nil
 		return 0, true // (the server may stop now)
@@ -226,7 +231,21 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 	if err != nil {
 		return failed(err)
 	}
-	part := list[:min(len(list), notifyPart)]
+	most := notifyPart
+	if q.part > 0 {
+		most = q.part
+	}
+	// events that some recipients have wait for the others on their own: the
+	// next ones do not stand behind them
+	var part []store.Notice
+	for _, x := range list {
+		if len(part) == most {
+			break
+		}
+		if !q.tries[x.ID].next.After(now) || !q.got.any([]int64{x.ID}) {
+			part = append(part, x)
+		}
+	}
 	var evs []notifyEvent
 	var ids, readable []int64
 	for _, x := range part {
@@ -268,7 +287,13 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 	_ = s.store.ChannelResult(rctx, c.ID, s.now(), err) // (also that some recipients were refused)
 	err = wentOut(err)
 	if err == nil {
-		q.sent = ids // recorded by the next step
+		q.sent, q.part = ids, 0 // recorded by the next step
+		return 0, true
+	}
+	// a message the service does not take as it is (too long): fewer events
+	kind := failureOf(err)
+	if kind == refusedText && len(evs) > 1 {
+		q.part = len(evs) / 2
 		return 0, true
 	}
 
@@ -277,25 +302,35 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 		retry = s.NotifyRetry
 	}
 	// the channel failed for all that is due, not only for this part
-	var over []int64
-	most, waits := 0, 0
+	// (some recipients have this part: for this part only)
+	var over, partly []int64
+	tries, waits := 0, 0
+	some := q.got.any(ids)
 	for _, x := range list {
 		t := q.tries[x.ID]
-		if t.next.After(now) {
+		if t.next.After(now) || some && !slices.Contains(ids, x.ID) {
 			continue
 		}
-		if t.n++; t.n > len(retry) && x.ProblemID != 0 && s.NotifyRetry == nil || t.n > len(retry) && x.ProblemID != 0 && s.NotifyAgain > 0 {
+		t.n++
+		switch {
+		case t.n <= len(retry):
+			t.next = time.Now().Add(retry[t.n-1])
+		case q.got.any([]int64{x.ID}):
+			// some have it: one bad number or mailbox must not hold up the
+			// others' next messages
+			partly = append(partly, x.ID)
+		case kind == refusedText && x.ID != ids[0]:
+			t = try{} // only the first one was refused: the others go now
+		case kind == unreachableNow && x.ProblemID != 0 && (s.NotifyRetry == nil || s.NotifyAgain > 0):
 			// about a real problem (the internet line may be down): slower,
 			// until it is a day old
 			if t.n == len(retry)+1 {
 				waits++
 			}
 			t.next = time.Now().Add(cmp.Or(s.NotifyAgain, noticeAgain))
-		} else if t.n > len(retry) {
-			over, most = append(over, x.ID), max(most, t.n)
+		default:
+			over, tries = append(over, x.ID), max(tries, t.n)
 			t.next = time.Now().Add(noticePause) // should the database not answer below
-		} else {
-			t.next = time.Now().Add(retry[t.n-1])
 		}
 		q.tries[x.ID] = t
 	}
@@ -303,11 +338,17 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 		_ = s.store.Audit(rctx, "-", "server", "notify.failed", "channel:"+strconv.FormatInt(c.ID, 10),
 			"notification to "+c.Name+" failed "+strconv.Itoa(len(retry)+1)+" times and is tried on for a day: "+err.Error())
 	}
+	if len(partly) > 0 {
+		q.sent = partly // recorded by the next step
+		s.log.Warn("notification not told to everybody", "channel", c.Name, "events", len(partly), "err", err)
+		_ = s.store.Audit(rctx, "-", "server", "notify.failed", "channel:"+strconv.FormatInt(c.ID, 10),
+			"notification to "+c.Name+" did not reach everybody: "+err.Error())
+	}
 	if len(over) == 0 {
 		s.log.Warn("notification failed, trying again", "channel", c.Name, "err", err)
 		return 0, true
 	}
-	s.log.Warn("notification failed, not tried again", "channel", c.Name, "events", len(over), "tries", most, "err", err)
+	s.log.Warn("notification failed, not tried again", "channel", c.Name, "events", len(over), "tries", tries, "err", err)
 	if derr := s.store.DropNotices(rctx, over); derr != nil {
 		return failed(derr)
 	}
@@ -316,8 +357,38 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 		delete(q.got, id)
 	}
 	_ = s.store.Audit(rctx, "-", "server", "notify.failed", "channel:"+strconv.FormatInt(c.ID, 10),
-		"notification to "+c.Name+" failed "+strconv.Itoa(most)+" times: "+err.Error())
+		"notification to "+c.Name+" failed "+strconv.Itoa(tries)+" times: "+err.Error())
 	return 0, true
+}
+
+// Why a delivery failed.
+type failure int
+
+const (
+	unreachableNow failure = iota // no answer, or the service cannot now: later
+	refusedText                   // the service does not take this message
+	misconfigured                 // wrong key, address or recipients: a person has to look
+)
+
+func failureOf(err error) failure {
+	var a *channelAnswer
+	if errors.As(err, &a) {
+		switch a.code {
+		case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+			return refusedText
+		case http.StatusRequestTimeout, http.StatusTooManyRequests:
+			return unreachableNow
+		}
+		if a.code >= 300 && a.code < 500 {
+			return misconfigured
+		}
+		return unreachableNow
+	}
+	var m *textproto.Error
+	if errors.As(err, &m) && m.Code >= 500 {
+		return misconfigured
+	}
+	return unreachableNow
 }
 
 // channelNow loads a channel (nil: removed or switched off).

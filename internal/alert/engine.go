@@ -497,7 +497,7 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 		}
 		// an open problem goes on while the device is down, whatever the
 		// clock says (it may have been set back)
-		if p != nil || now.Sub(d.StatusSince) >= time.Duration(t.ForS)*time.Second {
+		if p != nil || !allOld(cs, now) && now.Sub(d.StatusSince) >= time.Duration(t.ForS)*time.Second {
 			out = append(out, cond)
 		}
 	case store.TriggerCheckDown:
@@ -563,8 +563,12 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			if c.Paused || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
 				continue
 			}
+			if old(c, now) { // says nothing about now
+				out = append(out, asItIs(t, d, c, open)...)
+				continue
+			}
 			v, ok := freshValue(c, t.Metric)
-			if !ok || old(c, now) {
+			if !ok {
 				// a run that failed in between does not start the waiting
 				// time anew
 				k := (&condition{trigger: t, device: d, check: c}).key()
@@ -646,6 +650,21 @@ func (e *Engine) keepOpen(t *store.Trigger, d *store.AlertDevice, c *store.Alert
 // queue of a remote collector whose line was down.
 func old(c *store.AlertCheck, now time.Time) bool {
 	return c.Remote && c.LastRun != nil && now.Sub(*c.LastRun) > twoRuns(c)
+}
+
+// allOld tells that a device is judged by old results only.
+func allOld(cs []*store.AlertCheck, now time.Time) bool {
+	n := 0
+	for _, c := range cs {
+		if c.Paused || c.Status == store.StatusUnknown {
+			continue
+		}
+		if !old(c, now) {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }
 
 // twoRuns is the time in which a check has run twice (with some slack for

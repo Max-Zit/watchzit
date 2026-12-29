@@ -149,6 +149,16 @@ func (s *Store) DeleteDiscoveryRange(ctx context.Context, id int64) error {
 	return err
 }
 
+// atSite is the SQL that a device (alias d) is in the network of a site,
+// named by its collector: run by it, the collector itself, a computer whose
+// agent comes from the same (public) address, or one the console sees under
+// this very address, so that it is no other site's.
+func atSite(d, collector string) string {
+	return `(COALESCE(` + d + `.collector_id,0)=COALESCE(` + collector + `,0) OR ` + d + `.id=` + collector + ` OR
+		` + d + `.agent_ip<>'' AND ` + d + `.agent_ip=(SELECT cd.agent_ip FROM devices cd WHERE cd.id=` + collector + `)
+		OR ` + d + `.agent_ip<>'' AND ` + d + `.agent_ip=` + d + `.address)`
+}
+
 // SaveDiscovery records a scan of a range: hosts that are devices already
 // are left out; new ones are added, known ones refreshed.
 func (s *Store) SaveDiscovery(ctx context.Context, rangeID int64, hosts []DiscoveredHost, at time.Time) error {
@@ -158,7 +168,7 @@ func (s *Store) SaveDiscovery(ctx context.Context, rangeID int64, hosts []Discov
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	// the devices of the same site: another one can use the same network
-	rows, err := tx.Query(ctx, `SELECT d.address FROM devices d JOIN discovery_ranges r ON r.id=$1 WHERE COALESCE(d.collector_id,0)=COALESCE(r.collector_id,0)`, rangeID)
+	rows, err := tx.Query(ctx, `SELECT d.address FROM devices d JOIN discovery_ranges r ON r.id=$1 WHERE `+atSite("d", "r.collector_id"), rangeID)
 	if err != nil {
 		return err
 	}
@@ -197,7 +207,7 @@ func (s *Store) SaveDiscovery(ctx context.Context, rangeID int64, hosts []Discov
 		return err
 	}
 	// hosts that became devices meanwhile
-	if _, err := tx.Exec(ctx, `DELETE FROM discovered_hosts h USING devices d WHERE d.address = host(h.address) AND COALESCE(d.collector_id,0)=COALESCE(h.collector_id,0)`); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM discovered_hosts h USING devices d WHERE d.address = host(h.address) AND `+atSite("d", "h.collector_id")); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -209,7 +219,7 @@ func (s *Store) DiscoveredHosts(ctx context.Context, dismissed bool) ([]*Discove
 	rows, err := s.db.Query(ctx, `SELECT host(h.address), COALESCE(h.range_id,0), h.name, h.dns_name, h.sys_name, h.sys_descr, h.vendor, h.kind, h.ports, h.ping,
 		COALESCE(h.snmp_profile,0), h.first_seen, h.last_seen, COALESCE(h.collector_id,0), COALESCE(c.name,'')
 		FROM discovered_hosts h LEFT JOIN devices c ON c.id=h.collector_id
-		WHERE h.dismissed = $1 AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.address = host(h.address) AND COALESCE(d.collector_id,0)=COALESCE(h.collector_id,0))
+		WHERE h.dismissed = $1 AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.address = host(h.address) AND `+atSite("d", "h.collector_id")+`)
 		ORDER BY h.address, h.collector_id NULLS FIRST`, dismissed)
 	if err != nil {
 		return nil, err

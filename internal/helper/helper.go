@@ -382,15 +382,20 @@ func Pending(dataDir string) bool {
 	return err == nil
 }
 
-// longestRun is when a request that is still "running" is given up: the
-// helper's service is stopped after it (TimeoutStartSec).
+// longestRun is when an update that is still "running" is given up: the
+// helper's service is stopped after it (TimeoutStartSec). Everything else
+// ends by actionLimit.
 const longestRun = 16 * time.Hour
 
 // Running is the request the helper works on now, nil when there is none.
 // One from before the computer started is over: nobody finished it.
 func Running(dataDir string) *Result {
 	r, err := ReadResult(dataDir)
-	if err != nil || r.Status != "running" || time.Since(r.Started) > longestRun || r.Started.Before(bootTime()) {
+	limit := actionLimit + 15*time.Minute
+	if err == nil && r.Action == ActionUpdate {
+		limit = longestRun
+	}
+	if err != nil || r.Status != "running" || time.Since(r.Started) > limit || r.Started.Before(bootTime()) {
 		return nil
 	}
 	return r

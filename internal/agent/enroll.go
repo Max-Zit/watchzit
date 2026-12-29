@@ -95,11 +95,15 @@ func EnrollPending(ctx context.Context, dir string) (c *Config, ok bool, err err
 	}
 	c, err = Enroll(ctx, dir, d)
 	var refused *RefusedError
-	if errors.As(err, &refused) && refused.Code {
-		_ = os.Remove(filepath.Join(dir, pendingFile))
+	if errors.As(err, &refused) {
+		// whatever it refuses: an enrollment that works is better
 		if RestoreEnrollment(dir) {
+			_ = os.Remove(filepath.Join(dir, pendingFile))
 			return nil, true, fmt.Errorf("%w; the enrollment from before stays", err)
 		}
+	}
+	if refused != nil && refused.Code {
+		_ = os.Remove(filepath.Join(dir, pendingFile))
 		return nil, true, fmt.Errorf("%w; enroll this computer again with a new code from the console", err)
 	}
 	return c, true, err

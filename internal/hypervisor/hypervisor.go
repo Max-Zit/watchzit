@@ -34,6 +34,8 @@ type Inventory struct {
 	// NoGuestIPs: the user may not ask the guest agents of the machines, so
 	// their addresses are missing (Proxmox VE)
 	NoGuestIPs bool `json:"no_guest_ips,omitempty"`
+
+	guestsAsked bool // this read asked at least one guest agent
 }
 
 // Host is a hypervisor host.
@@ -63,6 +65,8 @@ type VM struct {
 	MemPct   float64  `json:"mem_pct"`
 	IPs      []string `json:"ips,omitempty"`
 	Template bool     `json:"template,omitempty"`
+
+	read bool // this read asked for its guest system and addresses
 }
 
 // Datastore is storage of virtual machines.
@@ -128,14 +132,16 @@ func (inv *Inventory) Merge(old *Inventory) {
 	if old == nil {
 		return
 	}
-	inv.NoGuestIPs = inv.NoGuestIPs || old.NoGuestIPs
+	if !inv.guestsAsked {
+		inv.NoGuestIPs = old.NoGuestIPs
+	}
 	prev := map[string]VM{}
 	for _, v := range old.VMs {
 		prev[v.ID] = v
 	}
 	for i := range inv.VMs {
 		p, ok := prev[inv.VMs[i].ID]
-		if !ok {
+		if !ok || inv.VMs[i].read {
 			continue
 		}
 		if inv.VMs[i].OS == "" {

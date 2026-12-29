@@ -162,6 +162,10 @@ func fitting(kind, lang string, events []notifyEvent) int {
 		max, size = telegramMax, func(e []notifyEvent) int { return utf8.RuneCountInString(eventsText(lang, e, true)) }
 	case store.ChannelNtfy:
 		max, size = ntfyMax, func(e []notifyEvent) int { return len(eventsText(lang, e, false)) }
+	case store.ChannelTeams: // 28 KB for the whole card
+		max, size = 24000, func(e []notifyEvent) int { b, _ := channelPayload(kind, lang, e); return len(b) }
+	case store.ChannelSlack: // 40,000 characters
+		max, size = 35000, func(e []notifyEvent) int { b, _ := channelPayload(kind, lang, e); return len(b) }
 	default:
 		return len(events)
 	}
@@ -243,6 +247,14 @@ func hideAddress(u *url.URL, s string) string {
 	return s
 }
 
+// channelAnswer is an answer of a channel that is no success.
+type channelAnswer struct {
+	code int
+	text string
+}
+
+func (a *channelAnswer) Error() string { return a.text }
+
 // post sends one request and checks the answer.
 func (s *Server) post(req *http.Request) error {
 	req.Header.Set("User-Agent", "WatchZit/"+s.Version)
@@ -254,7 +266,7 @@ func (s *Server) post(req *http.Request) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		msg := textcut.Cut(hideAddress(req.URL, strings.TrimSpace(string(body))), 200)
-		return fmt.Errorf("the channel answered %s %s", resp.Status, msg)
+		return &channelAnswer{resp.StatusCode, fmt.Sprintf("the channel answered %s %s", resp.Status, msg)}
 	}
 	return nil
 }
@@ -333,7 +345,8 @@ func (s *Server) deliverSMS(ctx context.Context, target, secret, lang string, ev
 		return err
 	}
 	var failed error
-	bad := 0
+	bad, good, last := 0, 0, true
+	never := map[string][]int64{} // numbers Twilio does not take, whatever the text
 	for _, n := range to {
 		evs, mine := got.missing(n, events, ids)
 		if len(evs) == 0 {
@@ -356,9 +369,24 @@ func (s *Server) deliverSMS(ctx context.Context, target, secret, lang string, ev
 			if failed == nil {
 				failed = err
 			}
+			if failureOf(err) == refusedText {
+				never[n] = mine
+			} else {
+				last = false
+			}
 			continue
 		}
+		good++
 		got.add(n, mine)
+	}
+	// others got it: those numbers are not tried again
+	if good > 0 || slices.ContainsFunc(ids, func(id int64) bool { return len(got[id]) > 0 }) {
+		for n, mine := range never {
+			got.add(n, mine)
+		}
+		if failed != nil && last {
+			return &mailPartly{err: fmt.Errorf("%d of %d numbers failed: %w", bad, len(to), failed)}
+		}
 	}
 	if failed != nil && len(to) > 1 {
 		return fmt.Errorf("%d of %d numbers failed: %w", bad, len(to), failed)
@@ -423,7 +451,12 @@ func (s *Server) deliverMore(ctx context.Context, c *store.Channel, lang string,
 		}
 		if err := s.post(req); err != nil {
 			// the address holds the bot token: never show it
-			return true, errors.New(strings.ReplaceAll(err.Error(), secret, "…"))
+			text := strings.ReplaceAll(err.Error(), secret, "…")
+			var a *channelAnswer
+			if errors.As(err, &a) {
+				return true, &channelAnswer{a.code, text}
+			}
+			return true, errors.New(text)
 		}
 		return true, nil
 	case store.ChannelPagerDuty:

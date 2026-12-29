@@ -241,6 +241,7 @@ func (p *pve) details(ctx context.Context, inv *Inventory) {
 			v.OS = cfg.OSType
 		}
 		if v.State != "running" || v.Template {
+			v.read = v.OS != ""
 			continue
 		}
 		if kind == "lxc" {
@@ -254,6 +255,7 @@ func (p *pve) details(ctx context.Context, inv *Inventory) {
 						v.IPs = append(v.IPs, strings.Split(f.Inet, "/")[0])
 					}
 				}
+				v.read = v.OS != ""
 			}
 			continue
 		}
@@ -267,7 +269,12 @@ func (p *pve) details(ctx context.Context, inv *Inventory) {
 			} `json:"result"`
 		}
 		// other errors are normal: a machine without the guest agent
-		if err := p.get(ctx, base+"/agent/network-get-interfaces", &ag); errors.Is(err, errPVEForbidden) {
+		err := p.get(ctx, base+"/agent/network-get-interfaces", &ag)
+		if ctx.Err() != nil {
+			return // out of time: as it was
+		}
+		inv.guestsAsked, v.read = true, v.OS != ""
+		if errors.Is(err, errPVEForbidden) {
 			inv.NoGuestIPs = true
 		} else if err == nil {
 			for _, f := range ag.Result {

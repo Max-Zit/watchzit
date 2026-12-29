@@ -93,9 +93,11 @@ func TestFlowsWaitForTheDatabase(t *testing.T) {
 	if len(st.rows) != 2 {
 		t.Fatal("stored twice")
 	}
-	st.fails = 1
-	c.store(ctx, make([]store.FlowRow, maxWaiting+5))
-	if len(c.waiting) != maxWaiting {
-		t.Fatalf("%d wait", len(c.waiting))
+	st.fails = 3
+	for range 3 {
+		c.store(ctx, make([]store.FlowRow, maxWaiting/2))
+	}
+	if len(c.waiting) != 2 {
+		t.Fatalf("%d minutes wait", len(c.waiting))
 	}
 }

@@ -121,6 +121,10 @@ func (e *Engine) matchForecast(ctx context.Context, t *store.Trigger, d *store.A
 		if c.Paused || !typeIn(t.CheckTypes, c.Type) || !checkIn(t, c) {
 			continue
 		}
+		if old(c, now) { // says nothing about now
+			out = append(out, asItIs(t, d, c, open)...)
+			continue
+		}
 		v, ok := freshValue(c, t.Metric)
 		if !ok {
 			out = append(out, e.keepOpen(t, d, c, now, open)...)
