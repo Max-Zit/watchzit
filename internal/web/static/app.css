@@ -66,6 +66,7 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
   .side nav { gap: 0; }
   .side nav a { padding: 4px 12px; }
 }
+.side-foot a[href="/licenses"] { color: inherit; }
 .side-foot .ic { width: 13px; height: 13px; vertical-align: -2px; }
 .side-foot .support-link { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 8px 10px; border-radius: 8px; background: linear-gradient(135deg, #fcd34d, #f59e0b); color: #1c1203; font-size: 13px; font-weight: 650; box-shadow: 0 1px 0 rgba(255,255,255,.25) inset; }
 .side-foot .support-link:hover { background: linear-gradient(135deg, #fde68a, #fbbf24); text-decoration: none; }
