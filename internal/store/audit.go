@@ -42,9 +42,13 @@ func auditHash(e *AuditEntry) string {
 // maxDetail limits one entry (script output is stored elsewhere later).
 const maxDetail = 16 << 10
 
+// maxAuditName limits who did it and to what: entries stay for ever, and
+// anybody can try to sign in with any name.
+const maxAuditName = 512
+
 // Audit appends an entry.
 func (s *Store) Audit(ctx context.Context, username, ip, action, target, detail string) error {
-	username, target, detail = textcut.Clean(username), textcut.Clean(target), textcut.Short(detail, maxDetail)
+	username, target, detail = textcut.Short(username, maxAuditName), textcut.Short(target, maxAuditName), textcut.Short(detail, maxDetail)
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err

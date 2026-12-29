@@ -85,7 +85,9 @@ func (s *Store) saveBatch(ctx context.Context, rs []CheckResult, saved *savedRes
 		if r.Values != nil {
 			vals, _ = json.Marshal(r.Values)
 		}
-		err := tx.QueryRow(ctx, `UPDATE checks c SET status=$2, last_run=$3, last_text=$4, last_values=COALESCE($5, c.last_values),
+		// "unknown" is the console's own mark, no run: what a collector still
+		// has from before it is not older than the last run
+		err := tx.QueryRow(ctx, `UPDATE checks c SET status=$2, last_run=CASE WHEN $2='unknown' THEN c.last_run ELSE $3::timestamptz END, last_text=$4, last_values=COALESCE($5, c.last_values),
 			status_since=CASE WHEN c.status=$2 THEN c.status_since ELSE $3 END
 			FROM checks o WHERE c.id=$1 AND o.id=c.id RETURNING c.device_id, o.status`, r.CheckID, r.Status, r.At, truncate(r.Text, 300), vals).Scan(&dev, &old)
 		if errors.Is(err, pgx.ErrNoRows) {

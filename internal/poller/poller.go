@@ -854,16 +854,17 @@ func (p *Poller) runHypervisor(ctx context.Context, c *store.Check, secret strin
 		}
 		return
 	}
-	if !details {
-		if old, err := p.store.HVInventoryOf(ctx, c.DeviceID); err == nil && old != nil {
-			inv.Merge(&old.Inventory)
-		}
+	// what was read has to be kept, however long it took
+	kctx, kcancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer kcancel()
+	if old, err := p.store.HVInventoryOf(kctx, c.DeviceID); err == nil && old != nil {
+		inv.Merge(&old.Inventory)
 	}
 	m := inv.Metrics()
 	for k, v := range m {
 		sample(k, v)
 	}
-	if err := p.store.SetHVInventory(ctx, c.DeviceID, p.now(), inv); err != nil {
+	if err := p.store.SetHVInventory(kctx, c.DeviceID, p.now(), inv); err != nil {
 		p.log.Warn("poller: cannot save the hypervisor inventory", "device", c.DeviceID, "err", err)
 	}
 	o.res.Status = store.StatusUp

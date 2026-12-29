@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -55,5 +56,46 @@ func TestCollector(t *testing.T) {
 	_, dg, recs, errs, _ := c.Status()
 	if dg != 5 || recs != 3 || errs != 1 {
 		t.Fatalf("status %d %d %d", dg, recs, errs)
+	}
+}
+
+// failStore refuses the first writes.
+type failStore struct {
+	fakeStore
+	fails int
+}
+
+func (f *failStore) AddFlows(ctx context.Context, rows []store.FlowRow) error {
+	if f.fails > 0 {
+		f.fails--
+		return errors.New("the database is away")
+	}
+	return f.fakeStore.AddFlows(ctx, rows)
+}
+
+// TestFlowsWaitForTheDatabase: a minute the database did not take is stored
+// with the next one, once.
+func TestFlowsWaitForTheDatabase(t *testing.T) {
+	st := &failStore{fails: 2}
+	c := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx := context.Background()
+	row := func(n int64) []store.FlowRow { return []store.FlowRow{{Exporter: exp, Bytes: n}} }
+	c.store(ctx, row(1))
+	c.store(ctx, row(2))
+	if len(st.rows) != 0 || len(c.waiting) != 2 {
+		t.Fatalf("stored %d, waiting %d", len(st.rows), len(c.waiting))
+	}
+	c.Flush(ctx, false) // no new flows: what waits is stored
+	if len(st.rows) != 2 || st.rows[0].Bytes != 1 || st.rows[1].Bytes != 2 || len(c.waiting) != 0 {
+		t.Fatalf("stored %+v, waiting %d", st.rows, len(c.waiting))
+	}
+	c.Flush(ctx, false)
+	if len(st.rows) != 2 {
+		t.Fatal("stored twice")
+	}
+	st.fails = 1
+	c.store(ctx, make([]store.FlowRow, maxWaiting+5))
+	if len(c.waiting) != maxWaiting {
+		t.Fatalf("%d wait", len(c.waiting))
 	}
 }

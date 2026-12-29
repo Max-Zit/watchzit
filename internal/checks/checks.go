@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -293,6 +294,88 @@ func TLS(ctx context.Context, p store.CheckParams, t Target) Result {
 var dnsTypes = map[string]dnsmessage.Type{"A": dnsmessage.TypeA, "AAAA": dnsmessage.TypeAAAA, "CNAME": dnsmessage.TypeCNAME, "MX": dnsmessage.TypeMX,
 	"NS": dnsmessage.TypeNS, "TXT": dnsmessage.TypeTXT, "SOA": dnsmessage.TypeSOA, "PTR": dnsmessage.TypePTR}
 
+// firstHalf is ctx with half the time it has left: for the first try of
+// something that is tried twice.
+func firstHalf(ctx context.Context) context.Context {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return ctx
+	}
+	half, cancel := context.WithDeadline(ctx, time.Now().Add(time.Until(end)/2))
+	context.AfterFunc(half, cancel)
+	return half
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+// dnsAskUDP sends a question and waits for the answer to it.
+func dnsAskUDP(ctx context.Context, addr string, q []byte, id uint16) (*dnsmessage.Message, error) {
+	conn, err := dnsDial(ctx, "udp", addr)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	if _, err := conn.Write(q); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, 4096)
+	for {
+		n, err := conn.Read(buf)
+		if err != nil {
+			return nil, err
+		}
+		resp := &dnsmessage.Message{}
+		if err := resp.Unpack(buf[:n]); err == nil && resp.ID == id {
+			return resp, nil
+		}
+		// an answer cut in the middle of a record cannot be read whole, but
+		// its header says that it was cut
+		var ps dnsmessage.Parser
+		if h, err := ps.Start(buf[:n]); err == nil && h.ID == id && h.Truncated {
+			return &dnsmessage.Message{Header: h}, nil
+		}
+	}
+}
+
+func dnsAskTCP(ctx context.Context, addr string, q []byte, id uint16) (*dnsmessage.Message, error) {
+	conn, err := dnsDial(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	if _, err := conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(q))), q...)); err != nil { // #nosec G115 -- a short question
+		return nil, err
+	}
+	var n uint16
+	if err := binary.Read(conn, binary.BigEndian, &n); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, n)
+	if _, err := io.ReadFull(conn, buf); err != nil {
+		return nil, err
+	}
+	resp := &dnsmessage.Message{}
+	if err := resp.Unpack(buf); err != nil || resp.ID != id {
+		return nil, errors.New("the answer over TCP cannot be read")
+	}
+	return resp, nil
+}
+
+func dnsDial(ctx context.Context, network, addr string) (net.Conn, error) {
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	if end, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(end)
+	}
+	return conn, nil
+}
+
 // DNS asks the device (a DNS server) for a name.
 func DNS(ctx context.Context, p store.CheckParams, t Target) Result {
 	name := p.Query
@@ -310,33 +393,22 @@ func DNS(ctx context.Context, p store.CheckParams, t Target) Result {
 	if err != nil {
 		return fail("%v", err)
 	}
-	var dl net.Dialer
+	addr := hostPort(t.Addr.String(), p.Port)
 	start := time.Now()
-	conn, err := dl.DialContext(ctx, "udp", hostPort(t.Addr.String(), p.Port))
+	// one lost packet is no server that is down: asked once more
+	resp, err := dnsAskUDP(firstHalf(ctx), addr, q, id)
+	if isTimeout(err) && ctx.Err() == nil {
+		start = time.Now()
+		resp, err = dnsAskUDP(ctx, addr, q, id)
+	}
+	if err == nil && resp.Truncated { // a long answer is fetched over TCP
+		resp, err = dnsAskTCP(ctx, addr, q, id)
+	}
+	if isTimeout(err) {
+		return fail("no answer within the timeout")
+	}
 	if err != nil {
 		return fail("%s", shortErr(err))
-	}
-	defer conn.Close()
-	if dlt, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dlt)
-	}
-	if _, err := conn.Write(q); err != nil {
-		return fail("%s", shortErr(err))
-	}
-	buf := make([]byte, 4096)
-	var resp dnsmessage.Message
-	for {
-		n, err := conn.Read(buf)
-		if err != nil {
-			var ne net.Error
-			if errors.As(err, &ne) && ne.Timeout() {
-				return fail("no answer within the timeout")
-			}
-			return fail("%s", shortErr(err))
-		}
-		if err := resp.Unpack(buf[:n]); err == nil && resp.ID == id {
-			break
-		}
 	}
 	r := Result{Values: map[string]float64{"response_ms": msSince(start)}}
 	if resp.RCode != dnsmessage.RCodeSuccess {
@@ -690,7 +762,13 @@ func rosGetter(ctx context.Context, p store.CheckParams, t Target) func(path str
 		if resp.StatusCode != http.StatusOK {
 			return fmt.Errorf("the router answered %s (RouterOS 7 with the www or www-ssl service is needed)", resp.Status)
 		}
-		return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(v)
+		// (a router in a big network lists thousands of addresses)
+		body := &io.LimitedReader{R: resp.Body, N: 16 << 20}
+		err = json.NewDecoder(body).Decode(v)
+		if err != nil && body.N <= 0 {
+			return errors.New("the router's answer is too long")
+		}
+		return err
 	}
 }
 

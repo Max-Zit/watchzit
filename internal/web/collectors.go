@@ -16,6 +16,7 @@ import (
 	"github.com/max-zit/watchzit/internal/poller"
 	"github.com/max-zit/watchzit/internal/proto"
 	"github.com/max-zit/watchzit/internal/safe"
+	"github.com/max-zit/watchzit/internal/snmpmon"
 	"github.com/max-zit/watchzit/internal/store"
 	"github.com/max-zit/watchzit/internal/tsdb"
 )
@@ -144,6 +145,9 @@ func (s *Server) collectorConfig(ctx context.Context, deviceID int64) (poller.Re
 	cfg := poller.RemoteConfig{Checks: []poller.RemoteCheck{}}
 	allowed := map[int64]map[int32]bool{}
 	d, err := s.store.DeviceByID(ctx, deviceID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return cfg, nil, err // it keeps the checks it has
+	}
 	if err != nil || !d.Collector {
 		return cfg, allowed, nil
 	}
@@ -152,11 +156,13 @@ func (s *Server) collectorConfig(ctx context.Context, deviceID int64) (poller.Re
 		return cfg, nil, err
 	}
 	// and, as a backup, the checks of devices whose own collector is offline
-	if bs, err := s.store.BackupChecks(ctx, deviceID); err == nil {
-		for _, c := range bs {
-			if s.hub.get(c.Collector) == nil {
-				cs = append(cs, c)
-			}
+	bs, err := s.store.BackupChecks(ctx, deviceID)
+	if err != nil {
+		return cfg, nil, err
+	}
+	for _, c := range bs {
+		if s.hub.get(c.Collector) == nil {
+			cs = append(cs, c)
 		}
 	}
 	for _, c := range cs {
@@ -323,6 +329,11 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 				s.renumbered(ctx, r.Result.CheckID, r.IfAt)
 			}
 		}
+		if x := r.Result.Switch; x != nil && x.APsRead {
+			if err := s.countAPs(ctx, &r); err != nil {
+				return err
+			}
+		}
 		res = append(res, r.Result)
 		if r.Root != "" {
 			roots[r.Result.CheckID] = r.Root
@@ -378,6 +389,44 @@ func (s *Server) collectorResults(ctx context.Context, c *agentConn, rr *poller.
 	if len(changes) > 0 && s.poller != nil && s.poller.OnChange != nil {
 		s.poller.OnChange(changes)
 	}
+	return nil
+}
+
+// countAPs counts the access points of a wireless controller by what the
+// console knows of it. The collector remembers those it has seen only while
+// it runs, and does not hear when one is forgotten here.
+func (s *Server) countAPs(ctx context.Context, r *poller.RemoteResult) error {
+	c, err := s.store.CheckByID(ctx, r.Result.CheckID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	known, err := s.store.WirelessAPs(ctx, c.DeviceID)
+	if err != nil {
+		return err
+	}
+	up, down, clients := poller.CountAPs(r.Result.Switch.APs, known, int(r.Result.Values["clients"]))
+	counts := map[string]float64{"aps_up": float64(up), "aps_down": float64(down), "clients": float64(clients)}
+	if r.Result.Values == nil {
+		r.Result.Values = map[string]float64{}
+	}
+	for m, v := range counts {
+		r.Result.Values[m] = v
+	}
+	for _, x := range c.Series {
+		v, ok := counts[x.Metric]
+		if !ok {
+			continue
+		}
+		for i := range r.Samples {
+			if r.Samples[i].Series == x.ID {
+				r.Samples[i].V = v
+			}
+		}
+	}
+	r.Result.Text = snmpmon.APSummary(up, down, clients)
 	return nil
 }
 

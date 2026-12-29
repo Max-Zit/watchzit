@@ -350,3 +350,91 @@ func TestPgEnv(t *testing.T) {
 		}
 	}
 }
+
+// An update begins only when a rollback would have room for the database;
+// nobody is stopped when its size or place is not known.
+func TestUpdateNeedsRoomForRollback(t *testing.T) {
+	for _, x := range []struct {
+		name, db   string
+		size, free uint64
+		sizeErr    error
+		folder     bool
+		ok         bool
+	}{
+		{"room", "localhost", 5 << 30, 6 << 30, nil, true, true},
+		{"no room", "localhost", 5 << 30, 5 << 30, nil, true, false},
+		{"no room, socket", "", 5 << 30, 5 << 30, nil, true, false},
+		{"no room, loopback", "127.0.0.1", 5 << 30, 5 << 30, nil, true, false},
+		{"another computer", "db.example.com", 5 << 30, 5 << 30, nil, true, true},
+		{"size unknown", "localhost", 0, 5 << 30, errors.New("no answer"), true, true},
+		{"place unknown", "localhost", 5 << 30, 5 << 30, nil, false, true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			h, fs := updateTo(t, true)
+			env := h.env()
+			_ = os.WriteFile(filepath.Join(h.Root, "etc/watchzit/server.env"),
+				[]byte("WATCHZIT_DB=postgres://cz:pw@"+x.db+"/cz\nWATCHZIT_UPDATE_SOURCE="+env["WATCHZIT_UPDATE_SOURCE"]+"\n"), 0o600)
+			if x.folder {
+				_ = os.MkdirAll(filepath.Join(h.Root, "var/lib/postgresql/17/main/base"), 0o700)
+			}
+			h.Free = func(string) (uint64, error) { return x.free, nil }
+			h.DBSize = func(context.Context, string) (uint64, error) { return x.size, x.sizeErr }
+			r := h.submit(t, Request{Action: ActionUpdate, Version: "0.4.0"})
+			if x.ok && r.Status != "done" {
+				t.Fatalf("result %+v", r)
+			}
+			if !x.ok && (r.Status != "failed" || !strings.Contains(r.Message, "nothing was changed") || !strings.Contains(r.Message, "going back") || len(backups(h)) != 0 || fs.ran("apt-get")) {
+				t.Fatalf("result %+v, backups %v, commands %v", r, backups(h), fs.cmds)
+			}
+		})
+	}
+}
+
+// A rollback brings the database back before the program: when the computer
+// goes down in between, no program runs with a database it does not know.
+func TestRollbackOrder(t *testing.T) {
+	h, _ := updateTo(t, true)
+	h.Healthy = func(context.Context) error { return errors.New("no answer") }
+	h.Restore = func(context.Context, string, string) error {
+		if b, _ := os.ReadFile(h.path(h.Binary)); string(b) != "new program" {
+			t.Errorf("the program was put back first: %q", b)
+		}
+		if f, err := ReadFailedUpdate(h.DataDir); err != nil || f.Version != "0.4.0" {
+			t.Errorf("not remembered before the restore: %v", err)
+		}
+		if r := Running(h.DataDir); r == nil || r.Action != ActionUpdate {
+			t.Errorf("running: %+v", r)
+		}
+		return nil
+	}
+	r := h.submit(t, Request{Action: ActionUpdate, Version: "0.4.0"})
+	if r.Status != "rolled-back" || !strings.Contains(r.Message, "0.3.0 is running again") {
+		t.Fatalf("result %+v", r)
+	}
+	if b, _ := os.ReadFile(h.path(h.Binary)); string(b) != "old program" {
+		t.Fatalf("program %q", b)
+	}
+	if Running(h.DataDir) != nil {
+		t.Fatal("still running")
+	}
+}
+
+// What was running when the computer went down is over.
+func TestRunningAfterReboot(t *testing.T) {
+	h, _ := newHelper(t)
+	old := bootTime
+	t.Cleanup(func() { bootTime = old })
+	_ = os.MkdirAll(filepath.Join(h.DataDir, "helper"), 0o755)
+	start := time.Now().Add(-time.Hour)
+	if err := h.write(Result{Action: ActionUpdate, Status: "running", Started: start}); err != nil {
+		t.Fatal(err)
+	}
+	bootTime = func() time.Time { return start.Add(-time.Hour) }
+	if Running(h.DataDir) == nil {
+		t.Fatal("not running")
+	}
+	bootTime = func() time.Time { return start.Add(time.Minute) }
+	if Running(h.DataDir) != nil {
+		t.Fatal("still running after a reboot")
+	}
+}

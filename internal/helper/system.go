@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // check zone names also where the system lacks zoneinfo
@@ -179,16 +180,15 @@ func (h *Helper) network(ctx context.Context, req Request, res Result) Result {
 	if err := os.WriteFile(path, []byte(networkFile(iface, c)), 0o644); err != nil { // #nosec G306 -- a network file
 		return fail(err)
 	}
-	if c.Hostname != "" {
-		if _, err := h.Run(ctx, "hostnamectl", "set-hostname", c.Hostname); err != nil {
-			return fail(err)
-		}
-	}
 	_, _ = h.Run(ctx, "networkctl", "reload")
 	_, rerr := h.Run(ctx, "networkctl", "reconfigure", iface)
-	// A static address whose gateway does not answer would cut the
-	// appliance off: go back to the old settings.
-	if rerr == nil && !c.DHCP {
+	// A static address whose gateway does not answer, or DHCP without a DHCP
+	// server, would cut the appliance off: go back to the old settings.
+	switch {
+	case rerr != nil:
+	case c.DHCP:
+		rerr = h.waitLease(ctx, iface, string(old))
+	default:
 		rerr = h.waitGateway(ctx, c.Gateway)
 	}
 	if rerr != nil {
@@ -201,6 +201,11 @@ func (h *Helper) network(ctx context.Context, req Request, res Result) Result {
 		_, _ = h.Run(ctx, "networkctl", "reconfigure", iface)
 		return fail(fmt.Errorf("the new settings did not work (%v); the previous ones are back", rerr))
 	}
+	if c.Hostname != "" {
+		if _, err := h.Run(ctx, "hostnamectl", "set-hostname", c.Hostname); err != nil {
+			return fail(fmt.Errorf("the network works with the new settings, but the server name could not be set: %v", err))
+		}
+	}
 	res.Status = "done"
 	if c.DHCP {
 		res.Message = "network: DHCP on " + iface
@@ -208,6 +213,30 @@ func (h *Helper) network(ctx context.Context, req Request, res Result) Result {
 		res.Message = "network: " + c.Address + " via " + c.Gateway + " on " + iface
 	}
 	return res
+}
+
+var netStep = 2 * time.Second
+
+// waitLease waits for an address from DHCP: one that is not in the old
+// settings, or that the system marks as given for a time.
+func (h *Helper) waitLease(ctx context.Context, iface, old string) error {
+	for i := 0; i < 30; i++ {
+		out, err := h.Run(ctx, "ip", "-4", "-o", "addr", "show", "dev", iface, "scope", "global")
+		if err == nil {
+			for _, l := range strings.Split(string(out), "\n") {
+				f := strings.Fields(l)
+				if k := slices.Index(f, "inet"); k >= 0 && k+1 < len(f) && (slices.Contains(f, "dynamic") || !strings.Contains(old, "Address="+f[k+1])) {
+					return nil
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(netStep):
+		}
+	}
+	return errors.New("no address came from a DHCP server")
 }
 
 func (h *Helper) waitGateway(ctx context.Context, gw string) error {

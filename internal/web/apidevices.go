@@ -198,6 +198,10 @@ func (s *Server) apiDevicePage(w http.ResponseWriter, r *http.Request, f store.D
 
 // apiFail answers a failure on the server's side.
 func (s *Server) apiFail(w http.ResponseWriter, err error) {
+	if unstorable(err) {
+		apiError(w, http.StatusBadRequest, msgUnstorable)
+		return
+	}
 	s.log.Error("API", "err", err)
 	apiError(w, http.StatusInternalServerError, "internal error")
 }

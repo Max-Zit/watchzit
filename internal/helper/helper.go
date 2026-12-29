@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -128,6 +129,8 @@ type Helper struct {
 	Dump, Restore func(ctx context.Context, dbURL, path string) error
 	// Free is the free space of the file system of a folder (tests replace it).
 	Free func(dir string) (uint64, error)
+	// DBSize is the size of the database (tests replace it).
+	DBSize func(ctx context.Context, dbURL string) (uint64, error)
 }
 
 // RunCommand runs a program (the real Run).
@@ -377,6 +380,37 @@ func ReadFailedUpdate(dataDir string) (*FailedUpdate, error) {
 func Pending(dataDir string) bool {
 	_, err := os.Stat(filepath.Join(dataDir, "helper", RequestFile))
 	return err == nil
+}
+
+// longestRun is when a request that is still "running" is given up: the
+// helper's service is stopped after it (TimeoutStartSec).
+const longestRun = 16 * time.Hour
+
+// Running is the request the helper works on now, nil when there is none.
+// One from before the computer started is over: nobody finished it.
+func Running(dataDir string) *Result {
+	r, err := ReadResult(dataDir)
+	if err != nil || r.Status != "running" || time.Since(r.Started) > longestRun || r.Started.Before(bootTime()) {
+		return nil
+	}
+	return r
+}
+
+// bootTime is when this computer started (zero when not known).
+var bootTime = func() time.Time {
+	b, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return time.Time{}
+	}
+	f := strings.Fields(string(b))
+	if len(f) == 0 {
+		return time.Time{}
+	}
+	secs, err := strconv.ParseFloat(f[0], 64)
+	if err != nil {
+		return time.Time{}
+	}
+	return time.Now().Add(-time.Duration(secs * float64(time.Second)))
 }
 
 // Submit writes a request for the helper (the console side).

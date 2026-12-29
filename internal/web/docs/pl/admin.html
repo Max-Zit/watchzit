@@ -47,7 +47,7 @@
 <ol>
   <li>Akceptowane są tylko wydania <b>podpisane</b> kluczem wydań WatchZit.</li>
   <li>Pomocnik z uprawnieniami root tworzy kopię bazy danych i programu, instaluje nowy pakiet i sprawdza, czy konsola się uruchamia. Potrzebuje wolnego miejsca na dysku na kopię zapasową i czeka tak długo, ile nowa wersja potrzebuje na przekształcenie dużej bazy danych.</li>
-  <li>Jeśli się nie uruchamia, sam wraca do starej wersji. Ta wersja nie jest ponownie instalowana automatycznie; strona o tym informuje, a po usunięciu przyczyny można ją tam zainstalować.</li>
+  <li>Jeśli się nie uruchamia, sam wraca do starej wersji. Ta wersja nie jest ponownie instalowana automatycznie; strona o tym informuje, a po usunięciu przyczyny można ją tam zainstalować. Aktualizacja zaczyna się tylko wtedy, gdy na dysku jest miejsce na bazę danych jeszcze raz, potrzebne do powrotu. W przeciwnym razie nic się nie zmienia, a strona pokazuje, ile brakuje.</li>
 </ol>
 <p><b>Kanał aktualizacji</b> decyduje, co instaluje konsola: <b>Oficjalne wersje</b> lub <b>Testowy</b> — kandydaci do wydania, którzy pojawiają się przed oficjalnym wydaniem, dla konsoli testowej. Konsole produkcyjne trzymaj na oficjalnych wersjach.</p>
 <p>Aktualizacje można instalować kliknięciem lub automatycznie o wybranej godzinie. Źródłem może być serwer lustrzany lub lokalny folder (<code>WATCHZIT_UPDATE_SOURCE</code> w <code>/etc/watchzit/server.env</code>). Na tej samej stronie ustawia się strefę czasową serwera i restartuje usługę. Konsola pyta źródło aktualizacji co sześć godzin; po ponownym uruchomieniu dopiero wtedy, gdy od ostatniego sprawdzenia minęło sześć godzin. Nie wysyła niczego poza żądaniem pobrania.</p>

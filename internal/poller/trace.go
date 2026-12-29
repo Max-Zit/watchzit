@@ -35,7 +35,13 @@ func (p *Poller) runTrace(ctx context.Context, c *store.Check, addr netip.Addr, 
 	o.res.Path = path
 	p.mu.Lock()
 	prev, had := p.lastPath[c.ID]
-	p.lastPath[c.ID] = addrs
+	// without an answer of the device the path only ends early: neither its
+	// going down nor its return is another way
+	if n := len(path); n > 0 && path[n-1].Final && path[n-1].Recv > 0 {
+		p.lastPath[c.ID] = addrs
+	} else {
+		had = false
+	}
 	p.mu.Unlock()
 	changed := 0.0
 	if had && pathChanged(prev, addrs) {

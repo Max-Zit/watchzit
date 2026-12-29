@@ -47,7 +47,7 @@
 <ol>
   <li>Vengono accettate solo versioni <b>firmate</b> con la chiave di rilascio di WatchZit.</li>
   <li>L'helper con privilegi di root esegue il backup del database e del programma, installa il nuovo pacchetto e verifica che la console si avvii. Richiede spazio libero su disco per il backup e attende tutto il tempo che serve alla nuova versione per convertire un database di grandi dimensioni.</li>
-  <li>Se non si avvia, torna da solo alla versione precedente. Quella versione non viene più installata automaticamente; la pagina lo indica, e puoi installarla lì quando la causa è risolta.</li>
+  <li>Se non si avvia, torna da solo alla versione precedente. Quella versione non viene più installata automaticamente; la pagina lo indica, e puoi installarla lì quando la causa è risolta. Un aggiornamento inizia solo se sul disco c'è posto ancora una volta per il database, necessario per tornare indietro. Altrimenti non cambia nulla e la pagina dice quanto manca.</li>
 </ol>
 <p>Il <b>Canale di aggiornamento</b> sceglie cosa installa la console: <b>Versioni ufficiali</b>, oppure <b>test</b> (release candidate che precedono una versione ufficiale, per una console di prova). Tieni le console di produzione sulle versioni ufficiali.</p>
 <p>Gli aggiornamenti si possono installare con un clic o automaticamente a un'ora scelta. Un mirror o una cartella locale possono fare da origine (<code>WATCHZIT_UPDATE_SOURCE</code> in <code>/etc/watchzit/server.env</code>). La stessa pagina imposta il fuso orario del server e riavvia il servizio. La console interroga la fonte degli aggiornamenti ogni sei ore; dopo un riavvio solo quando sono trascorse sei ore dall’ultimo controllo. Non invia nulla oltre alla richiesta di download.</p>

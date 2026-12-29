@@ -1,6 +1,7 @@
 {{template "app" .}}
 {{define "content"}}
-<div class="titlebar"><h1>{{.T "Picture library"}}</h1></div>
+<h1>{{.T "Picture library"}}</h1>
+{{template "maptabs" .}}
 <p class="muted">{{.T "Your own device pictures for the maps: upload a picture or copy a built-in one, then mark its ports, rack units, manufacturer and type. Cables on a map then end in the right port."}}</p>
 
 <section class="panel">

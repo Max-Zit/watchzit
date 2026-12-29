@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Proxmox VE over its REST API: the cluster resources (nodes, machines,
@@ -208,13 +210,25 @@ func pveInventory(res []pveResource) *Inventory {
 }
 
 // details reads the guest type of each machine and the addresses of the
-// running ones (from the QEMU guest agent or the container), at most 200.
+// running ones (from the QEMU guest agent or the container), at most 200
+// and only while there is time: it begins at another one each time, and what
+// is not read stays as it was (Merge).
 func (p *pve) details(ctx context.Context, inv *Inventory) {
-	for i := range inv.VMs {
-		if i >= 200 || ctx.Err() != nil {
+	n := len(inv.VMs)
+	if n == 0 {
+		return
+	}
+	if end, ok := ctx.Deadline(); ok { // the rest of the check needs some, too
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, end.Add(-min(10*time.Second, time.Until(end)/4)))
+		defer cancel()
+	}
+	first := rand.IntN(n) // #nosec G404 -- spreads work, no secret
+	for k := range min(n, 200) {
+		if ctx.Err() != nil {
 			return
 		}
-		v := &inv.VMs[i]
+		v := &inv.VMs[(first+k)%n]
 		kind := "qemu"
 		if v.Kind == "ct" {
 			kind = "lxc"

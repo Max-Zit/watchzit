@@ -2,8 +2,10 @@ package alert
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"strconv"
 	"time"
 
@@ -59,6 +61,12 @@ func slope(pts []Point) (float64, bool) {
 	return (n*sxy - sx*sy) / d, true
 }
 
+// trendBudget is how long one evaluation reads histories: the alerts of all
+// devices wait for it.
+var trendBudget = 20 * time.Second
+
+var errTrendLater = errors.New("worked out later")
+
 // asItIs keeps an open problem when what it is judged by could not be read
 // now.
 func asItIs(t *store.Trigger, d *store.AlertDevice, c *store.AlertCheck, open map[string]*store.Problem) []*condition {
@@ -78,15 +86,25 @@ func (e *Engine) trendOf(ctx context.Context, checkID int64, metric string, now 
 	if t, ok := e.trends[k]; ok && now.Sub(t.at) < trendEvery {
 		return t.slope, t.ok, nil
 	}
+	if e.trendTime > trendBudget {
+		// enough for this evaluation: the others wait for the next one
+		if t, ok := e.trends[k]; ok {
+			return t.slope, t.ok, nil
+		}
+		return 0, false, errTrendLater
+	}
 	if len(e.trends) > 20000 {
 		clear(e.trends)
 	}
+	start := time.Now()
 	pts, err := e.History(ctx, checkID, metric, now.Add(-trendWindow), now)
+	e.trendTime += time.Since(start)
 	if err != nil {
 		e.log.Warn("forecast: history", "check", checkID, "metric", metric, "err", err)
 		return 0, false, err
 	}
-	t := trend{at: now}
+	// not all at the same time again
+	t := trend{at: now.Add(-rand.N(trendEvery / 3))} // #nosec G404 -- spreads work, no secret
 	t.slope, t.ok = slope(pts)
 	e.trends[k] = t
 	return t.slope, t.ok, nil

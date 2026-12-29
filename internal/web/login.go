@@ -14,6 +14,7 @@ import (
 	"github.com/max-zit/watchzit/internal/auth"
 	"github.com/max-zit/watchzit/internal/netacl"
 	"github.com/max-zit/watchzit/internal/store"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 type ctxKey int
@@ -251,7 +252,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusOK, "login", p)
 		return
 	}
-	d.Username = strings.TrimSpace(r.FormValue("username"))
+	// (names in a directory may be longer than ours, but no name is longer)
+	d.Username = textcut.Cut(strings.TrimSpace(r.FormValue("username")), 256)
 	ip := clientIP(r)
 	lang := s.lang(r, nil)
 	if until := s.guard.blocked(r.Context(), ip); !until.IsZero() {
@@ -414,6 +416,12 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 	}
 	if a := r.FormValue("key"); a != "" {
 		how, err := s.checkKey(r, u, x.Hash, waitLogin, a)
+		var ue uiErr
+		if errors.As(err, &ue) { // came too late: not a wrong answer
+			p.Error = p.T(string(ue))
+			show(http.StatusBadRequest)
+			return
+		}
 		if err != nil {
 			s.serverError(w, r, err)
 			return
@@ -626,14 +634,28 @@ func (g *loginGuard) userThrottled(username string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	k := strings.ToLower(username)
-	g.users[k] = prune(g.users[k], g.now().Add(-time.Duration(cfg.WindowMinutes)*time.Minute))
-	return len(g.users[k]) >= 4*cfg.MaxAttempts
+	left := prune(g.users[k], g.now().Add(-time.Duration(cfg.WindowMinutes)*time.Minute))
+	if len(left) == 0 {
+		delete(g.users, k)
+	} else {
+		g.users[k] = left
+	}
+	return len(left) >= 4*cfg.MaxAttempts
 }
 
 func (g *loginGuard) fail(ctx context.Context, ip, username, reason string) {
 	cfg := g.settings(ctx)
 	since := g.now().Add(-time.Duration(cfg.WindowMinutes) * time.Minute)
 	g.mu.Lock()
+	for _, m := range []map[string][]time.Time{g.users, g.ips} {
+		if len(m) >= 10000 { // many made-up names or addresses: forget the old ones
+			for k, l := range m {
+				if !l[len(l)-1].After(since) {
+					delete(m, k)
+				}
+			}
+		}
+	}
 	if username != "" {
 		k := strings.ToLower(username)
 		g.users[k] = append(prune(g.users[k], since), g.now())

@@ -121,6 +121,21 @@ func cleanupArgs(keep time.Duration, files []string, cred string) []string {
 	return out
 }
 
+// removeOldSecrets removes temporary secrets an earlier run left behind: when the
+// computer is shut down in the seconds they exist, no clean-up runs. Five
+// minutes are the longest any is needed (cleanup).
+func removeOldSecrets(dir string, now time.Time) {
+	found, err := filepath.Glob(filepath.Join(dir, tempPrefix+"*"))
+	if err != nil {
+		return
+	}
+	for _, f := range found {
+		if st, err := os.Lstat(f); err == nil && st.Mode().IsRegular() && now.Sub(st.ModTime()) > 5*time.Minute {
+			_ = os.Remove(f) // #nosec G703 -- only our own pzh-* files in the temp folder
+		}
+	}
+}
+
 // cleanup removes temporary secrets after a while: only the launcher's own
 // files in the temp folder, and the credentials it named.
 func cleanup(args []string, deleteCred func(string)) {

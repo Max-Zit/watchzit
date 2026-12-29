@@ -141,8 +141,16 @@ func hpPortSecurity(ctx context.Context, c *snmp.Client) ([]store.PortSecurity, 
 		return nil, nil
 	}
 	// intruder log: count per port and the last address
-	logPort, _ := walkLast(ctx, c, hubIntruderPort)
-	logAddr, _ := walkLast(ctx, c, hubIntruderAddress)
+	// (a part that was not read must not look like an empty log or ports
+	// without a state: the next run would find "new" violations)
+	logPort, err := walkLast(ctx, c, hubIntruderPort)
+	if err != nil {
+		return nil, err
+	}
+	logAddr, err := walkLast(ctx, c, hubIntruderAddress)
+	if err != nil {
+		return nil, err
+	}
 	count := map[int]int64{}
 	last := map[int]string{}
 	maxIdx := map[int]int{}
@@ -157,7 +165,10 @@ func hpPortSecurity(ctx context.Context, c *snmp.Client) ([]store.PortSecurity, 
 		}
 	}
 	names := ifNames(ctx, c)
-	status := operStatus(ctx, c)
+	status, err := operStatus(ctx, c)
+	if err != nil {
+		return nil, err
+	}
 	out := []store.PortSecurity{}
 	for _, port := range order {
 		r := rows[port]
@@ -200,13 +211,16 @@ func ifNames(ctx context.Context, c *snmp.Client) map[int]string {
 }
 
 // operStatus maps ifIndex to whether the link is up.
-func operStatus(ctx context.Context, c *snmp.Client) map[int]bool {
+func operStatus(ctx context.Context, c *snmp.Client) (map[int]bool, error) {
 	out := map[int]bool{}
-	m, _ := walkLast(ctx, c, ifOperStatus)
+	m, err := walkLast(ctx, c, ifOperStatus)
+	if err != nil {
+		return nil, err
+	}
 	for i, v := range m {
 		out[i] = v.Int == 1
 	}
-	return out
+	return out, nil
 }
 
 // PortSecSummary sums up port security rows for a check: the counts and

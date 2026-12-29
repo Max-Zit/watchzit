@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/max-zit/watchzit/internal/connect"
 )
@@ -115,5 +116,34 @@ func TestCleanupOnlyOwn(t *testing.T) {
 	}
 	if a := cleanupArgs(0, []string{"f"}, "TERMSRV/h"); len(a) != 4 || a[0] != "--cleanup" || a[3] != "cred:TERMSRV/h" {
 		t.Errorf("cleanup args %v", a)
+	}
+}
+
+// TestOldSecretsAreRemoved: what stayed after a shutdown goes at the next
+// start; a file in use, a folder and other files stay.
+func TestOldSecretsAreRemoved(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	old := now.Add(-6 * time.Minute)
+	for n, at := range map[string]time.Time{"pzh-old": old, "pzh-new": now, "other": old, "pzh-dir": old} {
+		p := filepath.Join(dir, n)
+		var err error
+		if n == "pzh-dir" {
+			err = os.Mkdir(p, 0o700)
+		} else {
+			err = os.WriteFile(p, []byte("x"), 0o600)
+		}
+		if err == nil {
+			err = os.Chtimes(p, at, at)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	removeOldSecrets(dir, now)
+	for n, stays := range map[string]bool{"pzh-old": false, "pzh-new": true, "other": true, "pzh-dir": true} {
+		if _, err := os.Stat(filepath.Join(dir, n)); (err == nil) != stays {
+			t.Errorf("%s: there %v, want %v", n, err == nil, stays)
+		}
 	}
 }

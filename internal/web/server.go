@@ -20,6 +20,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/max-zit/watchzit/internal/alert"
 	"github.com/max-zit/watchzit/internal/discovery"
 	"github.com/max-zit/watchzit/internal/flow"
@@ -103,6 +105,9 @@ type Server struct {
 	// NotifyRetry are the pauses before the next tries of a failed
 	// notification (nil: 30 s, 2 min, 10 min; empty: no retries).
 	NotifyRetry []time.Duration
+	// NotifyAgain replaces the pause between the slower tries after them
+	// (tests; with NotifyRetry set and this one not, there are none).
+	NotifyAgain time.Duration
 	out         outbox          // the queues of the notification channels
 	reportNext  time.Time       // no try of the report email before this (RunReportMail)
 	life        context.Context // ends when the server stops (retries of notifications give up)
@@ -325,20 +330,27 @@ func (s *Server) Handler() http.Handler {
 		http.Redirect(w, r, "/static/favicon.svg", http.StatusMovedPermanently)
 	})
 
+	// what people who are not signed in can send is small
+	guest := func(pattern string, max int64, h http.HandlerFunc) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, max)
+			h(w, r)
+		})
+	}
 	mux.HandleFunc("GET /setup", s.handleSetup)
-	mux.HandleFunc("POST /setup", s.handleSetup)
+	guest("POST /setup", 64<<10, s.handleSetup)
 	mux.HandleFunc("GET /login", s.handleLogin)
-	mux.HandleFunc("POST /login", s.handleLogin)
+	guest("POST /login", 64<<10, s.handleLogin)
 	mux.HandleFunc("GET /login/2fa", s.handleLogin2FA)
-	mux.HandleFunc("POST /login/2fa", s.handleLogin2FA)
+	guest("POST /login/2fa", 64<<10, s.handleLogin2FA)
 	mux.HandleFunc("GET /login/enroll", s.handleEnroll)
-	mux.HandleFunc("POST /login/enroll", s.handleEnroll)
+	guest("POST /login/enroll", 64<<10, s.handleEnroll)
 	mux.HandleFunc("GET /login/sso", s.handleSSOStart)
 	mux.HandleFunc("GET /login/sso/callback", s.handleOIDCCallback)
-	mux.HandleFunc("POST /login/sso/saml", s.handleSAMLACS)
+	guest("POST /login/sso/saml", 2<<20, s.handleSAMLACS)
 	mux.HandleFunc("GET /login/sso/metadata", s.handleSAMLMetadata)
 	mux.HandleFunc("POST /logout", s.handleLogout)
-	mux.HandleFunc("POST /lang", s.handleLang)
+	guest("POST /lang", 64<<10, s.handleLang)
 
 	app := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.requireUser(h)) }
 	write := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.requireUser(s.requireWrite(h))) }
@@ -661,7 +673,20 @@ func clientIP(r *http.Request) string {
 	return r.RemoteAddr
 }
 
+// unstorable: PostgreSQL refused a text (a NUL character, broken UTF-8).
+// That is what somebody sent, not an error of the server.
+func unstorable(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && (pe.Code == "22021" || pe.Code == "22P05")
+}
+
+const msgUnstorable = "The text contains a character that cannot be stored. Remove it and try again."
+
 func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
+	if unstorable(err) {
+		http.Error(w, translate(s.lang(r, userFrom(r)), msgUnstorable), http.StatusBadRequest)
+		return
+	}
 	s.log.Error("request failed", "path", r.URL.Path, "err", err)
 	http.Error(w, "internal error", http.StatusInternalServerError)
 }

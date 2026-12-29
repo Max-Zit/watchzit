@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/max-zit/watchzit/internal/alert"
 	"github.com/max-zit/watchzit/internal/store"
@@ -141,6 +142,55 @@ func eventsTextAs(lang string, events []notifyEvent, links bool, esc func(string
 	return strings.TrimSpace(b.String())
 }
 
+// How long a message may be: Discord takes 2,000 characters, Telegram
+// 4,096, ntfy 4,096 bytes.
+const (
+	discordMax  = 1900
+	telegramMax = 4000
+	ntfyMax     = 4000
+)
+
+// fitting is how many of the events go into one message of a channel, at
+// least one; the rest goes into the next message.
+func fitting(kind, lang string, events []notifyEvent) int {
+	var size func([]notifyEvent) int
+	max := 0
+	switch kind {
+	case store.ChannelDiscord:
+		max, size = discordMax, func(e []notifyEvent) int { return utf8.RuneCountInString(eventsTextAs(lang, e, true, discordText)) }
+	case store.ChannelTelegram:
+		max, size = telegramMax, func(e []notifyEvent) int { return utf8.RuneCountInString(eventsText(lang, e, true)) }
+	case store.ChannelNtfy:
+		max, size = ntfyMax, func(e []notifyEvent) int { return len(eventsText(lang, e, false)) }
+	default:
+		return len(events)
+	}
+	n := len(events)
+	for n > 1 && size(events[:n]) > max {
+		n--
+	}
+	return n
+}
+
+// smsText is one SMS: as many events as fit, then how many more there are.
+func smsText(lang string, events []notifyEvent, max int) string {
+	all := eventsText(lang, events, false)
+	if utf8.RuneCountInString(all) <= max {
+		return all
+	}
+	for n := len(events) - 1; n > 0; n-- {
+		more := fmt.Sprintf("\n… (+%d)", len(events)-n)
+		if t := eventsText(lang, events[:n], false); utf8.RuneCountInString(t+more) <= max {
+			return t + more
+		}
+	}
+	if len(events) == 1 {
+		return cut(all, max)
+	}
+	more := fmt.Sprintf("\n… (+%d)", len(events)-1)
+	return cut(eventsText(lang, events[:1], false), max-utf8.RuneCountInString(more)) + more
+}
+
 func cut(s string, n int) string {
 	if r := []rune(s); len(r) > n {
 		return string(r[:n-1]) + "…"
@@ -221,6 +271,101 @@ func jsonRequest(ctx context.Context, u string, v any) (*http.Request, error) {
 	return req, err
 }
 
+// channelKeys opens the address and the key of a channel.
+func (s *Server) channelKeys(c *store.Channel) (target, secret string, err error) {
+	id := strconv.FormatInt(c.ID, 10)
+	if target, err = s.store.OpenSecret("channel.url."+id, c.Target); err != nil {
+		return "", "", errors.New("the channel address cannot be read; enter it again")
+	}
+	if c.Secret != "" {
+		if secret, err = s.store.OpenSecret("channel.secret."+id, c.Secret); err != nil {
+			return "", "", errors.New("the channel key cannot be read; enter it again")
+		}
+	}
+	return target, secret, nil
+}
+
+// toldTo remembers who of a channel's numbers or mail addresses got which
+// event, so a message that is tried again goes only to those that miss it.
+type toldTo map[int64]map[string]bool // by the event's place in the queue
+
+// missing are the events who has not got (all, when nothing is kept).
+func (g toldTo) missing(who string, events []notifyEvent, ids []int64) ([]notifyEvent, []int64) {
+	if g == nil {
+		return events, ids
+	}
+	var evs []notifyEvent
+	var mine []int64
+	for i, e := range events {
+		if !g[ids[i]][who] {
+			evs, mine = append(evs, e), append(mine, ids[i])
+		}
+	}
+	return evs, mine
+}
+
+// any tells whether somebody got one of the events.
+func (g toldTo) any(ids []int64) bool {
+	return slices.ContainsFunc(ids, func(id int64) bool { return len(g[id]) > 0 })
+}
+
+func (g toldTo) add(who string, ids []int64) {
+	if g == nil {
+		return
+	}
+	for _, id := range ids {
+		if g[id] == nil {
+			g[id] = map[string]bool{}
+		}
+		g[id][who] = true
+	}
+}
+
+// deliverSMS sends through Twilio to every number, also after one of them
+// failed. got (nil: not kept) belongs to ids, the queue's ids of events.
+func (s *Server) deliverSMS(ctx context.Context, target, secret, lang string, events []notifyEvent, got toldTo, ids []int64) error {
+	parts := strings.SplitN(secret, "|", 3)
+	if len(parts) != 3 {
+		return errors.New("the Twilio account is not set")
+	}
+	to, err := phoneList(target)
+	if err != nil {
+		return err
+	}
+	var failed error
+	bad := 0
+	for _, n := range to {
+		evs, mine := got.missing(n, events, ids)
+		if len(evs) == 0 {
+			continue
+		}
+		form := url.Values{"To": {n}, "Body": {smsText(lang, evs, 600)}}
+		if strings.HasPrefix(parts[2], "MG") {
+			form.Set("MessagingServiceSid", parts[2])
+		} else {
+			form.Set("From", parts[2])
+		}
+		req, err := channelRequest(ctx, http.MethodPost, twilioAPI+"/2010-04-01/Accounts/"+parts[0]+"/Messages.json", strings.NewReader(form.Encode()))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.SetBasicAuth(parts[0], parts[1])
+		if err := s.post(req); err != nil {
+			bad++
+			if failed == nil {
+				failed = err
+			}
+			continue
+		}
+		got.add(n, mine)
+	}
+	if failed != nil && len(to) > 1 {
+		return fmt.Errorf("%d of %d numbers failed: %w", bad, len(to), failed)
+	}
+	return failed
+}
+
 // deliverMore sends to the channels of this file; handled reports whether
 // kind is one of them.
 func (s *Server) deliverMore(ctx context.Context, c *store.Channel, lang string, events []notifyEvent) (handled bool, err error) {
@@ -231,20 +376,13 @@ func (s *Server) deliverMore(ctx context.Context, c *store.Channel, lang string,
 	if !known {
 		return false, nil
 	}
-	id := strconv.FormatInt(c.ID, 10)
-	target, err := s.store.OpenSecret("channel.url."+id, c.Target)
+	target, secret, err := s.channelKeys(c)
 	if err != nil {
-		return true, errors.New("the channel address cannot be read; enter it again")
-	}
-	secret := ""
-	if c.Secret != "" {
-		if secret, err = s.store.OpenSecret("channel.secret."+id, c.Secret); err != nil {
-			return true, errors.New("the channel key cannot be read; enter it again")
-		}
+		return true, err
 	}
 	switch c.Kind {
 	case store.ChannelDiscord:
-		req, err := jsonRequest(ctx, target, map[string]any{"username": "WatchZit", "content": cut(eventsTextAs(lang, events, true, discordText), 1900),
+		req, err := jsonRequest(ctx, target, map[string]any{"username": "WatchZit", "content": cut(eventsTextAs(lang, events, true, discordText), discordMax),
 			"allowed_mentions": map[string]any{"parse": []string{}}})
 		if err != nil {
 			return true, err
@@ -264,7 +402,7 @@ func (s *Server) deliverMore(ctx context.Context, c *store.Channel, lang string,
 		if len(events) == 1 {
 			title = top.Device + " · " + translate(lang, top.Title)
 		}
-		req, err := channelRequest(ctx, http.MethodPost, target, strings.NewReader(cut(eventsText(lang, events, false), 4000)))
+		req, err := channelRequest(ctx, http.MethodPost, target, strings.NewReader(textcut.Cut(eventsText(lang, events, false), ntfyMax)))
 		if err != nil {
 			return true, err
 		}
@@ -279,7 +417,7 @@ func (s *Server) deliverMore(ctx context.Context, c *store.Channel, lang string,
 		}
 		return true, s.post(req)
 	case store.ChannelTelegram:
-		req, err := jsonRequest(ctx, telegramAPI+"/bot"+secret+"/sendMessage", map[string]any{"chat_id": target, "text": cut(eventsText(lang, events, true), 4000), "disable_web_page_preview": true})
+		req, err := jsonRequest(ctx, telegramAPI+"/bot"+secret+"/sendMessage", map[string]any{"chat_id": target, "text": cut(eventsText(lang, events, true), telegramMax), "disable_web_page_preview": true})
 		if err != nil {
 			return true, err
 		}
@@ -313,36 +451,10 @@ func (s *Server) deliverMore(ctx context.Context, c *store.Channel, lang string,
 			}
 		}
 		return true, nil
-	case store.ChannelTwilio:
-		parts := strings.SplitN(secret, "|", 3)
-		if len(parts) != 3 {
-			return true, errors.New("the Twilio account is not set")
-		}
-		to, err := phoneList(target)
-		if err != nil {
-			return true, err
-		}
-		text := cut(eventsText(lang, events, false), 600)
-		for _, n := range to {
-			form := url.Values{"To": {n}, "Body": {text}}
-			if strings.HasPrefix(parts[2], "MG") {
-				form.Set("MessagingServiceSid", parts[2])
-			} else {
-				form.Set("From", parts[2])
-			}
-			req, err := channelRequest(ctx, http.MethodPost, twilioAPI+"/2010-04-01/Accounts/"+parts[0]+"/Messages.json", strings.NewReader(form.Encode()))
-			if err != nil {
-				return true, err
-			}
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.SetBasicAuth(parts[0], parts[1])
-			if err := s.post(req); err != nil {
-				return true, err
-			}
-		}
-		return true, nil
+	case store.ChannelTwilio: // (a test message; the queue calls deliverSMS)
+		return true, s.deliverSMS(ctx, target, secret, lang, events, nil, nil)
 	case store.ChannelSMSGateway:
-		u := strings.ReplaceAll(target, "{text}", url.QueryEscape(cut(eventsText(lang, events, false), 300)))
+		u := strings.ReplaceAll(target, "{text}", url.QueryEscape(smsText(lang, events, 300)))
 		req, err := channelRequest(ctx, http.MethodGet, u, nil)
 		if err != nil {
 			return true, err

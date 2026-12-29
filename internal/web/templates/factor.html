@@ -4,8 +4,9 @@
 <p class="back"><a href="/account#2fa">{{.T "My account"}}</a></p>
 <h1>{{if eq $d.Do "add-app"}}{{.T "Add an authenticator app"}}{{else if eq $d.Do "add-key"}}{{.T "Add a security key"}}{{else}}{{.T "Remove %s" $d.Name}}{{end}}</h1>
 <section class="panel">
-{{if $d.Secret}}
-  <p>{{.T "Scan the code with the authenticator app of the other phone or tablet, then enter the code it shows."}}</p>
+{{if or $d.Secret $d.Again}}
+  {{if $d.Again}}<p>{{.T "Enter the code the new app shows now. For your safety its key is not shown a second time; if you have not scanned it, start again."}}</p>
+  {{else}}<p>{{.T "Scan the code with the authenticator app of the other phone or tablet, then enter the code it shows."}}</p>
   <div class="enroll">
     {{with $d.QR}}{{template "qr" .}}{{end}}
     <div>
@@ -13,11 +14,11 @@
       <p><code class="secret" id="app-secret">{{$d.Secret}}</code></p>
       <p><button type="button" class="secondary sm" data-copy="#app-secret">{{template "icon" "copy"}}{{.T "Copy"}}</button></p>
     </div>
-  </div>
+  </div>{{end}}
   <form method="post" action="/account/2fa/app" class="stack">
     <label>{{.T "Name"}}<input name="name" value="{{$d.Name}}" maxlength="60" placeholder="{{.T "Name, for example Work phone"}}"></label>
     <label>{{.T "Code from the app"}}<input name="code" required autofocus inputmode="numeric" autocomplete="one-time-code" maxlength="7" class="code"></label>
-    <div class="btnrow"><button class="primary">{{.T "Add"}}</button> <a class="btn secondary" href="/account#2fa">{{.T "Cancel"}}</a></div>
+    <div class="btnrow"><button class="primary">{{.T "Add"}}</button> {{if $d.Again}}<a class="btn secondary" href="/account/2fa?do=add-app">{{.T "Start again"}}</a> {{end}}<a class="btn secondary" href="/account#2fa">{{.T "Cancel"}}</a></div>
   </form>
 {{else if $d.Reg}}
   <p>{{.T "Give the key a name, press the button and follow your browser: touch the security key, or use Windows Hello, your fingerprint or your phone."}}</p>

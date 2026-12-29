@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net/netip"
 	"slices"
+	"strconv"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ---- network discovery
@@ -52,7 +55,8 @@ type DiscoveredHost struct {
 	Ports     []int32
 	Ping      bool
 	SNMP      int64
-	Collector int64 // the remote collector that found it (its devices run there)
+	Collector int64  // the remote collector that found it (its devices run there)
+	Site      string // the name of that collector
 	FirstSeen time.Time
 	LastSeen  time.Time
 }
@@ -148,28 +152,42 @@ func (s *Store) DeleteDiscoveryRange(ctx context.Context, id int64) error {
 // SaveDiscovery records a scan of a range: hosts that are devices already
 // are left out; new ones are added, known ones refreshed.
 func (s *Store) SaveDiscovery(ctx context.Context, rangeID int64, hosts []DiscoveredHost, at time.Time) error {
-	known, err := s.DeviceAddresses(ctx)
-	if err != nil {
-		return err
-	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// the devices of the same site: another one can use the same network
+	rows, err := tx.Query(ctx, `SELECT d.address FROM devices d JOIN discovery_ranges r ON r.id=$1 WHERE COALESCE(d.collector_id,0)=COALESCE(r.collector_id,0)`, rangeID)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	known := map[netip.Addr]bool{}
+	for _, x := range list {
+		if a, err := netip.ParseAddr(x); err == nil {
+			known[a.Unmap()] = true
+		}
+	}
 	n := 0
 	for _, h := range hosts {
-		if _, dev := known[h.Address]; dev {
+		if known[h.Address.Unmap()] {
 			continue
 		}
 		n++
+		if h.Ports == nil { // it answers only a ping
+			h.Ports = []int32{}
+		}
 		var prof *int64
 		if h.SNMP != 0 {
 			prof = &h.SNMP
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO discovered_hosts(address, range_id, name, dns_name, sys_name, sys_descr, vendor, kind, ports, ping, snmp_profile, first_seen, last_seen, collector_id)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,(SELECT collector_id FROM discovery_ranges WHERE id=$2))
-			ON CONFLICT (address) DO UPDATE SET range_id=EXCLUDED.range_id, name=EXCLUDED.name, dns_name=EXCLUDED.dns_name, sys_name=EXCLUDED.sys_name,
+			ON CONFLICT (address, COALESCE(collector_id, 0)) DO UPDATE SET range_id=EXCLUDED.range_id, name=EXCLUDED.name, dns_name=EXCLUDED.dns_name, sys_name=EXCLUDED.sys_name,
 			sys_descr=EXCLUDED.sys_descr, vendor=EXCLUDED.vendor, kind=EXCLUDED.kind, ports=EXCLUDED.ports, ping=EXCLUDED.ping, snmp_profile=EXCLUDED.snmp_profile, last_seen=EXCLUDED.last_seen, collector_id=EXCLUDED.collector_id`,
 			h.Address.String(), rangeID, cutText(h.Name, 100), cutText(h.DNSName, 255), cutText(h.SysName, 255), cutText(h.SysDescr, 500), h.Vendor, h.Kind, h.Ports, h.Ping, prof, at); err != nil {
 			return err
@@ -179,7 +197,7 @@ func (s *Store) SaveDiscovery(ctx context.Context, rangeID int64, hosts []Discov
 		return err
 	}
 	// hosts that became devices meanwhile
-	if _, err := tx.Exec(ctx, `DELETE FROM discovered_hosts h USING devices d WHERE d.address = host(h.address)`); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM discovered_hosts h USING devices d WHERE d.address = host(h.address) AND COALESCE(d.collector_id,0)=COALESCE(h.collector_id,0)`); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -189,8 +207,10 @@ func (s *Store) SaveDiscovery(ctx context.Context, rangeID int64, hosts []Discov
 // ones only when asked).
 func (s *Store) DiscoveredHosts(ctx context.Context, dismissed bool) ([]*DiscoveredHost, error) {
 	rows, err := s.db.Query(ctx, `SELECT host(h.address), COALESCE(h.range_id,0), h.name, h.dns_name, h.sys_name, h.sys_descr, h.vendor, h.kind, h.ports, h.ping,
-		COALESCE(h.snmp_profile,0), h.first_seen, h.last_seen, COALESCE(h.collector_id,0) FROM discovered_hosts h
-		WHERE h.dismissed = $1 AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.address = host(h.address)) ORDER BY h.address`, dismissed)
+		COALESCE(h.snmp_profile,0), h.first_seen, h.last_seen, COALESCE(h.collector_id,0), COALESCE(c.name,'')
+		FROM discovered_hosts h LEFT JOIN devices c ON c.id=h.collector_id
+		WHERE h.dismissed = $1 AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.address = host(h.address) AND COALESCE(d.collector_id,0)=COALESCE(h.collector_id,0))
+		ORDER BY h.address, h.collector_id NULLS FIRST`, dismissed)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +219,7 @@ func (s *Store) DiscoveredHosts(ctx context.Context, dismissed bool) ([]*Discove
 	for rows.Next() {
 		h := &DiscoveredHost{}
 		var a string
-		if err := rows.Scan(&a, &h.RangeID, &h.Name, &h.DNSName, &h.SysName, &h.SysDescr, &h.Vendor, &h.Kind, &h.Ports, &h.Ping, &h.SNMP, &h.FirstSeen, &h.LastSeen, &h.Collector); err != nil {
+		if err := rows.Scan(&a, &h.RangeID, &h.Name, &h.DNSName, &h.SysName, &h.SysDescr, &h.Vendor, &h.Kind, &h.Ports, &h.Ping, &h.SNMP, &h.FirstSeen, &h.LastSeen, &h.Collector, &h.Site); err != nil {
 			return nil, err
 		}
 		h.Address, _ = netip.ParseAddr(a)
@@ -208,8 +228,18 @@ func (s *Store) DiscoveredHosts(ctx context.Context, dismissed bool) ([]*Discove
 	return out, rows.Err()
 }
 
-// DismissHosts hides found hosts (or shows them again).
-func (s *Store) DismissHosts(ctx context.Context, addrs []string, dismiss bool) error {
-	_, err := s.db.Exec(ctx, `UPDATE discovered_hosts SET dismissed=$2 WHERE host(address) = ANY($1)`, addrs, dismiss)
+// Key names a found host in forms: its address, after the collector of its
+// site if it has one.
+func (h *DiscoveredHost) Key() string {
+	if h.Collector == 0 {
+		return h.Address.String()
+	}
+	return strconv.FormatInt(h.Collector, 10) + "/" + h.Address.String()
+}
+
+// DismissHosts hides found hosts, named by their keys (or shows them
+// again).
+func (s *Store) DismissHosts(ctx context.Context, keys []string, dismiss bool) error {
+	_, err := s.db.Exec(ctx, `UPDATE discovered_hosts SET dismissed=$2 WHERE COALESCE(collector_id || '/', '') || host(address) = ANY($1)`, keys, dismiss)
 	return err
 }

@@ -356,7 +356,7 @@ func (s *Store) pauseChecks(ctx context.Context, tx pgx.Tx, devices []int64, pau
 	if err := lockChecks(ctx, tx, `d.id = ANY($1) AND d.paused <> $2`, devices, paused); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE checks c SET status='unknown', status_since=$2, last_run=NULL, last_text=''
+	_, err := tx.Exec(ctx, `UPDATE checks c SET status='unknown', status_since=$2, last_run=NULL, last_text='', last_values='{}'
 		FROM devices d WHERE d.id=c.device_id AND d.id = ANY($1) AND d.paused <> $3`, devices, s.now(), paused)
 	return err
 }
@@ -920,7 +920,8 @@ func (s *Store) UpdateCheck(ctx context.Context, id int64, in CheckInput) error 
 	// pausing and unpausing clear the last result (see pauseChecks)
 	if _, err := s.db.Exec(ctx, `UPDATE checks SET name=$2, params=$3, interval_s=$4, paused=$5,
 		status=CASE WHEN paused=$5 THEN status ELSE 'unknown' END, status_since=CASE WHEN paused=$5 THEN status_since ELSE $6 END,
-		last_run=CASE WHEN paused=$5 THEN last_run END, last_text=CASE WHEN paused=$5 THEN last_text ELSE '' END WHERE id=$1`,
+		last_run=CASE WHEN paused=$5 THEN last_run END, last_text=CASE WHEN paused=$5 THEN last_text ELSE '' END,
+		last_values=CASE WHEN paused=$5 THEN last_values ELSE '{}' END WHERE id=$1`,
 		id, in.Name, raw, in.IntervalS, in.Paused, s.now()); err != nil {
 		return err
 	}
@@ -1130,7 +1131,7 @@ func webLinksJSON(l []WebLink) []byte {
 
 // SetGroupSLA sets the availability target of a group (0 = none).
 func (s *Store) SetGroupSLA(ctx context.Context, id int64, target float64) error {
-	if target != 0 && (target < 50 || target > 100) {
+	if target != 0 && !(target >= 50 && target <= 100) { // (not a number, too)
 		return errors.New("the SLA target is a percentage between 50 and 100")
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE device_groups SET sla_target=$2 WHERE id=$1`, id, target)

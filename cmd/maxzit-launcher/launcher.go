@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -96,7 +97,7 @@ func (l *launcher) pair(link *launch.Link) error {
 func (l *launcher) open(link *launch.Link) error {
 	srv := l.cfg.server(link.ServerID())
 	if srv == nil || srv.pub() == nil {
-		return errors.New("this link comes from a server this computer is not paired with. Open the Launcher page of the console and click Pair this computer")
+		return errors.New("this link comes from a server this computer is not paired with. In the console open My account, then Set up the Launcher, and click Pair this computer")
 	}
 	p, err := link.Verify(srv.pub(), l.now())
 	if err != nil {
@@ -184,7 +185,7 @@ func (l *launcher) command(p *launch.Payload) (string, []string, error) {
 		}
 		addr := p.Host
 		if p.Port != 8291 {
-			addr += ":" + port
+			addr = net.JoinHostPort(strings.Trim(p.Host, "[]"), port)
 		}
 		args := []string{addr}
 		if p.User != "" {
@@ -225,7 +226,7 @@ func (l *launcher) rdpFile(p *launch.Payload) (string, error) {
 		}
 	}
 	var b strings.Builder
-	b.WriteString("full address:s:" + p.Host + ":" + strconv.Itoa(p.Port) + "\r\n")
+	b.WriteString("full address:s:" + net.JoinHostPort(strings.Trim(p.Host, "[]"), strconv.Itoa(p.Port)) + "\r\n")
 	if p.User != "" {
 		b.WriteString("username:s:" + p.User + "\r\n")
 	}

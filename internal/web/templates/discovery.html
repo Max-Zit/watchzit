@@ -46,8 +46,8 @@
     <div class="table-wrap"><table>
       <thead><tr><th><input type="checkbox" data-check-all="addr" aria-label="{{.T "All"}}"></th><th>{{.T "Address"}}</th><th>{{.T "Name"}}</th><th>{{.T "Kind"}}</th><th class="hide-sm">{{.T "Answers"}}</th><th class="hide-sm">{{.T "Last seen"}}</th></tr></thead>
       <tbody>{{range .Data.Hosts}}<tr>
-        <td><input type="checkbox" name="addr" value="{{.Address}}" aria-label="{{.Address}}"></td>
-        <td class="mono">{{.Address}}</td>
+        <td><input type="checkbox" name="addr" value="{{.Key}}" aria-label="{{.Address}}"></td>
+        <td><span class="mono">{{.Address}}</span>{{with .Site}}<br><span class="small muted">{{.}}</span>{{end}}</td>
         <td><b>{{.Name}}</b>{{with .Vendor}} <span class="badge muted">{{.}}</span>{{end}}{{with .SysDescr}}<br><span class="small muted">{{.}}</span>{{end}}{{if and .DNSName (ne .DNSName .Name)}}<br><span class="small muted mono">{{.DNSName}}</span>{{end}}</td>
         <td>{{$.KindName .Kind}}</td>
         <td class="hide-sm small">{{if .Ping}}ping{{end}}{{range .Ports}} · {{.}}{{end}}{{if .SNMP}} · SNMP <span class="muted">({{index $.Data.Profiles .SNMP}})</span>{{end}}</td>
@@ -66,7 +66,7 @@
 {{with .Data.Dismissed}}<section class="panel">
   <details><summary>{{$.T "Hidden hosts"}} ({{len .}})</summary>
   <form method="post" action="/discovery/hosts" class="stack mt">
-    <div class="pickers">{{range .}}<label class="check"><input type="checkbox" name="addr" value="{{.Address}}"><span class="mono">{{.Address}}</span> {{.Name}}</label>{{end}}</div>
+    <div class="pickers">{{range .}}<label class="check"><input type="checkbox" name="addr" value="{{.Key}}"><span class="mono">{{.Address}}</span> {{.Name}}{{with .Site}} <span class="muted">({{.}})</span>{{end}}</label>{{end}}</div>
     <div><button class="secondary sm" name="do" value="restore">{{$.T "Show again"}}</button></div>
   </form></details>
 </section>{{end}}

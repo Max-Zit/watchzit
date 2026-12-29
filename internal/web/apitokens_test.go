@@ -639,7 +639,7 @@ func TestDirectoryTokenExpiryMigration(t *testing.T) {
 				t.Errorf("earlier expiry changed: %v", exp)
 			}
 		default:
-			if exp == nil || exp.After(limit) || exp.Before(limit.Add(-time.Hour)) {
+			if exp == nil || exp.After(limit) || exp.Before(limit.Add(-2*time.Hour)) { // (90 days can hold a change to summer time)
 				t.Errorf("%s: expiry %v, want about 90 days", tk.name, exp)
 			}
 		}

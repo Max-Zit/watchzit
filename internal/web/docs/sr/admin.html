@@ -47,7 +47,7 @@
 <ol>
   <li>Prihvataju se samo izdanja <b>potpisana</b> WatchZit ključem za izdanja.</li>
   <li>Root pomoćnik pravi bekap baze i programa, instalira novi paket i proverava da li se konzola pokreće. Potreban mu je slobodan prostor na disku za bekap, a čeka onoliko koliko novoj verziji treba da konvertuje veliku bazu.</li>
-  <li>Ako se ne pokrene, sam se vraća na staru verziju. Ta verzija se ne instalira ponovo automatski; to piše na stranici, a tamo je možete instalirati kada otklonite uzrok.</li>
+  <li>Ako se ne pokrene, sam se vraća na staru verziju. Ta verzija se ne instalira ponovo automatski; to piše na stranici, a tamo je možete instalirati kada otklonite uzrok. Ažuriranje počinje samo ako na disku ima mesta za bazu još jednom, što je potrebno za povratak. U suprotnom se ništa ne menja, a stranica kaže koliko nedostaje.</li>
 </ol>
 <p><b>Kanal ažuriranja</b> bira šta konzola instalira: <b>zvanična izdanja</b> ili <b>testiranje</b> — kandidate koji dolaze pre zvaničnog izdanja, za test konzolu. Produkcione konzole držite na zvaničnim izdanjima.</p>
 <p>Ažuriranja se instaliraju klikom ili automatski u izabranom satu. Izvor može biti mirror ili lokalni folder (<code>WATCHZIT_UPDATE_SOURCE</code> u <code>/etc/watchzit/server.env</code>). Na istoj stranici se podešava vremenska zona servera i restartuje servis. Konzola pita izvor ažuriranja na svakih šest sati; posle restarta tek kada od poslednje provere prođe šest sati. Ne šalje ništa osim zahteva za preuzimanje.</p>

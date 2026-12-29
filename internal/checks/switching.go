@@ -364,7 +364,9 @@ func capsmanAPs(ctx context.Context, p store.CheckParams, t Target) (*SwitchRead
 		}
 		regPath = "caps-man/registration-table"
 	}
-	_ = get(regPath, &regs)
+	if err := get(regPath, &regs); err != nil { // not "no clients"
+		return nil, fmt.Errorf("the clients cannot be read: %v", err)
+	}
 	return parseCAPsMAN(caps, regs), nil
 }
 

@@ -88,7 +88,12 @@ func (s *Server) SendDueReport(ctx context.Context) error {
 	if key == "" || now.Before(s.reportNext) {
 		return nil
 	}
-	if err := s.mailReport(ctx, m, period, at); err != nil {
+	err := s.mailReport(ctx, m, period, at)
+	if err != nil && wentOut(err) == nil { // some recipients were refused
+		_ = s.store.Audit(ctx, "-", "server", "report.mail.failed", "settings", "availability report email: "+err.Error())
+		err = nil
+	}
+	if err != nil {
 		if at.Before(now) {
 			s.reportNext = now.Add(reportPause)
 		}
@@ -208,6 +213,8 @@ func (s *Server) handleReportMail(w http.ResponseWriter, r *http.Request) {
 			// out on its next day, not at once
 			if key, _, at := m.current(s.now()); key != "" && s.now().Local().YearDay() != at.YearDay() {
 				m.Last = key
+			} else if m.Last == "" { // due today, and on the days after it should it fail
+				m.Last = "-"
 			}
 		}
 		old = m

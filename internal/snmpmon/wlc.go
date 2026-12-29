@@ -76,7 +76,10 @@ func WirelessAPs(ctx context.Context, c *snmp.Client) ([]store.WirelessAP, error
 		return nil, err
 	}
 	if len(aps) > 0 {
-		_ = walk(bsnAPOperationStatus, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) { a.Up = v.Int == 1 || v.Int == 3 })
+		// without these the counts would be wrong
+		if err := walk(bsnAPOperationStatus, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) { a.Up = v.Int == 1 || v.Int == 3 }); err != nil {
+			return nil, err
+		}
 		_ = walk(bsnAPModel, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) { a.Model = cleanLabel(str(v)) })
 		_ = walk(bsnApIPAddress, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) {
 			if ip, ok := netip.AddrFromSlice(v.Bytes); ok && len(v.Bytes) == 4 && !ip.IsUnspecified() {
@@ -89,9 +92,11 @@ func WirelessAPs(ctx context.Context, c *snmp.Client) ([]store.WirelessAP, error
 				channels[a.MAC] = append(channels[a.MAC], ch)
 			}
 		})
-		_ = walk(bsnApIfNoOfUsers, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) {
+		if err := walk(bsnApIfNoOfUsers, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) {
 			a.Clients = min(a.Clients+max(whole(v), 0), math.MaxInt32)
-		})
+		}); err != nil {
+			return nil, err
+		}
 		for mac, chs := range channels {
 			aps[mac].Channels = channelList(chs)
 		}
@@ -99,7 +104,9 @@ func WirelessAPs(ctx context.Context, c *snmp.Client) ([]store.WirelessAP, error
 		if err := walk(cLApName, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) { a.Name = cleanLabel(str(v)) }); err != nil {
 			return nil, err
 		}
-		_ = walk(cLApActiveClientCount, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) { a.Clients = whole(v) })
+		if err := walk(cLApActiveClientCount, func(a *store.WirelessAP, _ snmp.OID, v snmp.Variable) { a.Clients = whole(v) }); err != nil {
+			return nil, err
+		}
 	}
 	if len(aps) == 0 {
 		return nil, errMissing

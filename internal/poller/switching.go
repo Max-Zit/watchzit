@@ -62,14 +62,13 @@ func (p *Poller) newViolations(id int64, ps []store.PortSecurity) int {
 	return fresh
 }
 
-// apCounts adds the known access points the controller no longer lists
-// (as down) and counts them; clients is the controller's own total when
-// it gives one.
-func (p *Poller) apCounts(ctx context.Context, c *store.Check, aps []store.WirelessAP, clients int) (up, down, total int) {
-	listed := map[string]bool{}
+// CountAPs counts the access points a controller lists and the known ones
+// it does not list any more (down); clients is the controller's own total.
+func CountAPs(listed, known []store.WirelessAP, clients int) (up, down, total int) {
+	seen := map[string]bool{}
 	sum := 0
-	for _, a := range aps {
-		listed[strings.ToLower(a.MAC)] = true
+	for _, a := range listed {
+		seen[strings.ToLower(a.MAC)] = true
 		if a.Up {
 			up++
 		} else {
@@ -77,6 +76,18 @@ func (p *Poller) apCounts(ctx context.Context, c *store.Check, aps []store.Wirel
 		}
 		sum += a.Clients
 	}
+	for _, a := range known {
+		if !seen[strings.ToLower(a.MAC)] {
+			down++
+		}
+	}
+	return up, down, max(sum, clients)
+}
+
+// apCounts adds the known access points the controller no longer lists
+// (as down) and counts them; clients is the controller's own total when
+// it gives one.
+func (p *Poller) apCounts(ctx context.Context, c *store.Check, aps []store.WirelessAP, clients int) (up, down, total int) {
 	known := map[string]bool{}
 	if p.store != nil {
 		if old, err := p.store.WirelessAPs(ctx, c.DeviceID); err == nil {
@@ -89,17 +100,17 @@ func (p *Poller) apCounts(ctx context.Context, c *store.Check, aps []store.Wirel
 		for mac := range p.memOf(c.ID).aps {
 			known[mac] = true
 		}
-		for mac := range listed {
+		for _, a := range aps {
+			mac := strings.ToLower(a.MAC)
 			p.memOf(c.ID).aps[mac] = true
 		}
 		p.mu.Unlock()
 	}
+	var old []store.WirelessAP
 	for mac := range known {
-		if !listed[mac] {
-			down++
-		}
+		old = append(old, store.WirelessAP{MAC: mac})
 	}
-	return up, down, max(sum, clients)
+	return CountAPs(aps, old, clients)
 }
 
 // keepSwitching puts what a spanning tree, port security or wireless

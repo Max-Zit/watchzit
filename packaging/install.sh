@@ -114,8 +114,12 @@ FRESH=1
 
 say "Installing WatchZit $REL_VERSION"
 chmod 644 "$WORK/$PKG"
+# After an update that was rolled back the package database already names the
+# new version while the old program runs: the same version is installed again.
 if [ $PM = apt ]; then
-    apt-get install -y -q "$WORK/$PKG"
+    apt-get install --reinstall -y -q "$WORK/$PKG"
+elif [ "$(rpm -q --qf '%{VERSION}' watchzit-server 2>/dev/null)" = "$REL_VERSION" ]; then
+    dnf reinstall -y -q "$WORK/$PKG"
 else
     dnf install -y -q "$WORK/$PKG"
 fi
@@ -162,16 +166,37 @@ fi
 
 systemctl enable watchzit-server >/dev/null 2>&1 || true
 systemctl restart watchzit-server
-for i in $(seq 60); do
-    curl -fsk -o /dev/null https://127.0.0.1:8443/login && break
+# Where the console listens (the port can be changed in its settings); it
+# writes this file at every start, with "starting" while it prepares the
+# database, which can take long after an update.
+INFO=/var/lib/watchzit/helper/server.json
+field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' "$INFO" 2>/dev/null; }
+UP=0
+PORT=8443
+i=0
+while [ $i -lt 60 ]; do
+    if [ "$(field version)" = "$REL_VERSION" ]; then
+        LISTEN=$(field mgmt_listen)
+        HOST=${LISTEN%:*}
+        PORT=${LISTEN##*:}
+        case "$HOST" in ""|0.0.0.0|"[::]") HOST=127.0.0.1 ;; esac
+        if [ "$(field state)" = starting ]; then
+            i=0
+            systemctl is-active -q watchzit-server || die "the console did not start; see: journalctl -u watchzit-server"
+        elif curl -fsk -o /dev/null "https://$HOST:$PORT/login"; then
+            UP=1
+            break
+        fi
+    fi
+    i=$((i + 1))
     sleep 1
 done
-curl -fsk -o /dev/null https://127.0.0.1:8443/login || die "the console did not start; see: journalctl -u watchzit-server"
+[ $UP = 1 ] || die "the console did not start; see: journalctl -u watchzit-server"
 
 IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1)}')
 echo
 say "WatchZit $REL_VERSION is running"
-echo "  Web console:  https://${IP:-<this server>}:8443"
+echo "  Web console:  https://${IP:-<this server>}:$PORT"
 if [ -f /var/lib/watchzit/setup-token.txt ]; then
     echo "  Setup token:  $(cat /var/lib/watchzit/setup-token.txt)"
     echo "  Open the console, enter the setup token and create the first administrator."

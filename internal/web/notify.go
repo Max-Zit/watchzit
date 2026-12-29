@@ -17,7 +17,9 @@ import (
 	"net/http"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -159,6 +161,79 @@ func (s *Server) saveNotifySettings(ctx context.Context, n NotifySettings) error
 // headerSafe removes line breaks from header values.
 func headerSafe(s string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(s) }
 
+// mailPartly is the error of a mail some recipients did not get (nobody:
+// it did not go out at all).
+type mailPartly struct {
+	never, later []string // refused for good, or only now
+	nobody       bool
+	err          error // of the first one
+}
+
+func (e *mailPartly) Error() string {
+	if e.nobody {
+		return e.err.Error()
+	}
+	return "sent, but not to everybody: " + e.err.Error()
+}
+
+// wentOut is err without the case that only some recipients were refused.
+func wentOut(err error) error {
+	var part *mailPartly
+	if errors.As(err, &part) && !part.nobody {
+		return nil
+	}
+	return err
+}
+
+// deliverMail mails events to the recipients of a channel. When only some
+// of them were refused for now, the next try goes to these alone.
+func (s *Server) deliverMail(ctx context.Context, n NotifySettings, lang string, to []string, events []notifyEvent, got toldTo, ids []int64) error {
+	type group struct {
+		to  []string
+		evs []notifyEvent
+		ids []int64
+	}
+	groups := map[string]*group{} // by the events they miss
+	var order []*group
+	for _, r := range to {
+		evs, mine := got.missing(r, events, ids)
+		if len(evs) == 0 {
+			continue
+		}
+		k := fmt.Sprint(mine)
+		if groups[k] == nil {
+			groups[k] = &group{evs: evs, ids: mine}
+			order = append(order, groups[k])
+		}
+		groups[k].to = append(groups[k].to, r)
+	}
+	var again, note error
+	for _, g := range order {
+		subject, body := mailText(lang, n.ConsoleURL, g.evs)
+		err := sendMail(ctx, n.Email, g.to, subject, body)
+		var part *mailPartly
+		if err != nil && !errors.As(err, &part) || part != nil && part.nobody && (len(part.later) > 0 || !got.any(g.ids)) {
+			again = err
+			continue
+		}
+		for _, r := range g.to {
+			if part == nil || !slices.Contains(part.later, r) {
+				got.add(r, g.ids)
+			}
+		}
+		if part != nil {
+			note = &mailPartly{err: part.err} // others got it
+			if len(part.later) > 0 {
+				again = part.err
+			}
+		}
+	}
+	if again != nil {
+		return again
+	}
+	return note
+}
+
 // sendMail sends a plain-text message.
 func sendMail(ctx context.Context, e EmailSettings, to []string, subject, body string) error {
 	return sendMailFile(ctx, e, to, subject, body, "", nil)
@@ -210,14 +285,34 @@ func sendMailFile(ctx context.Context, e EmailSettings, to []string, subject, bo
 	if err := c.Mail(from.Address); err != nil {
 		return err
 	}
+	// one address the server refuses does not keep the mail from the others
+	part := &mailPartly{}
 	for _, r := range to {
 		a, err := mail.ParseAddress(r)
 		if err != nil {
 			return err
 		}
 		if err := c.Rcpt(a.Address); err != nil {
-			return fmt.Errorf("recipient %s: %w", a.Address, err)
+			var te *textproto.Error
+			if !errors.As(err, &te) {
+				return fmt.Errorf("recipient %s: %w", a.Address, err)
+			}
+			if part.err == nil {
+				part.err = fmt.Errorf("recipient %s: %w", a.Address, err)
+			}
+			if te.Code >= 500 {
+				part.never = append(part.never, r)
+			} else {
+				part.later = append(part.later, r)
+			}
 		}
+	}
+	switch len(part.never) + len(part.later) {
+	case 0:
+		part = nil
+	case len(to):
+		part.nobody = true
+		return part
 	}
 	w, err := c.Data()
 	if err != nil {
@@ -253,6 +348,9 @@ func sendMailFile(ctx context.Context, e EmailSettings, to []string, subject, bo
 		return err
 	}
 	_ = c.Quit() // the server took the message: an error now must not send it again
+	if part != nil {
+		return part
+	}
 	return nil
 }
 
@@ -436,8 +534,7 @@ func (s *Server) deliver(ctx context.Context, c *store.Channel, n NotifySettings
 		if err != nil {
 			return err
 		}
-		subject, body := mailText(lang, n.ConsoleURL, events)
-		return sendMail(ctx, n.Email, to, subject, body)
+		return s.deliverMail(ctx, n, lang, to, events, nil, nil)
 	}
 	u, err := s.store.OpenSecret("channel.url."+strconv.FormatInt(c.ID, 10), c.Target)
 	if err != nil {

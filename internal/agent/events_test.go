@@ -44,3 +44,19 @@ func TestEventReader(t *testing.T) {
 		t.Fatalf("sent again: %d", len(got))
 	}
 }
+
+// TestEventFromTheFuture: an entry written while the clock was wrong is not
+// sent before its time, and hides no other.
+func TestEventFromTheFuture(t *testing.T) {
+	now := time.Now()
+	future := proto.Event{Time: now.Add(24 * time.Hour), Message: "clock"}
+	evs := []proto.Event{future}
+	r := &EventReader{since: now.Add(-time.Minute), read: func(context.Context, time.Time) ([]proto.Event, error) { return evs, nil }}
+	for i := range 3 {
+		time.Sleep(5 * time.Millisecond)
+		evs = []proto.Event{future, {Time: time.Now(), Message: "real"}, {Time: time.Now().Add(-time.Millisecond), Message: "before"}}
+		if got := r.Read(context.Background()); len(got) != 2 || got[0].Message != "before" || got[1].Message != "real" {
+			t.Fatalf("read %d: %+v", i, got)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"html/template"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -121,7 +122,7 @@ func (s *Server) handleRDP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b strings.Builder
-	b.WriteString("full address:s:" + dev.Address + ":" + strconv.Itoa(port) + "\r\n")
+	b.WriteString("full address:s:" + net.JoinHostPort(strings.Trim(dev.Address, "[]"), strconv.Itoa(port)) + "\r\n")
 	if launch.ValidUser(access.User) && access.User != "" {
 		b.WriteString("username:s:" + access.User + "\r\n")
 	}
@@ -170,7 +171,7 @@ func (s *Server) handleLauncher(w http.ResponseWriter, r *http.Request) {
 	_, d.Download = files["launcher"]
 	_, d.DownloadMSI = files["launcher-msi"]
 	d.Tools, _ = s.store.Tools(r.Context())
-	s.render(w, r, http.StatusOK, "launcher", &Page{Title: "Launcher", Nav: "launcher", Data: d})
+	s.render(w, r, http.StatusOK, "launcher", &Page{Title: "Launcher", Nav: "account", Data: d})
 }
 
 // ---- Settings → Tools (administrators)

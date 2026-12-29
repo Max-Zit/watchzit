@@ -1,6 +1,7 @@
 {{template "app" .}}
 {{define "content"}}
 <h1>{{.T "Groups"}}</h1>
+{{template "devicetabs" .}}
 <section class="panel">
   {{if .Data.Groups}}
   <div class="table-wrap"><table>

@@ -136,6 +136,9 @@ func (in *TriggerInput) clean() error {
 	if SeverityRank(in.Severity) < 0 {
 		return errors.New("unknown severity")
 	}
+	if math.IsNaN(in.Threshold) || math.IsInf(in.Threshold, 0) {
+		return errors.New("the threshold must be a number")
+	}
 	if in.Kind != TriggerForecast && (in.ForS < 0 || in.ForS > 86400) {
 		return errors.New("the delay must be 0–86400 seconds")
 	}
@@ -358,6 +361,7 @@ type AlertCheck struct {
 	LastText    string
 	Values      map[string]float64
 	LastRun     *time.Time // the last result (nil: none yet)
+	Remote      bool       // a remote collector runs it, whose results can come late
 }
 
 // AlertInputs loads every device and check for one evaluation.
@@ -379,7 +383,8 @@ func (s *Store) AlertInputs(ctx context.Context) ([]AlertDevice, []AlertCheck, e
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	rows, err = s.db.Query(ctx, `SELECT id, device_id, type, name, params, interval_s, paused, status, status_since, last_text, last_values, last_run FROM checks`)
+	rows, err = s.db.Query(ctx, `SELECT c.id, c.device_id, c.type, c.name, c.params, c.interval_s, c.paused, c.status, c.status_since, c.last_text, c.last_values, c.last_run, d.collector_id IS NOT NULL
+		FROM checks c JOIN devices d ON d.id=c.device_id`)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -388,7 +393,7 @@ func (s *Store) AlertInputs(ctx context.Context) ([]AlertDevice, []AlertCheck, e
 	for rows.Next() {
 		var c AlertCheck
 		var params, vals []byte
-		if err := rows.Scan(&c.ID, &c.DeviceID, &c.Type, &c.Name, &params, &c.IntervalS, &c.Paused, &c.Status, &c.StatusSince, &c.LastText, &vals, &c.LastRun); err != nil {
+		if err := rows.Scan(&c.ID, &c.DeviceID, &c.Type, &c.Name, &params, &c.IntervalS, &c.Paused, &c.Status, &c.StatusSince, &c.LastText, &vals, &c.LastRun, &c.Remote); err != nil {
 			return nil, nil, err
 		}
 		_ = json.Unmarshal(params, &c.Params)

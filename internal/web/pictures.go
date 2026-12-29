@@ -47,7 +47,7 @@ func (s *Server) handlePictures(w http.ResponseWriter, r *http.Request) {
 			replaced = append(replaced, a.Meta.Replaces)
 		}
 	}
-	s.render(w, r, http.StatusOK, "pictures", &Page{Title: "Picture library", Nav: "pictures", Flash: s.takeFlash(w, r), Data: &picturesData{Pictures: as, Types: store.PictureTypes, Replaced: strings.Join(replaced, ",")}})
+	s.render(w, r, http.StatusOK, "pictures", &Page{Title: "Picture library", Nav: "maps", Flash: s.takeFlash(w, r), Data: &picturesData{Pictures: as, Types: store.PictureTypes, Replaced: strings.Join(replaced, ",")}})
 }
 
 // handlePictureUpload stores an uploaded device picture and opens it in
@@ -186,7 +186,7 @@ func (s *Server) showPicture(w http.ResponseWriter, r *http.Request, a *store.As
 	if a.Meta.Ports == nil {
 		ports = []byte("[]")
 	}
-	s.render(w, r, http.StatusOK, "picture", &Page{Title: "Picture library", Nav: "pictures", Flash: s.takeFlash(w, r),
+	s.render(w, r, http.StatusOK, "picture", &Page{Title: "Picture library", Nav: "maps", Flash: s.takeFlash(w, r),
 		Data: &pictureData{Pic: a, Ports: string(ports), Types: store.PictureTypes, Src: src, Action: action, Builtin: builtin}})
 }
 

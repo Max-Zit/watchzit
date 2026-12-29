@@ -70,6 +70,9 @@ type Collector struct {
 	Datagrams, Records int64
 	// errors counts datagrams that could not be read
 	errors int64
+
+	storing sync.Mutex
+	waiting []store.FlowRow // not stored yet: the database did not take them
 }
 
 // New makes a collector; Run starts it.
@@ -220,16 +223,43 @@ func (c *Collector) Flush(ctx context.Context, final bool) {
 	m := c.now().Truncate(time.Minute)
 	if len(c.sums) == 0 || (!final && !m.After(c.minute)) {
 		c.mu.Unlock()
+		c.store(ctx, nil)
 		return
 	}
 	at, sums := c.minute, c.sums
 	c.sums, c.minute = map[aggKey]*agg{}, time.Time{}
 	addrs := c.addrs
 	c.mu.Unlock()
-	rows := Rows(at, sums, addrs)
-	if err := c.st.AddFlows(ctx, rows); err != nil {
-		c.log.Warn("flows: cannot store", "err", err)
+	c.store(ctx, Rows(at, sums, addrs))
+}
+
+// maxWaiting is how many rows wait for a database that does not take them:
+// hours of a busy exporter.
+const maxWaiting = 200000
+
+// store writes rows, after those that wait.
+func (c *Collector) store(ctx context.Context, rows []store.FlowRow) {
+	c.storing.Lock()
+	defer c.storing.Unlock()
+	rows = append(c.waiting, rows...)
+	if len(rows) == 0 {
+		return
 	}
+	c.waiting = nil
+	err := c.st.AddFlows(ctx, rows)
+	if err == nil {
+		return
+	}
+	if store.RefusedOne(err) {
+		c.log.Error("flows: the database refuses them, they are left out", "rows", len(rows), "err", err)
+		return
+	}
+	if over := len(rows) - maxWaiting; over > 0 {
+		c.log.Error("flows: too many wait for the database, the oldest are lost", "rows", over)
+		rows = rows[over:]
+	}
+	c.waiting = rows
+	c.log.Warn("flows: cannot store, they wait", "rows", len(rows), "err", err)
 }
 
 // maxMinute caps what one row counts: no link moves a pebibyte in a minute,

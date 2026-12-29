@@ -57,15 +57,17 @@ type Engine struct {
 	down      map[int64]bool      // devices that were down at the last evaluation
 	back      map[int64]time.Time // devices that were down: since when they are not
 	pending   map[string]time.Time
-	missing   map[string]missing // open problems whose check is up without the value
+	still     map[string]time.Time // when a pending value was last seen out of range
+	missing   map[string]missing   // open problems whose check is up without the value
 	trends    map[string]trend
+	trendTime time.Duration // spent on histories in this evaluation
 	baselines map[string]*baseline
 	kick      chan struct{}
 }
 
 // New creates an engine.
 func New(st *store.Store, log *slog.Logger) *Engine {
-	return &Engine{st: st, log: log, now: time.Now, Every: 15 * time.Second, pending: map[string]time.Time{}, missing: map[string]missing{},
+	return &Engine{st: st, log: log, now: time.Now, Every: 15 * time.Second, pending: map[string]time.Time{}, still: map[string]time.Time{}, missing: map[string]missing{},
 		down: map[int64]bool{}, back: map[int64]time.Time{}, trends: map[string]trend{}, baselines: map[string]*baseline{}, kick: make(chan struct{}, 1)}
 }
 
@@ -142,6 +144,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 	defer e.mu.Unlock()
 	now := e.now()
 	e.resume(now)
+	e.trendTime = 0
 	triggers, err := e.st.Triggers(ctx)
 	if err != nil {
 		return err
@@ -244,6 +247,7 @@ func (e *Engine) Evaluate(ctx context.Context) error {
 	for k := range e.pending {
 		if !seenPending[k] {
 			delete(e.pending, k)
+			delete(e.still, k)
 		}
 	}
 
@@ -518,8 +522,9 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 				continue
 			}
 			cond := &condition{trigger: t, device: d, check: c, detail: c.Name + ": " + c.LastText}
-			// still down (again): an open problem goes on, whatever the time
-			if open[cond.key()] != nil || !quiet && now.Sub(c.StatusSince) >= time.Duration(t.ForS)*time.Second {
+			// still down (again): an open problem goes on, whatever the time;
+			// an old result of a collector that catches up opens none
+			if open[cond.key()] != nil || !quiet && !old(c, now) && now.Sub(c.StatusSince) >= time.Duration(t.ForS)*time.Second {
 				out = append(out, cond)
 			}
 		}
@@ -559,7 +564,13 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 				continue
 			}
 			v, ok := freshValue(c, t.Metric)
-			if !ok {
+			if !ok || old(c, now) {
+				// a run that failed in between does not start the waiting
+				// time anew
+				k := (&condition{trigger: t, device: d, check: c}).key()
+				if at, waits := e.still[k]; waits && now.Sub(at) < twoRuns(c) {
+					seen[k] = true
+				}
 				out = append(out, e.keepOpen(t, d, c, now, open)...)
 				continue
 			}
@@ -569,6 +580,7 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			cond := &condition{trigger: t, device: d, check: c}
 			k := cond.key()
 			seen[k] = true
+			e.still[k] = now
 			first, ok := e.pending[k]
 			if !ok {
 				first = now
@@ -628,6 +640,12 @@ func (e *Engine) keepOpen(t *store.Trigger, d *store.AlertDevice, c *store.Alert
 	}
 	cond.detail = p.Detail
 	return []*condition{cond}
+}
+
+// old tells that the last result is from longer ago than two runs: from the
+// queue of a remote collector whose line was down.
+func old(c *store.AlertCheck, now time.Time) bool {
+	return c.Remote && c.LastRun != nil && now.Sub(*c.LastRun) > twoRuns(c)
 }
 
 // twoRuns is the time in which a check has run twice (with some slack for

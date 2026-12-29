@@ -183,3 +183,38 @@ func TestCBORLimits(t *testing.T) {
 		t.Error("too deep nesting accepted")
 	}
 }
+
+// rsaCOSE is an RSA key as an authenticator sends it.
+func rsaCOSE(n, e []byte) []byte {
+	return encMap(kv{encInt(1), encInt(3)}, kv{encInt(3), encInt(AlgRS256)}, kv{encInt(-1), encBytes(n)}, kv{encInt(-2), encBytes(e)})
+}
+
+// TestRSAKeyLimits: only RSA keys of 2048 to 4096 bits in their usual form.
+func TestRSAKeyLimits(t *testing.T) {
+	n := func(size int, first, last byte) []byte {
+		b := make([]byte, size)
+		b[0], b[size-1] = first, last
+		return b
+	}
+	f4 := []byte{1, 0, 1}
+	for _, x := range []struct {
+		name string
+		n, e []byte
+		ok   bool
+	}{
+		{"2048 bits", n(256, 0x80, 1), f4, true},
+		{"4096 bits", n(512, 0x80, 1), f4, true},
+		{"exponent 3", n(256, 0x80, 1), []byte{3}, true},
+		{"too long", n(513, 0x80, 1), f4, false},
+		{"huge", n(40000, 0x80, 1), f4, false},
+		{"2041 bits", n(256, 0x01, 1), f4, false},
+		{"leading zero", n(257, 0, 1), f4, false},
+		{"even modulus", n(256, 0x80, 2), f4, false},
+		{"exponent 1", n(256, 0x80, 1), []byte{1}, false},
+		{"even exponent", n(256, 0x80, 1), []byte{4}, false},
+	} {
+		if _, _, err := parseCOSEKey(rsaCOSE(x.n, x.e)); (err == nil) != x.ok {
+			t.Errorf("%s: %v", x.name, err)
+		}
+	}
+}

@@ -47,7 +47,7 @@
 <ol>
   <li>Alleen releases die met de releasesleutel van WatchZit zijn <b>ondertekend</b>, worden geaccepteerd.</li>
   <li>De root-helper maakt een back-up van de database en het programma, installeert het nieuwe pakket en controleert of de console start. Er is vrije schijfruimte nodig voor de back-up, en er wordt zo lang gewacht als de nieuwe versie nodig heeft om een grote database om te zetten.</li>
-  <li>Zo niet, dan keert hij vanzelf terug naar de oude versie. Die versie wordt niet opnieuw automatisch geïnstalleerd; de pagina meldt dit, en u kunt haar daar installeren zodra de oorzaak is verholpen.</li>
+  <li>Zo niet, dan keert hij vanzelf terug naar de oude versie. Die versie wordt niet opnieuw automatisch geïnstalleerd; de pagina meldt dit, en u kunt haar daar installeren zodra de oorzaak is verholpen. Een update begint alleen als er op de schijf nog eens plaats is voor de database, die nodig is om terug te gaan. Anders wordt er niets gewijzigd en toont de pagina hoeveel er ontbreekt.</li>
 </ol>
 <p>Het <b>updatekanaal</b> bepaalt wat de console installeert: <b>officiële versies</b>, of <b>test</b> — releasekandidaten die vóór een officiële versie komen, voor een testconsole. Houd productieconsoles op de officiële versies.</p>
 <p>Updates kunnen met een klik of automatisch op een gekozen uur worden geïnstalleerd. Een mirror of een lokale map kan de bron zijn (<code>WATCHZIT_UPDATE_SOURCE</code> in <code>/etc/watchzit/server.env</code>). Op dezelfde pagina stelt u de tijdzone van de server in en herstart u de service. De console vraagt de updatebron elke zes uur; na een herstart pas als er zes uur sinds de laatste controle zijn verstreken. Hij stuurt niets behalve het downloadverzoek.</p>

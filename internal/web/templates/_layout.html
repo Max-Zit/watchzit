@@ -24,21 +24,17 @@
     <a href="/logs" class="{{if eq .Nav "logs"}}on{{end}}">{{template "icon" "file"}}{{.T "Logs"}}</a>
     <a href="/flows" class="{{if eq .Nav "flows"}}on{{end}}">{{template "icon" "route"}}{{.T "Traffic flows"}}</a>
     <a href="/maps" class="{{if eq .Nav "maps"}}on{{end}}">{{template "icon" "map"}}{{.T "Maps"}}</a>
-    {{if .User.CanWrite}}<a href="/pictures" class="{{if eq .Nav "pictures"}}on{{end}}">{{template "icon" "image"}}{{.T "Picture library"}}</a>{{end}}
     <a href="/dashboards" class="{{if eq .Nav "dashboards"}}on{{end}}">{{template "icon" "overview"}}{{.T "Dashboards"}}</a>
     <a href="/reports" class="{{if eq .Nav "reports"}}on{{end}}">{{template "icon" "file"}}{{.T "Reports"}}</a>
     <a href="/devices" class="{{if eq .Nav "devices"}}on{{end}}">{{template "icon" "devices"}}{{.T "Devices"}}</a>
     <a href="/agents" class="{{if eq .Nav "agents"}}on{{end}}">{{template "icon" "cpu"}}{{.T "Agents"}}</a>
-    <a href="/groups" class="{{if eq .Nav "groups"}}on{{end}}">{{template "icon" "folder"}}{{.T "Groups"}}</a>
-    <a href="/templates" class="{{if eq .Nav "templates"}}on{{end}}">{{template "icon" "layers"}}{{.T "Templates"}}</a>
     {{if .User.IsAdmin}}
     <span class="navlabel">{{.T "Administration"}}</span>
     <a href="/users" class="{{if eq .Nav "users"}}on{{end}}">{{template "icon" "users"}}{{.T "Users"}}</a>
     <a href="/audit" class="{{if eq .Nav "audit"}}on{{end}}">{{template "icon" "audit"}}{{.T "Audit log"}}</a>
     <a href="/settings/network" class="{{if eq .Nav "settings"}}on{{end}}">{{template "icon" "settings"}}{{.T "Settings"}}</a>
-    <a href="/launcher" class="{{if eq .Nav "launcher"}}on{{end}}">{{template "icon" "terminal"}}{{.T "Launcher"}}</a>
-    <a href="/docs" class="{{if eq .Nav "docs"}}on{{end}}">{{template "icon" "book"}}{{.T "User guide"}}</a>
     {{end}}
+    <a href="/docs" class="{{if eq .Nav "docs"}}on{{end}}">{{template "icon" "book"}}{{.T "User guide"}}</a>
   </nav>
   <div class="side-foot"><a class="support-link" href="https://portal.maxzit.com/tickets/new?product=watchzit&amp;version=server%20{{.Version}}" target="_blank" rel="noopener" title="{{.T "Paid support by MaxZit: open a ticket in the customer portal"}}">{{template "icon" "support"}} {{.T "Contact support"}}</a><a class="bug-link" href="https://github.com/Max-Zit/watchzit/issues/new?template=bug_report.yml&amp;version=server%20{{.Version}}" target="_blank" rel="noopener">{{template "icon" "bug"}} {{.T "Report a bug"}}</a>WatchZit {{.Version}}<br><a href="/licenses">{{.T "AGPLv3 · self-hosted"}}</a><br><span title="{{.T "Times in the console are in this time zone"}}">{{template "icon" "clock"}} {{.Zone}}</span>{{with .Clock}}<br><span id="clock" title="{{$.T "Current time of the server"}}" data-ms="{{.MS}}" data-off="{{.Off}}">{{.Text}}</span>{{end}}</div>
 </aside>
@@ -120,6 +116,15 @@
   </select></label>{{end}}
 
 {{define "sev"}}<span class="badge {{if eq .Sev "critical"}}bad{{else if eq .Sev "warning"}}warn{{else}}info{{end}}"><i></i>{{.P.T (severityName .Sev)}}</span>{{end}}
+{{define "devicetabs"}}<nav class="tabs" aria-label="{{.T "Devices"}}">
+  <a href="/devices" class="{{if eq .Title "Devices"}}on{{end}}">{{template "icon" "devices"}}{{.T "Devices"}}</a>
+  <a href="/groups" class="{{if eq .Title "Groups"}}on{{end}}">{{template "icon" "folder"}}{{.T "Groups"}}</a>
+  <a href="/templates" class="{{if eq .Title "Templates"}}on{{end}}">{{template "icon" "layers"}}{{.T "Templates"}}</a>
+</nav>{{end}}
+{{define "maptabs"}}{{if .User.CanWrite}}<nav class="tabs" aria-label="{{.T "Maps"}}">
+  <a href="/maps" class="{{if eq .Title "Maps"}}on{{end}}">{{template "icon" "map"}}{{.T "Maps"}}</a>
+  <a href="/pictures" class="{{if eq .Title "Picture library"}}on{{end}}">{{template "icon" "image"}}{{.T "Picture library"}}</a>
+</nav>{{end}}{{end}}
 {{define "alerttabs"}}<nav class="tabs" aria-label="{{.T "Problems"}}">
   <a href="/problems" class="{{if eq .Title "Problems"}}on{{end}}">{{template "icon" "bell"}}{{.T "Problems"}}</a>
   <a href="/alerts/triggers" class="{{if eq .Title "Triggers"}}on{{end}}">{{template "icon" "alert"}}{{.T "Triggers"}}</a>

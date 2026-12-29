@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -27,7 +28,9 @@ func NewEventReader() *EventReader {
 	return &EventReader{since: time.Now().Add(-5 * time.Minute), read: readEvents}
 }
 
-// Read returns the messages since the last read (oldest first).
+// Read returns the messages since the last read (oldest first). One dated in
+// the future (the clock was wrong when it was written) waits for its time:
+// it must not move the point of the next read.
 func (r *EventReader) Read(ctx context.Context) []proto.Event {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -38,10 +41,11 @@ func (r *EventReader) Read(ctx context.Context) []proto.Event {
 	}
 	var out []proto.Event
 	for _, e := range evs {
-		if e.Time.After(r.since) {
+		if e.Time.After(r.since) && e.Time.Before(now.Add(time.Minute)) {
 			out = append(out, e)
 		}
 	}
+	slices.SortStableFunc(out, func(a, b proto.Event) int { return a.Time.Compare(b.Time) }) // of several logs
 	if len(out) > maxEvents {
 		out = out[len(out)-maxEvents:]
 	}

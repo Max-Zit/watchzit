@@ -32,7 +32,7 @@ func (s *Server) handleTemplates(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "templates", &Page{Title: "Templates", Nav: "templates", Data: &templatesData{Templates: ts, Kinds: store.DeviceKinds}})
+	s.render(w, r, http.StatusOK, "templates", &Page{Title: "Templates", Nav: "devices", Data: &templatesData{Templates: ts, Kinds: store.DeviceKinds}})
 }
 
 func (s *Server) handleTemplateCreate(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +86,7 @@ func (s *Server) showTemplate(w http.ResponseWriter, r *http.Request, status int
 			}
 		}
 	}
-	p := &Page{Title: t.Name, Nav: "templates", Data: d}
+	p := &Page{Title: t.Name, Nav: "devices", Data: d}
 	if errMsg != "" {
 		p.Error = translate(s.lang(r, userFrom(r)), errMsg)
 	}

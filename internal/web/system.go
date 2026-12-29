@@ -42,9 +42,17 @@ func restarts(action string) bool {
 	return false
 }
 
-// restartPending: a request waits for the helper; it may be one that
-// restarts the console, so no network action starts now.
-func (s *Server) restartPending() bool { return s.DataDir != "" && helper.Pending(s.DataDir) }
+// restartPending: the helper has, or is about to get, work that may restart
+// the console, so no network action starts now and no other request is
+// taken. (Looking for updates of the system does not count: it may take a
+// while and starts by itself.)
+func (s *Server) restartPending() bool {
+	if s.DataDir == "" {
+		return false
+	}
+	r := helper.Running(s.DataDir)
+	return helper.Pending(s.DataDir) || r != nil && restarts(r.Action)
+}
 
 // submit hands a request to the root helper. Nothing restarts the console
 // while a network action runs on a device.
@@ -52,7 +60,7 @@ func (s *Server) submit(r *http.Request, req helper.Request) error {
 	if !s.helperOK() || s.DataDir == "" {
 		return uiErr("This installation has no WatchZit helper (it comes with the Linux packages). Change it on the server itself.")
 	}
-	if helper.Pending(s.DataDir) {
+	if s.restartPending() {
 		return uiErr("The server is still busy with the previous request. Try again in a minute.")
 	}
 	if restarts(req.Action) {
@@ -358,7 +366,7 @@ func (s *Server) autoInstall(ctx context.Context) (wait bool) {
 	s.upd.mu.Lock()
 	latest := s.upd.latest
 	s.upd.mu.Unlock()
-	if !u.Auto || latest == nil || !update.Newer(latest.Version, s.Version) || !s.helperOK() || helper.Pending(s.DataDir) {
+	if !u.Auto || latest == nil || !update.Newer(latest.Version, s.Version) || !s.helperOK() || s.restartPending() {
 		return false
 	}
 	// It was rolled back once and would be again, every night: a person
@@ -419,7 +427,7 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 		if s.DataDir != "" {
 			d.OS, _ = helper.ReadOSStatus(s.DataDir)
 			// the status is refreshed by itself when it is older than half a day
-			if (d.OS == nil || time.Since(d.OS.Checked) > 12*time.Hour) && !helper.Pending(s.DataDir) {
+			if (d.OS == nil || time.Since(d.OS.Checked) > 12*time.Hour) && !s.restartPending() {
 				_ = helper.Submit(s.DataDir, helper.Request{Action: helper.ActionOSStatus, RequestedBy: "console"})
 			}
 			if d.OS != nil {
@@ -441,7 +449,8 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 		d.Failed = f
 	}
 	if s.DataDir != "" {
-		d.Pending = helper.Pending(s.DataDir)
+		r := helper.Running(s.DataDir)
+		d.Pending = helper.Pending(s.DataDir) || r != nil && r.Action == helper.ActionUpdate
 	}
 	if res := s.lastHelperResult(); res != nil {
 		switch res.Action {

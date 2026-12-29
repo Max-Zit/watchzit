@@ -47,7 +47,7 @@
 <ol>
   <li>Solo se aceptan versiones <b>firmadas</b> con la clave de publicación de WatchZit.</li>
   <li>El asistente con permisos de root hace una copia de la base de datos y del programa, instala el paquete nuevo y comprueba que la consola arranca. Necesita espacio libre en disco para la copia de seguridad y espera todo el tiempo que la nueva versión necesite para convertir una base de datos grande.</li>
-  <li>Si no arranca, vuelve por sí solo a la versión anterior. Esa versión no se vuelve a instalar automáticamente; la página lo indica, y puede instalarla allí cuando la causa esté resuelta.</li>
+  <li>Si no arranca, vuelve por sí solo a la versión anterior. Esa versión no se vuelve a instalar automáticamente; la página lo indica, y puede instalarla allí cuando la causa esté resuelta. Una actualización solo empieza si en el disco hay sitio para la base de datos una vez más, necesario para volver atrás. Si no, no se cambia nada y la página indica cuánto falta.</li>
 </ol>
 <p>El <b>Canal de actualización</b> elige qué instala la consola: <b>Versiones oficiales</b>, o <b>pruebas</b> (versiones candidatas que llegan antes de una versión oficial, para una consola de prueba). Mantenga las consolas de producción en las versiones oficiales.</p>
 <p>Las actualizaciones se pueden instalar con un clic o automáticamente a una hora elegida. Un espejo o una carpeta local pueden servir de origen (<code>WATCHZIT_UPDATE_SOURCE</code> en <code>/etc/watchzit/server.env</code>). La misma página define la zona horaria del servidor y reinicia el servicio. La consola consulta el origen de actualizaciones cada seis horas; tras un reinicio, solo cuando han pasado seis horas desde la última comprobación. No envía nada más que la solicitud de descarga.</p>

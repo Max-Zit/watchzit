@@ -153,10 +153,16 @@ func parseCOSEKey(b []byte) ([]byte, int, error) {
 		pub = ed25519.PublicKey(x)
 	case kty == 3 && alg == AlgRS256:
 		n, e := bytesOf(m, -1), bytesOf(m, -2)
-		if len(n) < 256 || len(e) == 0 || len(e) > 4 {
+		// 2048 to 4096 bits: every sign-in with the key costs time that
+		// grows with its size
+		if len(n) < 256 || len(n) > 512 || n[0] == 0 || len(e) == 0 || len(e) > 4 {
 			return nil, 0, errors.New("unsupported RSA key")
 		}
-		pub = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
+		k := &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
+		if k.N.BitLen() < 2048 || k.N.Bit(0) == 0 || k.E < 3 || k.E%2 == 0 {
+			return nil, 0, errors.New("unsupported RSA key")
+		}
+		pub = k
 	default:
 		return nil, 0, errors.New("unsupported key type")
 	}

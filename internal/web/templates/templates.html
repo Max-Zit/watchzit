@@ -1,6 +1,7 @@
 {{template "app" .}}
 {{define "content"}}
 <h1>{{.T "Templates"}}</h1>
+{{template "devicetabs" .}}
 <p class="muted">{{.T "A template is a set of checks for a kind of device, for example a Linux server, a MikroTik router or a printer. Apply it to a device, a group or all devices of its kinds; with Apply to new devices by itself, every new device of those kinds gets its checks when it is added."}}</p>
 <section class="panel">
   {{if .Data.Templates}}<div class="table-wrap"><table>

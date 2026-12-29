@@ -1,6 +1,7 @@
 {{template "app" .}}
 {{define "content"}}
 <h1>{{.T "Maps"}}</h1>
+{{template "maptabs" .}}
 <section class="panel">
   {{if .Data.Maps}}
   <div class="mapcards">{{range .Data.Maps}}

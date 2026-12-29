@@ -1,8 +1,10 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -24,6 +26,7 @@ const notifyPart = 50
 const (
 	noticeRead  = 2000             // events of a queue looked at in one go
 	noticeEnd   = 24 * time.Hour   // older ones are not sent any more
+	noticeAgain = 15 * time.Minute // between the tries after those of NotifyRetry
 	noticePause = 15 * time.Second // before the queue is read again after a database error
 )
 
@@ -105,7 +108,7 @@ func (s *Server) sendQueue(channel int64) {
 				s.out.mu.Unlock()
 			}
 		}()
-		q := &sending{channel: channel, tries: map[int64]try{}}
+		q := &sending{channel: channel, tries: map[int64]try{}, got: toldTo{}}
 		stopped := false
 		for {
 			if life.Err() != nil && len(q.sent) == 0 { // what is left is sent after the next start
@@ -146,6 +149,7 @@ type sending struct {
 	channel int64
 	tries   map[int64]try // by event, only those that failed
 	sent    []int64       // went out, but the database does not know it yet
+	got     toldTo        // who has them already (SMS, email)
 }
 
 type try struct {
@@ -156,7 +160,8 @@ type try struct {
 // sendNext does the next step for a queue: it sends one part, or says how
 // long to wait before the next step. left is false when nothing waits.
 //
-// A failed event is tried again after each pause of NotifyRetry. A new
+// A failed event is tried again after each pause of NotifyRetry, and one
+// about a problem then every noticeAgain until noticeEnd. A new
 // event does not wait for that: it is tried at once, behind the older ones
 // (their count of tries stays), so a channel that works again is told
 // without delay.
@@ -170,6 +175,9 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 	if len(q.sent) > 0 { // before anything else: it must not go out twice
 		if err := s.store.NoticesSent(ctx, q.sent, s.now()); err != nil {
 			return failed(err)
+		}
+		for _, id := range q.sent {
+			delete(q.got, id)
 		}
 		q.sent = nil
 		return 0, true // (the server may stop now)
@@ -191,6 +199,9 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 	}
 	if err := s.store.DropNotices(ctx, drop); err != nil {
 		return failed(err)
+	}
+	for _, id := range drop {
+		delete(q.got, id)
 	}
 	if len(list) == 0 {
 		return 0, true
@@ -217,7 +228,7 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 	}
 	part := list[:min(len(list), notifyPart)]
 	var evs []notifyEvent
-	var ids []int64
+	var ids, readable []int64
 	for _, x := range part {
 		ids = append(ids, x.ID)
 		var e notifyEvent
@@ -228,16 +239,34 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 		if n.ConsoleURL != "" {
 			e.URL = n.ConsoleURL + "/devices/" + strconv.FormatInt(e.DeviceID, 10)
 		}
-		evs = append(evs, e)
+		evs, readable = append(evs, e), append(readable, x.ID)
+	}
+	if k := fitting(c.Kind, orDefault(n.Lang, "en"), evs); k < len(evs) {
+		evs, readable = evs[:k], readable[:k]
+		ids = ids[:slices.Index(ids, readable[k-1])+1]
 	}
 	if len(evs) > 0 {
 		dctx, done := context.WithTimeout(context.Background(), 60*time.Second)
-		err = s.deliver(dctx, c, n, evs)
+		switch c.Kind {
+		case store.ChannelTwilio:
+			var target, secret string
+			if target, secret, err = s.channelKeys(c); err == nil {
+				err = s.deliverSMS(dctx, target, secret, orDefault(n.Lang, "en"), evs, q.got, readable)
+			}
+		case store.ChannelEmail:
+			var to []string
+			if to, err = parseRecipients(c.Target); err == nil {
+				err = s.deliverMail(dctx, n, orDefault(n.Lang, "en"), to, evs, q.got, readable)
+			}
+		default:
+			err = s.deliver(dctx, c, n, evs)
+		}
 		done()
 	}
 	rctx, done := context.WithTimeout(context.Background(), 10*time.Second)
 	defer done()
-	_ = s.store.ChannelResult(rctx, c.ID, s.now(), err)
+	_ = s.store.ChannelResult(rctx, c.ID, s.now(), err) // (also that some recipients were refused)
+	err = wentOut(err)
 	if err == nil {
 		q.sent = ids // recorded by the next step
 		return 0, true
@@ -249,19 +278,30 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 	}
 	// the channel failed for all that is due, not only for this part
 	var over []int64
-	most := 0
+	most, waits := 0, 0
 	for _, x := range list {
 		t := q.tries[x.ID]
 		if t.next.After(now) {
 			continue
 		}
-		if t.n++; t.n > len(retry) {
+		if t.n++; t.n > len(retry) && x.ProblemID != 0 && s.NotifyRetry == nil || t.n > len(retry) && x.ProblemID != 0 && s.NotifyAgain > 0 {
+			// about a real problem (the internet line may be down): slower,
+			// until it is a day old
+			if t.n == len(retry)+1 {
+				waits++
+			}
+			t.next = time.Now().Add(cmp.Or(s.NotifyAgain, noticeAgain))
+		} else if t.n > len(retry) {
 			over, most = append(over, x.ID), max(most, t.n)
 			t.next = time.Now().Add(noticePause) // should the database not answer below
 		} else {
 			t.next = time.Now().Add(retry[t.n-1])
 		}
 		q.tries[x.ID] = t
+	}
+	if waits > 0 {
+		_ = s.store.Audit(rctx, "-", "server", "notify.failed", "channel:"+strconv.FormatInt(c.ID, 10),
+			"notification to "+c.Name+" failed "+strconv.Itoa(len(retry)+1)+" times and is tried on for a day: "+err.Error())
 	}
 	if len(over) == 0 {
 		s.log.Warn("notification failed, trying again", "channel", c.Name, "err", err)
@@ -273,6 +313,7 @@ func (s *Server) sendNext(q *sending) (wait time.Duration, left bool) {
 	}
 	for _, id := range over {
 		delete(q.tries, id)
+		delete(q.got, id)
 	}
 	_ = s.store.Audit(rctx, "-", "server", "notify.failed", "channel:"+strconv.FormatInt(c.ID, 10),
 		"notification to "+c.Name+" failed "+strconv.Itoa(most)+" times: "+err.Error())

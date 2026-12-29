@@ -18,7 +18,7 @@ import (
 )
 
 // readEvents asks wevtutil for critical and error events of the System and
-// Application logs since a time.
+// Application logs since a time (the newest, when there are many).
 func readEvents(ctx context.Context, since time.Time) ([]proto.Event, error) {
 	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "wevtutil.exe")
 	q := "*[System[(Level=1 or Level=2) and TimeCreated[@SystemTime>='" + since.UTC().Format("2006-01-02T15:04:05.000Z") + "']]]"
@@ -26,7 +26,7 @@ func readEvents(ctx context.Context, since time.Time) ([]proto.Event, error) {
 	var errs []error
 	for _, log := range []string{"System", "Application"} {
 		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		out, err := exec.CommandContext(cctx, exe, "qe", log, "/q:"+q, "/f:RenderedXml", "/c:200").Output() // #nosec G204 G702 -- fixed program; the query holds only a formatted time
+		out, err := exec.CommandContext(cctx, exe, "qe", log, "/q:"+q, "/f:RenderedXml", "/c:200", "/rd:true").Output() // #nosec G204 G702 -- fixed program; the query holds only a formatted time
 		cancel()
 		if err != nil {
 			errs = append(errs, err)

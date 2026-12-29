@@ -90,6 +90,7 @@ func main() {
 		return
 	}
 	migrate()
+	removeOldSecrets(os.TempDir(), time.Now())
 	logw := openLog()
 	logf := func(format string, a ...any) {
 		fmt.Fprintf(logw, "%s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, a...))
@@ -106,7 +107,7 @@ func main() {
 			os.Exit(1)
 		}
 		logf("installed %s", version)
-		ui.info(appName, "The MaxZit Launcher is installed for your Windows user.\n\nWatchZit: open the Launcher page of the console and click Pair this computer.\nPassZit: click Pair with the MaxZit Launcher in the extension's menu.")
+		ui.info(appName, "The MaxZit Launcher is installed for your Windows user.\n\nWatchZit: in the console open My account, then Set up the Launcher, and click Pair this computer.\nPassZit: click Pair with the MaxZit Launcher in the extension's menu.")
 	case args[0] == "--after-install": // the MSI put the files in place
 		if self, err := os.Executable(); err == nil {
 			_ = registry.DeleteKey(registry.CURRENT_USER, uninstallKey) // the MSI has its own entry in Apps

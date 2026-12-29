@@ -85,3 +85,35 @@ func TestOSUpdates(t *testing.T) {
 		t.Fatalf("reboot: %+v", r)
 	}
 }
+
+// An SSH server that does not start with the new port (another program has
+// it) gets the old one back.
+func TestSSHPortTaken(t *testing.T) {
+	h, fs := newHelper(t)
+	_ = os.WriteFile(filepath.Join(h.Root, ApplianceMarker), nil, 0o644)
+	if r := h.submit(t, Request{Action: ActionSSH, SSH: &SSHConfig{Enabled: true, Port: 2222}}); r.Status != "done" {
+		t.Fatalf("%+v", r)
+	}
+	started := 0
+	h.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == "systemctl" && args[0] == "restart" {
+			if ReadSSH(h.Root).Port == 2300 {
+				return nil, errors.New("exit status 1")
+			}
+			started++
+		}
+		return fs.run(ctx, name, args...)
+	}
+	if r := h.submit(t, Request{Action: ActionSSH, SSH: &SSHConfig{Enabled: true, Port: 2300}}); r.Status != "failed" || !strings.Contains(r.Message, "previous setting is back") {
+		t.Fatalf("%+v", r)
+	}
+	if ReadSSH(h.Root).Port != 2222 || started != 1 {
+		t.Fatalf("port %d, started %d times", ReadSSH(h.Root).Port, started)
+	}
+	if err := WriteServerInfo(h.DataDir, ServerInfo{Version: "1", MgmtListen: "0.0.0.0:9443"}); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.submit(t, Request{Action: ActionSSH, SSH: &SSHConfig{Enabled: true, Port: 9443}}); r.Status != "failed" || !strings.Contains(r.Message, "used by the console") {
+		t.Fatalf("the console's port: %+v", r)
+	}
+}

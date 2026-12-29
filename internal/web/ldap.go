@@ -252,7 +252,12 @@ func (s *Server) ldapSignIn(ctx context.Context, username, password string) (u *
 		return nil, true, err
 	}
 	u, err = s.store.UpsertDirectoryUser(ctx, store.DirectoryUser{Source: store.SourceLDAP, Username: a.Username, DisplayName: a.DisplayName, Email: a.Email, Role: role})
-	if err != nil {
+	switch {
+	case errors.Is(err, store.ErrOtherSource):
+		return nil, true, uiErrf("The user %s exists in WatchZit with another sign-in method.", a.Username)
+	case err != nil && store.ValidUsername(a.Username) != nil:
+		return nil, true, uiErr(store.ValidUsername(a.Username).Error())
+	case err != nil:
 		return nil, true, err
 	}
 	if u.Disabled {

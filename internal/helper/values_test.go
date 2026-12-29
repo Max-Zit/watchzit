@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Without a request the helper does nothing and says nothing.
@@ -102,9 +103,17 @@ func TestNetworkUndone(t *testing.T) {
 	h, fs := newHelper(t)
 	_ = os.WriteFile(filepath.Join(h.Root, ApplianceMarker), nil, 0o644)
 	bad := false
+	lease := "10.0.0.77/24"
+	netStep = time.Millisecond
+	t.Cleanup(func() { netStep = 2 * time.Second })
 	h.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		_, _ = fs.run(ctx, name, args...)
 		switch {
+		case name == "ip" && args[0] == "-4":
+			if lease == "" {
+				return nil, nil
+			}
+			return []byte("2: ens3    inet " + lease + " brd 10.0.0.255 scope global dynamic ens3\n"), nil
 		case name == "ip" && args[1] == "route":
 			return []byte(`[]`), nil
 		case name == "ip":
@@ -136,6 +145,20 @@ func TestNetworkUndone(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(file); string(b) != string(before) {
 		t.Fatalf("not taken back:\n%s", b)
+	}
+	// a static address works, then DHCP without a server is taken back and
+	// the name is not changed
+	bad = false
+	if r := h.submit(t, Request{Action: ActionNetwork, Network: &NetworkConfig{Address: "10.0.0.2/24", Gateway: "10.0.0.1", DNS: []string{"10.0.0.1"}}}); r.Status != "done" {
+		t.Fatalf("%+v", r)
+	}
+	before, _ = os.ReadFile(file)
+	lease = ""
+	if r := h.submit(t, Request{Action: ActionNetwork, Network: &NetworkConfig{DHCP: true, Hostname: "newname"}}); r.Status != "failed" || !strings.Contains(r.Message, "DHCP") {
+		t.Fatalf("no lease: %+v", r)
+	}
+	if b, _ := os.ReadFile(file); string(b) != string(before) || fs.ran("newname") {
+		t.Fatalf("not taken back:\n%s\n%v", b, fs.cmds)
 	}
 }
 

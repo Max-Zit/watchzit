@@ -892,7 +892,7 @@ func (s *Server) showGroups(w http.ResponseWriter, r *http.Request, status int, 
 		s.serverError(w, r, err)
 		return
 	}
-	p := &Page{Title: "Groups", Nav: "groups", Data: &groupsData{Groups: gs, Name: name}}
+	p := &Page{Title: "Groups", Nav: "devices", Data: &groupsData{Groups: gs, Name: name}}
 	if errMsg != "" {
 		p.Error = translate(s.lang(r, userFrom(r)), errMsg)
 	}
@@ -921,7 +921,10 @@ func (s *Server) handleGroupUpdate(w http.ResponseWriter, r *http.Request) {
 		s.redirectErr(w, r, "/groups", storeErr(err))
 		return
 	}
-	sla, _ := strconv.ParseFloat(strings.Replace(strings.TrimSpace(r.FormValue("sla")), ",", ".", 1), 64)
+	sla := 0.0
+	if v := r.FormValue("sla"); strings.TrimSpace(v) != "" {
+		sla = number(v)
+	}
 	if err := s.store.SetGroupSLA(r.Context(), id, sla); err != nil {
 		s.redirectErr(w, r, "/groups", storeErr(err))
 		return

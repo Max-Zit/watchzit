@@ -19,7 +19,11 @@ import (
 // round trip. A server that is not synchronised itself (stratum 16 or the
 // alarm leap indicator) counts as down.
 func NTP(ctx context.Context, p store.CheckParams, t Target) Result {
-	r, err := QueryNTP(ctx, netip.AddrPortFrom(t.Addr, uint16(p.Port)), time.Now) // #nosec G115 -- port is 1–65535
+	addr := netip.AddrPortFrom(t.Addr, uint16(p.Port)) // #nosec G115 -- port is 1–65535
+	r, err := QueryNTP(firstHalf(ctx), addr, time.Now)
+	if errors.Is(err, errNoNTP) && ctx.Err() == nil { // one lost packet is no server that is down
+		r, err = QueryNTP(ctx, addr, time.Now)
+	}
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -66,6 +70,8 @@ func ntpTime(b []byte) (time.Time, bool) {
 	return t, true
 }
 
+var errNoNTP = errors.New("no answer from the NTP server (UDP port, firewall)")
+
 // QueryNTP sends one client request; the transmit time stamp is random
 // (the answer must echo it) and the times are taken from now.
 func QueryNTP(ctx context.Context, addr netip.AddrPort, now func() time.Time) (NTPReading, error) {
@@ -96,7 +102,7 @@ func QueryNTP(ctx context.Context, addr netip.AddrPort, now func() time.Time) (N
 		if err != nil {
 			var ne net.Error
 			if errors.As(err, &ne) && ne.Timeout() {
-				return NTPReading{}, errors.New("no answer from the NTP server (UDP port, firewall)")
+				return NTPReading{}, errNoNTP
 			}
 			return NTPReading{}, errors.New(shortErr(err))
 		}

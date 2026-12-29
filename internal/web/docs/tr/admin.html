@@ -47,7 +47,7 @@
 <ol>
   <li>Yalnızca WatchZit sürüm anahtarıyla <b>imzalı</b> sürümler kabul edilir.</li>
   <li>Root yardımcısı veritabanını ve programı yedekler, yeni paketi kurar ve konsolun başladığını denetler. Yedek için boş disk alanı gerekir ve yeni sürümün büyük bir veritabanını dönüştürmesi ne kadar sürerse o kadar bekler.</li>
-  <li>Başlamazsa kendiliğinden eski sürüme geri döner. O sürüm bir daha otomatik olarak kurulmaz; sayfa bunu belirtir ve neden ortadan kalkınca oradan kurabilirsiniz.</li>
+  <li>Başlamazsa kendiliğinden eski sürüme geri döner. O sürüm bir daha otomatik olarak kurulmaz; sayfa bunu belirtir ve neden ortadan kalkınca oradan kurabilirsiniz. Güncelleme yalnızca diskte veritabanı için bir kez daha yer varsa başlar; geri dönüş için bu gerekir. Yoksa hiçbir şey değiştirilmez ve sayfa ne kadar eksik olduğunu söyler.</li>
 </ol>
 <p><b>Güncelleme kanalı</b> konsolun neyi kuracağını seçer: <b>resmi sürümler</b> veya <b>test</b> — bir test konsolu için, resmi bir sürümden önce gelen sürüm adayları. Üretim konsollarını resmi sürümlerde tutun.</p>
 <p>Güncellemeler bir tıklamayla veya seçilen bir saatte otomatik olarak kurulabilir. Kaynak bir ayna veya yerel bir klasör olabilir (<code>/etc/watchzit/server.env</code> içinde <code>WATCHZIT_UPDATE_SOURCE</code>). Aynı sayfa sunucunun saat dilimini ayarlar ve hizmeti yeniden başlatır. Konsol güncelleme kaynağına altı saatte bir sorar; yeniden başlatmadan sonra yalnızca son denetimden bu yana altı saat geçtiyse. İndirme isteğinden başka bir şey göndermez.</p>

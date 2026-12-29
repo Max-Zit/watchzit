@@ -91,8 +91,11 @@ func run(args []string) error {
 			return fmt.Errorf("already enrolled with %s as %q; use --force to enroll again", c.ServerURL, c.Device)
 		}
 		if *force {
-			// a new enrollment starts with a new key
-			_ = agent.Forget(*dir)
+			// a new enrollment starts with a new key; the one from before
+			// comes back when it does not work
+			if err := agent.SetEnrollmentAside(*dir); err != nil {
+				return err
+			}
 		}
 		c, err := agent.Enroll(ctx, *dir, d)
 		var refused *agent.RefusedError
@@ -105,6 +108,9 @@ func run(args []string) error {
 			return nil
 		}
 		if err != nil {
+			if *force && agent.RestoreEnrollment(*dir) {
+				return fmt.Errorf("%w (the enrollment from before stays)", err)
+			}
 			return err
 		}
 		fmt.Printf("Enrolled as device %q (#%d).\n", c.Device, c.DeviceID)
@@ -169,6 +175,9 @@ func runAgent(ctx context.Context, dir string, log *slog.Logger) error {
 				break
 			}
 			log.Warn("pending enrollment failed", "err", err)
+		} else if agent.RestoreEnrollment(dir) { // a new enrollment was cut off
+			log.Warn("the enrollment from before is back")
+			continue
 		} else {
 			log.Warn("not enrolled yet; waiting", "dir", dir)
 		}

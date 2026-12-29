@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -196,11 +197,24 @@ func (s *Server) showTriggers(w http.ResponseWriter, r *http.Request, status int
 	s.render(w, r, status, "triggers", p)
 }
 
+// number reads a number people type, with a comma or a point for the
+// decimals and maybe a % behind it; NaN when it is none.
+func number(s string) float64 {
+	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "%"))
+	f, err := strconv.ParseFloat(strings.Replace(s, ",", ".", 1), 64)
+	if err != nil || math.IsInf(f, 0) {
+		return math.NaN()
+	}
+	return f
+}
+
 func triggerInput(r *http.Request) (store.TriggerInput, string) {
 	_ = r.ParseForm()
 	in := store.TriggerInput{Name: r.FormValue("name"), Kind: r.FormValue("kind"), Metric: r.FormValue("metric"), Op: r.FormValue("op"),
 		Severity: r.FormValue("severity"), Enabled: r.FormValue("enabled") == "1"}
-	in.Threshold, _ = strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(r.FormValue("threshold")), ",", "."), 64)
+	if in.Threshold = 0; in.Kind == store.TriggerMetric || in.Kind == store.TriggerForecast {
+		in.Threshold = number(r.FormValue("threshold"))
+	}
 	forMin := strings.ReplaceAll(strings.TrimSpace(r.FormValue("for")), ",", ".")
 	if m, err := strconv.ParseFloat(forMin, 64); err == nil && m >= 0 && m <= 1440 {
 		in.ForS = int(m * 60)

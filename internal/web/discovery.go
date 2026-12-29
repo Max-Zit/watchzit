@@ -381,7 +381,7 @@ func (s *Server) handleDiscoveryHosts(w http.ResponseWriter, r *http.Request) {
 	}
 	added, failed := 0, []string{}
 	for _, h := range hosts {
-		if !want[h.Address.String()] {
+		if !want[h.Key()] {
 			continue
 		}
 		in := store.DeviceInput{Name: h.Name, Address: h.Address.String(), Kind: h.Kind, GroupID: group, SNMP: h.SNMP}

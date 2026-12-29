@@ -184,6 +184,15 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 });
 
+// A menu longer than the window: the entry of this page is in view.
+document.addEventListener("DOMContentLoaded", function () {
+  "use strict";
+  var side = document.getElementById("side"), on = side && side.querySelector("nav a.on");
+  if (on && on.offsetTop + on.offsetHeight > side.clientHeight) {
+    side.scrollTop = on.offsetTop + on.offsetHeight - side.clientHeight + 40;
+  }
+});
+
 // Forms that wait for a long answer (scripts): show that the page is working.
 document.addEventListener("submit", function (ev) {
   "use strict";

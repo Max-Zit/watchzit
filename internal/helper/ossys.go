@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -86,7 +87,13 @@ func (h *Helper) ssh(ctx context.Context, req Request, res Result) Result {
 	if err := c.Validate(); err != nil {
 		return fail(err)
 	}
+	if info, err := h.serverInfo(); err == nil {
+		if _, p, err := net.SplitHostPort(info.MgmtListen); err == nil && p == strconv.Itoa(c.Port) {
+			return fail(fmt.Errorf("port %d is used by the console", c.Port))
+		}
+	}
 	unit := h.sshUnit(ctx)
+	was := h.sshRunning(ctx)
 	path := h.path(SSHPortFile)
 	old, oldErr := os.ReadFile(path) // #nosec G304 -- fixed path
 	restore := func() {
@@ -128,7 +135,15 @@ func (h *Helper) ssh(ctx context.Context, req Request, res Result) Result {
 	// After repeated failures systemd refuses restarts for a while.
 	_, _ = h.Run(ctx, "systemctl", "reset-failed", unit+".service")
 	if _, err := h.Run(ctx, "systemctl", "restart", unit+".service"); err != nil {
-		return fail(err)
+		// (another program has the port): as it was before
+		restore()
+		_, _ = h.Run(ctx, "systemctl", "reset-failed", unit+".service")
+		if was {
+			_, _ = h.Run(ctx, "systemctl", "restart", unit+".service")
+		} else {
+			_, _ = h.Run(ctx, "systemctl", "disable", "--now", unit+".service")
+		}
+		return fail(fmt.Errorf("the SSH server did not start on port %d, the previous setting is back: %v", c.Port, err))
 	}
 	res.Status, res.Message = "done", fmt.Sprintf("SSH on port %d", c.Port)
 	h.writeOSStatus(ctx, nil)

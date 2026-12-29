@@ -47,7 +47,7 @@
 <ol>
   <li>Only releases <b>signed</b> with the WatchZit release key are accepted.</li>
   <li>The root helper backs up the database and the program, installs the new package and checks that the console starts. It needs free disk space for the backup and waits as long as the new version needs to convert a large database.</li>
-  <li>If it does not, it goes back to the old version by itself. That version is not installed automatically again; the page says so, and you can install it there once the cause is gone.</li>
+  <li>If it does not, it goes back to the old version by itself. That version is not installed automatically again; the page says so, and you can install it there once the cause is gone. An update begins only when the disk has room for the database once more, which going back needs. Otherwise nothing is changed and the page says how much is missing.</li>
 </ol>
 <p>The <b>update channel</b> chooses what the console installs: <b>official releases</b>, or <b>testing</b> — release candidates that come before an official release, for a test console. Keep production consoles on official releases.</p>
 <p>Updates can be installed by a click or automatically in a chosen hour. A mirror or a local folder can be the source (<code>WATCHZIT_UPDATE_SOURCE</code> in <code>/etc/watchzit/server.env</code>). The same page sets the server's time zone and restarts the service. The console asks the update source every six hours; after a restart only once six hours have passed since the last check. It sends nothing but the download request.</p>

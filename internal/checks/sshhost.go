@@ -21,7 +21,10 @@ import (
 // sshScript is the one command a Linux check runs: it only reads files
 // under /proc and the output of df and uname. Sections are split by @@.
 const sshScript = `LC_ALL=C; export LC_ALL; cat /proc/uptime; echo @@; cat /proc/loadavg; echo @@; cat /proc/meminfo; echo @@; ` +
-	`head -n 1 /proc/stat; sleep 1; head -n 1 /proc/stat; echo @@; df -P -k 2>/dev/null; echo @@; uname -sr; ` +
+	`head -n 1 /proc/stat; sleep 1; head -n 1 /proc/stat; echo @@; ` +
+	// only local ones: df waits for ever for a file server that is gone
+	// (a df without -l prints nothing with it)
+	`d=$(df -P -k -l 2>/dev/null); [ -n "$d" ] || d=$(df -P -k 2>/dev/null); echo "$d"; echo @@; uname -sr; ` +
 	`grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null`
 
 // SSHHost reads processor, memory, swap, load, the fullest file system and

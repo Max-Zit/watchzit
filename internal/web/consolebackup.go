@@ -104,7 +104,7 @@ func (s *Server) RunConsoleBackups(ctx context.Context) {
 	if !b.Enabled || now.Before(due) || b.SetAt.After(due.Add(time.Hour)) {
 		return
 	}
-	if last := b.LastRun.Local(); last.Year() == now.Year() && last.YearDay() == now.YearDay() {
+	if !b.LastRun.Before(due) { // (one made by hand before the hour does not count)
 		return
 	}
 	s.startBackup("system")

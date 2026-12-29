@@ -28,10 +28,13 @@ func (s *Store) SetCollector(ctx context.Context, deviceID int64, on bool) error
 	}
 	if !on {
 		// its devices, backups and discovery ranges go back to the console
+		if _, err := tx.Exec(ctx, `DELETE FROM discovery_ranges r WHERE collector_id=$1 AND EXISTS (SELECT 1 FROM discovery_ranges o WHERE o.cidr=r.cidr AND o.collector_id IS NULL)`, deviceID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE discovery_ranges SET collector_id=NULL WHERE collector_id=$1`, deviceID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE discovered_hosts SET collector_id=NULL WHERE collector_id=$1`, deviceID); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM discovered_hosts WHERE collector_id=$1`, deviceID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE devices SET collector_id=NULL WHERE collector_id=$1`, deviceID); err != nil {

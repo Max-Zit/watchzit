@@ -97,16 +97,71 @@ func EnrollPending(ctx context.Context, dir string) (c *Config, ok bool, err err
 	var refused *RefusedError
 	if errors.As(err, &refused) && refused.Code {
 		_ = os.Remove(filepath.Join(dir, pendingFile))
+		if RestoreEnrollment(dir) {
+			return nil, true, fmt.Errorf("%w; the enrollment from before stays", err)
+		}
 		return nil, true, fmt.Errorf("%w; enroll this computer again with a new code from the console", err)
 	}
 	return c, true, err
+}
+
+// enrollFiles are an enrollment; with aside they wait while a new one is
+// tried.
+var enrollFiles = []string{configFile, keyFile}
+
+const aside = ".before"
+
+// SetEnrollmentAside makes room for a new enrollment with a new key. The
+// one from before comes back (RestoreEnrollment) when the server refuses
+// the new one; Enroll removes it when the new one works.
+func SetEnrollmentAside(dir string) error {
+	if _, err := LoadConfig(dir); err != nil {
+		// nothing that works: an earlier one may still wait aside
+		for _, f := range append([]string{pendingFile}, enrollFiles...) {
+			_ = os.Remove(filepath.Join(dir, f))
+		}
+		markEnrolled(false)
+		return nil
+	}
+	// the configuration first: cut off in between, there is none beside
+	// another key, and the agent brings it back at its next start
+	for _, f := range enrollFiles {
+		if err := os.Rename(filepath.Join(dir, f), filepath.Join(dir, f+aside)); err != nil {
+			RestoreEnrollment(dir)
+			return err
+		}
+	}
+	_ = os.Remove(filepath.Join(dir, pendingFile))
+	markEnrolled(false)
+	return nil
+}
+
+// RestoreEnrollment brings back what SetEnrollmentAside put aside, if a new
+// enrollment did not take its place.
+func RestoreEnrollment(dir string) bool {
+	if _, err := os.Lstat(filepath.Join(dir, configFile)); err == nil {
+		return false
+	}
+	if _, err := os.Lstat(filepath.Join(dir, configFile+aside)); err != nil {
+		return false
+	}
+	for _, f := range []string{keyFile, configFile} { // (the other way round)
+		if _, err := os.Lstat(filepath.Join(dir, f+aside)); err == nil {
+			_ = os.Rename(filepath.Join(dir, f+aside), filepath.Join(dir, f))
+		}
+	}
+	if _, err := LoadConfig(dir); err != nil {
+		return false
+	}
+	markEnrolled(true)
+	return true
 }
 
 // Forget removes the enrollment (uninstall): configuration, key and a
 // pending enrollment. The log stays.
 func Forget(dir string) error {
 	var errs []error
-	for _, f := range []string{configFile, keyFile, pendingFile} {
+	for _, f := range append([]string{configFile + aside, keyFile + aside, pendingFile}, enrollFiles...) {
 		if err := os.Remove(filepath.Join(dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
@@ -238,6 +293,9 @@ func Enroll(ctx context.Context, dir string, d EnrollData) (*Config, error) {
 		return nil, err
 	}
 	_ = os.Remove(filepath.Join(dir, pendingFile))
+	for _, f := range enrollFiles {
+		_ = os.Remove(filepath.Join(dir, f+aside))
+	}
 	markEnrolled(true)
 	return c, nil
 }

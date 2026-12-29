@@ -2,7 +2,7 @@
 <p class="lead">在设备页面或地图的侧面板中，您可以用合适的程序打开设备：其 Web 界面、SSH、远程桌面、WinBox、VNC 或您自己的工具。</p>
 
 <h2 id="launcher">MaxZit Launcher</h2>
-<p>浏览器无法启动程序，因此由一个小型 Windows 程序来完成：<b>MaxZit Launcher</b>。在<a href="/launcher">Launcher</a> 页面为每台计算机安装一次——带有简短安装向导的<b>安装程序</b>（MSI）会将其连同图标添加到“应用”中，也可以在那里再次卸载——它为您的 Windows 用户安装，无需管理员权限——然后点击<b>配对此计算机</b>。Launcher 会显示服务器的指纹；它必须与页面上显示的指纹一致。</p>
+<p>浏览器无法启动程序，因此由一个小型 Windows 程序来完成：<b>MaxZit Launcher</b>。在<a href="/launcher">Launcher</a> (<a href="/account">我的帐户</a> → 设置 Launcher) 页面为每台计算机安装一次——带有简短安装向导的<b>安装程序</b>（MSI）会将其连同图标添加到“应用”中，也可以在那里再次卸载——它为您的 Windows 用户安装，无需管理员权限——然后点击<b>配对此计算机</b>。Launcher 会显示服务器的指纹；它必须与页面上显示的指纹一致。</p>
 <p>之后<b>打开方式</b>按钮即可使用。当控制台迁移到其他地址（或在别处从备份恢复）时，请再次点击<b>配对此计算机</b>：Launcher 会通过密钥识别它，并询问是否使用新地址。第一次使用时，浏览器会询问是否允许打开 Launcher；请允许。</p>
 <p>同一个 Launcher 也为 <b>PassZit</b> 服务：在 PassZit 扩展的菜单中点击<b>与 MaxZit Launcher 配对</b>，并在 Launcher 自己的窗口中确认。之后 PassZit 会使用保管库中的登录信息打开远程桌面、SSH、WinSCP、WinBox、VNC 和 Telnet——远程桌面通过一个仅存在几秒钟的 Windows 凭据，SSH 密码或密钥通过一个只有您能读取、并在启动后立即删除的文件。该 Launcher 取代了旧版 WatchZit Launcher 和 passzit-helper：安装后会接管它们的设置和配对。当 PassZit 已配对且控制台地址属于其受信任的 MaxZit 控制台之一时，WatchZit 的<b>打开方式</b>按钮会使用保管库中匹配的登录信息直接登录打开；没有 PassZit，或该设备没有登录信息时，则像以前一样打开。控制台只会告诉 PassZit 工具、地址、端口、用户名和设备名称——绝不会传递密码。<b>打开方式</b>按钮旁边的小 <b>PassZit</b> 徽章表示 PassZit 已解锁并将自动登录；<b>PassZit 已锁定</b>表示必须先解锁。如果此控制台未使用 PassZit，会显示一条小提示说明如何允许；<b>不再显示</b>会在此浏览器中隐藏它。如果您在 Windows 中为该计算机保存过密码，它会保留：PassZit 会复制它自己的密码，由远程桌面向您询问。</p>
 

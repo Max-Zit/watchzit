@@ -72,7 +72,9 @@ func (s *Server) backupWhole(ctx context.Context, b *store.DeviceBackup, whole b
 		}
 		h = cfgbackup.Hash(res.Text)
 		before := ""
-		if last != nil {
+		if last != nil && b.HostKey != "" {
+			// (without a saved host key another device may answer now: how the
+			// configurations of the one before ended says nothing)
 			before = last.Content
 		}
 		cut = (last == nil || last.Hash != h) && cfgbackup.CutShort(b.Method, res, before)

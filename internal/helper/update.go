@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -113,6 +115,9 @@ func (h *Helper) update(ctx context.Context, req Request, res Result) Result {
 			return fail("%v; nothing was changed", err)
 		}
 	}
+	if err := h.roomForRollback(ctx, env["WATCHZIT_DB"]); err != nil {
+		return fail("%v; nothing was changed", err)
+	}
 	pkg := filepath.Join(pkgDir, f.Name)
 	h.logf("downloading %s", f.Name)
 	if err := save(*f, pkg); err != nil {
@@ -123,6 +128,9 @@ func (h *Helper) update(ctx context.Context, req Request, res Result) Result {
 	h.logf("backing up the database to %s", dump)
 	if err := h.backupDB(ctx, env["WATCHZIT_DB"], dump); err != nil {
 		return fail("database backup failed, nothing was changed: %v", err)
+	}
+	if err := h.roomForRollback(ctx, env["WATCHZIT_DB"]); err != nil { // (the backup took some)
+		return fail("%v; nothing was changed", err)
 	}
 	prevBin := filepath.Join(bdir, "watchzit-server-"+installed)
 	if err := copyFile(h.path(h.Binary), prevBin, 0o700); err != nil {
@@ -136,7 +144,9 @@ func (h *Helper) update(ctx context.Context, req Request, res Result) Result {
 	ictx, icancel := context.WithTimeout(ctx, installLimit)
 	defer icancel()
 	if format == "deb" {
-		_, ierr = h.Run(ictx, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "--reinstall", "-y", "-q", "--allow-downgrades",
+		_, ierr = h.Run(ictx, "env", "DEBIAN_FRONTEND=noninteractive",
+			"NEEDRESTART_SUSPEND=1", // it would restart this helper, whose program is being replaced
+			"apt-get", "install", "--reinstall", "-y", "-q", "--allow-downgrades",
 			"-o", "DPkg::Lock::Timeout=600", pkg) // the system may be installing its own updates now
 	} else {
 		verb := "install"
@@ -174,27 +184,37 @@ func (h *Helper) update(ctx context.Context, req Request, res Result) Result {
 		restoreFn = h.Restore
 	}
 	_, _ = h.Run(ctx, "systemctl", "stop", "watchzit-server")
+	res.Message = fmt.Sprintf("the update to %s failed (%v)", req.Version, ierr)
+	h.rememberFailed(req.Version, res.Message)
+	// The database first, which can take hours: when the computer goes down
+	// meanwhile, the new program is still there with its own database, not
+	// the old one with a database it does not know.
 	rb := []string{}
-	if err := copyFile(prevBin, h.path(h.Binary), 0o755); err != nil {
-		rb = append(rb, "program: "+err.Error())
-	}
 	if err := restoreFn(ctx, env["WATCHZIT_DB"], dump); err != nil {
 		rb = append(rb, "database: "+err.Error())
 	}
+	if err := copyFile(prevBin, h.path(h.Binary), 0o755); err != nil {
+		rb = append(rb, "program: "+err.Error())
+	}
 	res.Status = "rolled-back"
-	res.Message = fmt.Sprintf("the update to %s failed (%v); version %s is running again", req.Version, ierr, installed)
+	res.Message += "; version " + installed + " is running again"
 	if len(rb) > 0 {
 		res.Status = "failed"
 		res.Message += "; the rollback was incomplete: " + strings.Join(rb, "; ")
 	}
 	// before the old version starts: it would install the same one again in
 	// its next hour for updates
-	note, _ := json.Marshal(FailedUpdate{Version: req.Version, Message: res.Message, At: time.Now().UTC()})
+	h.rememberFailed(req.Version, res.Message)
+	_, _ = h.Run(ctx, "systemctl", "start", "watchzit-server")
+	return res
+}
+
+// rememberFailed notes a version that did not work.
+func (h *Helper) rememberFailed(version, msg string) {
+	note, _ := json.Marshal(FailedUpdate{Version: version, Message: msg, At: time.Now().UTC()})
 	if err := h.writeFile(FailedFile, note); err != nil {
 		h.logf("cannot remember the failed version: %v", err)
 	}
-	_, _ = h.Run(ctx, "systemctl", "start", "watchzit-server")
-	return res
 }
 
 // Limits of the steps of an update; together they stay below
@@ -225,6 +245,79 @@ func (h *Helper) room(dir string, need uint64) error {
 		return nil
 	}
 	return fmt.Errorf("not enough free space in %s: %d MB free, %d MB needed", dir, n>>20, need>>20)
+}
+
+// roomForRollback makes sure that a failed update can be undone: the backup
+// goes back in one transaction, so until its end the database is there
+// twice. Not judged when the database is on another computer or its size or
+// place is not known.
+func (h *Helper) roomForRollback(ctx context.Context, dbURL string) error {
+	dir := h.dbFolder(dbURL)
+	if dir == "" {
+		return nil
+	}
+	sizeFn := h.dbSize
+	if h.DBSize != nil {
+		sizeFn = h.DBSize
+	}
+	size, err := sizeFn(ctx, dbURL)
+	if err != nil {
+		h.logf("the size of the database is not known: %v", err)
+		return nil
+	}
+	if err := h.room(dir, size+spareSpace); err != nil {
+		return fmt.Errorf("%v: going back to the installed version after a failed update needs room for the database once more", err)
+	}
+	return nil
+}
+
+// dbFolder is where a PostgreSQL on this computer keeps its data, "" when
+// that is not known. Of several clusters the one with the most room counts:
+// better no judgement than a wrong refusal.
+func (h *Helper) dbFolder(dbURL string) string {
+	env, err := pgEnv(dbURL)
+	if err != nil {
+		return ""
+	}
+	for _, v := range env {
+		if host, ok := strings.CutPrefix(v, "PGHOST="); ok && host != "" && host != "localhost" && !strings.HasPrefix(host, "/") {
+			if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+				return ""
+			}
+		}
+	}
+	free := freeSpace
+	if h.Free != nil {
+		free = h.Free
+	}
+	best, most := "", uint64(0)
+	for _, p := range []string{"/var/lib/postgresql/*/*/base", "/var/lib/pgsql/data/base", "/var/lib/pgsql/*/data/base"} {
+		found, _ := filepath.Glob(h.path(p))
+		for _, d := range found {
+			if n, err := free(d); err == nil && (best == "" || n > most) {
+				best, most = d, n
+			}
+		}
+	}
+	return best
+}
+
+func (h *Helper) dbSize(ctx context.Context, dbURL string) (uint64, error) {
+	env, err := pgEnv(dbURL)
+	if err != nil {
+		return 0, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	cmd, err := h.pgTool(ctx, env, "psql", "-X", "-A", "-t", "-c", "SELECT pg_database_size(current_database())")
+	if err != nil {
+		return 0, err
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, fmt.Errorf("psql: %w", err)
+	}
+	return strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
 }
 
 var spaceEvery = time.Second

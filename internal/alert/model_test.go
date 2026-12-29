@@ -125,6 +125,7 @@ func TestModelAlerts(t *testing.T) {
 			open := map[string]*prob{}
 			pend := map[string]time.Time{}
 			miss := map[string]time.Time{}
+			still := map[string]time.Time{} // when a value was last seen over the threshold
 			var started, last time.Time
 			type win struct {
 				dev      int64
@@ -137,7 +138,7 @@ func TestModelAlerts(t *testing.T) {
 				eng = New(st, quietLog)
 				eng.SetClock(clock)
 				eng.Notify = taking(st, func(e Event) { got = append(got, e.Kind+" "+e.Problem.Key) })
-				pend, miss = map[string]time.Time{}, map[string]time.Time{}
+				pend, miss, still = map[string]time.Time{}, map[string]time.Time{}, map[string]time.Time{}
 				for _, d := range devs {
 					d.wasDown, d.back = false, time.Time{}
 				}
@@ -276,9 +277,14 @@ func TestModelAlerts(t *testing.T) {
 							want[kc] = waits(d, kc, sup, c)
 						}
 						km := fmt.Sprintf("t%d:d%d:c%d", tMet, d.id, c.id)
+						// a run without the value does not start the time anew
+						if at := still[km]; !(c.st == "up" && c.has) && !at.IsZero() && now.Sub(at) < 150*time.Second {
+							seen[km] = true
+						}
 						if c.st == "up" && c.has {
 							if c.val > 50 {
 								seen[km] = true
+								still[km] = now
 								if pend[km].IsZero() {
 									pend[km] = now
 								}
@@ -315,6 +321,7 @@ func TestModelAlerts(t *testing.T) {
 				for k := range pend {
 					if !seen[k] {
 						delete(pend, k)
+						delete(still, k)
 					}
 				}
 				for k := range miss {

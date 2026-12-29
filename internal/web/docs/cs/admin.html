@@ -47,7 +47,7 @@
 <ol>
   <li>Přijímají se jen vydání <b>podepsaná</b> klíčem vydání WatchZit.</li>
   <li>Pomocník s právy roota zálohuje databázi a program, nainstaluje nový balíček a ověří, že se konzole spustí. Potřebuje volné místo na disku pro zálohu a čeká tak dlouho, jak nová verze potřebuje k převodu velké databáze.</li>
-  <li>Pokud se nespustí, sám se vrátí ke staré verzi. Tato verze se už automaticky znovu neinstaluje; stránka to uvádí a po odstranění příčiny ji tam můžete nainstalovat.</li>
+  <li>Pokud se nespustí, sám se vrátí ke staré verzi. Tato verze se už automaticky znovu neinstaluje; stránka to uvádí a po odstranění příčiny ji tam můžete nainstalovat. Aktualizace začne, jen když je na disku místo ještě jednou pro databázi, které návrat potřebuje. Jinak se nic nezmění a stránka ukáže, kolik místa chybí.</li>
 </ol>
 <p><b>Kanál aktualizací</b> určuje, co konzole instaluje: <b>Oficiální verze</b>, nebo <b>Testování</b> — kandidáty na vydání, kteří přicházejí před oficiálním vydáním, pro testovací konzoli. Produkční konzole nechte na oficiálních verzích.</p>
 <p>Aktualizace lze instalovat kliknutím nebo automaticky ve zvolenou hodinu. Zdrojem může být zrcadlo nebo místní složka (<code>WATCHZIT_UPDATE_SOURCE</code> v <code>/etc/watchzit/server.env</code>). Na stejné stránce se nastavuje časové pásmo serveru a restartuje služba. Konzole se ptá zdroje aktualizací každých šest hodin; po restartu až tehdy, když od poslední kontroly uplynulo šest hodin. Neposílá nic kromě požadavku na stažení.</p>

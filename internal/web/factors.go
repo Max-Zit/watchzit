@@ -314,11 +314,16 @@ func (s *Server) newChallenge(session, purpose string) string {
 }
 
 // checkKey checks the answer of a security key (the form field "key") and
-// returns its name; "" = refused. A challenge works once.
+// returns its name; "" = refused. A challenge works once: without one that
+// waits (expired, or a form sent twice) the answer proves nothing and is no
+// guess either, which is a uiErr.
 func (s *Server) checkKey(r *http.Request, u *store.User, session, purpose, answer string) (string, error) {
 	ch, err := webauthn.B64.DecodeString(s.pending.take(session, purpose, s.now()))
+	if err == nil && len(ch) == 0 {
+		return "", uiErr(msgTooLong)
+	}
 	var q webauthn.Assertion
-	if err != nil || len(ch) == 0 || len(answer) > 16<<10 || json.Unmarshal([]byte(answer), &q) != nil {
+	if err != nil || len(answer) > 16<<10 || json.Unmarshal([]byte(answer), &q) != nil {
 		return "", nil
 	}
 	keys, err := s.store.SecurityKeys(r.Context(), u.ID)
@@ -364,6 +369,7 @@ type factorData struct {
 	// the second step
 	Secret string
 	QR     *auth.QR
+	Again  bool // the code of the new app was wrong: only the code is asked again
 	Reg    *keyRegister
 }
 
@@ -450,7 +456,7 @@ func (s *Server) handleFactor(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) showFactor(w http.ResponseWriter, r *http.Request, status int, d *factorData, errMsg string) {
 	u, x := userFrom(r), sessionFrom(r)
-	if d.Secret == "" && d.Reg == nil {
+	if d.Secret == "" && d.Reg == nil && !d.Again {
 		k, err := s.askKey(r, u, x.Hash, waitConfirm)
 		if err != nil {
 			s.serverError(w, r, err)
@@ -503,7 +509,7 @@ func (s *Server) handleFactorConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	switch d.Do {
 	case addApp:
-		s.showNewApp(w, r, d, "", http.StatusOK)
+		s.showNewApp(w, r, d)
 	case addKey:
 		s.showNewKey(w, r, d)
 	case removeApp, removeKey:
@@ -511,16 +517,15 @@ func (s *Server) handleFactorConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// showNewApp shows the secret of a further app (a new one, or the one that
-// waits after a mistyped code).
-func (s *Server) showNewApp(w http.ResponseWriter, r *http.Request, d *factorData, errMsg string, status int) {
+// showNewApp makes and shows the secret of a further app, once and only as
+// the answer to a confirmation: afterwards an open browser alone does not
+// get to see it.
+func (s *Server) showNewApp(w http.ResponseWriter, r *http.Request, d *factorData) {
 	u, x := userFrom(r), sessionFrom(r)
-	if d.Secret == "" {
-		d.Secret = auth.NewTOTPSecret()
-		s.pending.put(x.Hash, waitApp, d.Secret, s.now())
-	}
+	d.Secret = auth.NewTOTPSecret()
+	s.pending.put(x.Hash, waitApp, d.Secret, s.now())
 	d.QR, _ = auth.QRFor(auth.TOTPURI(d.Secret, u.Username))
-	s.showFactor(w, r, status, d, errMsg)
+	s.showFactor(w, r, http.StatusOK, d, "")
 }
 
 func (s *Server) showNewKey(w http.ResponseWriter, r *http.Request, d *factorData) {
@@ -581,8 +586,8 @@ func (s *Server) handleFactorApp(w http.ResponseWriter, r *http.Request) {
 	step, ok := auth.TOTPVerify(secret, r.FormValue("code"), s.now(), 0)
 	if !ok {
 		s.pending.wrong(x.Hash, waitApp)
-		s.showNewApp(w, r, &factorData{Do: addApp, Secret: secret, Name: store.FactorName(r.FormValue("name"))},
-			"The code is wrong. Check that the time of your phone is correct and try again.", http.StatusBadRequest)
+		again := &factorData{Do: addApp, Again: true, Name: store.FactorName(r.FormValue("name"))}
+		s.showFactor(w, r, http.StatusBadRequest, again, "The code is wrong. Check that the time of your phone is correct and try again.")
 		return
 	}
 	if !s.pending.drop(x.Hash, waitApp, secret) { // two requests at once: one app
