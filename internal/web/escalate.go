@@ -56,6 +56,10 @@ func (s *Server) Escalate(ctx context.Context) error {
 		return err
 	}
 	now := s.now()
+	planned, err := s.store.PlannedTimes(ctx, now)
+	if err != nil {
+		return err
+	}
 	var list []store.Notice
 	for _, c := range esc {
 		if !c.OnDuty(now) {
@@ -72,7 +76,7 @@ func (s *Server) Escalate(ctx context.Context) error {
 			switch {
 			case last.Queued:
 				continue // still on its way
-			case !told && now.Sub(p.StartedAt) > 7*24*time.Hour:
+			case !told && newsFor(p, planned[p.ID], now) > 7*24*time.Hour:
 				continue // older problems are not news any more
 			case told && (c.RepeatMin == 0 || now.Sub(last.At) < time.Duration(c.RepeatMin)*time.Minute):
 				continue
@@ -81,4 +85,15 @@ func (s *Server) Escalate(ctx context.Context) error {
 		}
 	}
 	return s.queue(ctx, list, nil)
+}
+
+// newsFor is how long a problem could have been told: not while it was in
+// maintenance, and not before it was told to anyone (until then it was
+// suppressed).
+func newsFor(p *store.Problem, planned time.Duration, now time.Time) time.Duration {
+	d := now.Sub(p.StartedAt) - planned
+	if p.NotifiedAt != nil {
+		d = min(d, now.Sub(*p.NotifiedAt))
+	}
+	return d
 }

@@ -521,6 +521,26 @@ func (s *Store) OpenProblems(ctx context.Context) ([]*Problem, error) {
 	return s.problems(ctx, ProblemFilter{Open: true, Suppressed: true})
 }
 
+// PlannedTimes is how long each open problem was in maintenance until now.
+func (s *Store) PlannedTimes(ctx context.Context, now time.Time) (map[int64]time.Duration, error) {
+	rows, err := s.db.Query(ctx, `SELECT m.problem_id, sum(extract(epoch FROM COALESCE(m.to_at, $1) - m.from_at))::float8
+		FROM problem_planned m JOIN problems p ON p.id=m.problem_id WHERE p.resolved_at IS NULL AND m.from_at < $1 GROUP BY m.problem_id`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]time.Duration{}
+	for rows.Next() {
+		var id int64
+		var sec float64
+		if err := rows.Scan(&id, &sec); err != nil {
+			return nil, err
+		}
+		out[id] = time.Duration(sec * float64(time.Second))
+	}
+	return out, rows.Err()
+}
+
 // NewProblem is a problem the engine opens.
 type NewProblem struct {
 	Key        string
