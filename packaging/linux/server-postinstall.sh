@@ -85,7 +85,7 @@ if root_file /etc/watchzit/appliance; then
     if [ -d /run/systemd/system ]; then
         # --no-block: the unit is ordered before ssh and reloads it; waiting
         # for it here could deadlock an update the helper started.
-        systemctl --no-block start watchzit-admin-password.service watchzit-admin-password.path >/dev/null 2>&1 || true
+        systemctl --no-block restart watchzit-admin-password.service watchzit-admin-password.path >/dev/null 2>&1 || true
     fi
     if [ -d /etc/ssh/sshd_config.d ]; then
         install -m 0644 $a/sshd-watchzit.conf /etc/ssh/sshd_config.d/50-watchzit.conf

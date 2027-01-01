@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -124,6 +125,9 @@ func (s *Server) sendCollectorConfig(ctx context.Context, c *agentConn, hello bo
 	if err != nil {
 		return err
 	}
+	if err := s.keepFromOld(ctx, c, &cfg, allowed); err != nil {
+		return err
+	}
 	hash := configHash(cfg)
 	c.coll.mu.Lock()
 	defer c.coll.mu.Unlock()
@@ -137,6 +141,36 @@ func (s *Server) sendCollectorConfig(ctx context.Context, c *agentConn, hello bo
 	}
 	c.coll.hash, c.coll.allowed, c.coll.since = hash, allowed, s.now()
 	return nil
+}
+
+// keepFromOld takes out checks a collector from before 1.16 would run
+// otherwise than they are set: it does not ask a database for its
+// certificate and reads only the UniFi site "default". They are down, with
+// the reason, until the collector is updated.
+func (s *Server) keepFromOld(ctx context.Context, c *agentConn, cfg *poller.RemoteConfig, allowed map[int64]map[int32]bool) error {
+	c.hmu.Lock()
+	v := c.version
+	c.hmu.Unlock()
+	if v != "" && (!proto.ValidVersion(v) || proto.CompareVersions(v, "1.16.0") >= 0) {
+		return nil
+	}
+	var res []store.CheckResult
+	cfg.Checks = slices.DeleteFunc(cfg.Checks, func(x poller.RemoteCheck) bool {
+		p := x.Check.Params
+		if !(p.TLS && (x.Check.Type == store.CheckPostgres || x.Check.Type == store.CheckMySQL)) && p.Site == "" {
+			return false
+		}
+		delete(allowed, x.Check.ID)
+		if !x.Check.Paused && !x.Check.DevPaused {
+			res = append(res, store.CheckResult{CheckID: x.Check.ID, At: s.now(), Status: store.StatusDown, Text: "the remote collector must be updated to 1.16 for this check", Values: map[string]float64{}})
+		}
+		return true
+	})
+	if len(res) == 0 {
+		return nil
+	}
+	_, err := s.store.SaveResults(ctx, res)
+	return err
 }
 
 // collectorConfig is what a collector runs: the checks of its devices with

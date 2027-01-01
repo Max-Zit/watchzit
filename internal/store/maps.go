@@ -656,7 +656,8 @@ func (s *Store) saveMapOnce(ctx context.Context, mapID int64, in *MapLayout, per
 			inGroup[real] = true
 			nodes = append(nodes, real)
 		}
-		// one whose other members were deleted stays until a person adds one
+		// one whose other members were deleted does not keep the map from
+		// being saved; the editor leaves it out at its next save
 		if len(nodes) < 2 && (len(nodes) == 0 || !oldHA[g.ID]) || len(nodes) > 16 {
 			return nil, errors.New("a HA group has 2–16 members")
 		}

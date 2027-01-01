@@ -154,6 +154,6 @@ func TestFetchBadBytes(t *testing.T) {
 	d.Method, d.Command = Command, "show"
 	r, err := Fetch(context.Background(), d)
 	if err != nil || r.Text != "hostname r1\nbanner Zug?nge\nend\n" {
-		t.Fatalf("%q %v", r, err)
+		t.Fatalf("%+v %v", r, err)
 	}
 }

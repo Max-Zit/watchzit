@@ -18,7 +18,8 @@ func TestMaintenanceSetOverClockChange(t *testing.T) {
 	}
 	old := time.Local
 	time.Local = loc
-	defer func() { time.Local = old }()
+	// after the pool is closed: its goroutines read the time
+	t.Cleanup(func() { time.Local = old })
 	ctx := context.Background()
 	st := open(t)
 	dev, err := st.CreateDevice(ctx, store.DeviceInput{Name: "srv", Address: "10.0.0.1"})

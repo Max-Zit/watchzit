@@ -36,8 +36,9 @@ func TestEventReader(t *testing.T) {
 		t.Fatal("a failed read moved on")
 	}
 	fail, evs = false, nil
+	r.since = r.since.Add(-time.Second)
 	for i := 0; i < 150; i++ {
-		evs = append(evs, proto.Event{Time: time.Now().Add(time.Duration(i+1) * time.Millisecond), Message: "x"})
+		evs = append(evs, proto.Event{Time: r.since.Add(time.Duration(i+1) * time.Microsecond), Message: "x"})
 	}
 	if got := r.Read(context.Background()); len(got) != maxEvents {
 		t.Fatalf("%d events in one report", len(got))

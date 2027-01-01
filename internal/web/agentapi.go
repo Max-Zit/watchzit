@@ -283,6 +283,7 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 			if env.Type == proto.TypeHello {
 				// without it the agent gets no welcome: no watched
 				// services, no work as a collector, until it connects again
+				again = true
 				_ = ws.Close(websocket.StatusTryAgainLater, "the server is not ready")
 				return
 			}

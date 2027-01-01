@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -58,6 +59,13 @@ func TestHelloNotStoredClosesChannel(t *testing.T) {
 	ctx := context.Background()
 	url, _ := agentServer(t, e)
 	h := newRawAgent(t, e, url)
+	ws := h.dial()
+	h.send(ws, proto.TypeHello, proto.Hello{Protocol: proto.Version, AgentVersion: "1.16.0"})
+	h.send(ws, proto.TypeReport, proto.Report{})
+	waitFor(t, "the agent check", func() bool {
+		cs, _ := e.st.DeviceChecks(ctx, h.dev)
+		return len(cs) > 0 && cs[0].Status == store.StatusUp
+	})
 	if _, err := e.st.Pool().Exec(ctx, `ALTER TABLE devices RENAME COLUMN agent_online TO away`); err != nil {
 		t.Fatal(err)
 	}
@@ -66,9 +74,23 @@ func TestHelloNotStoredClosesChannel(t *testing.T) {
 	if _, err := e.st.Pool().Exec(ctx, `ALTER TABLE devices ADD COLUMN agent_online boolean GENERATED ALWAYS AS (false) STORED`); err != nil {
 		t.Fatal(err)
 	}
-	ws := h.dial()
+	ws = h.dial()
 	h.send(ws, proto.TypeHello, proto.Hello{Protocol: proto.Version, AgentVersion: "1.16.0", Hostname: "pc", OS: "Linux"})
 	if _, err := readType(ws, proto.TypeWelcome); websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
 		t.Fatalf("after a hello that was not stored: %v", err)
+	}
+	// it connects again at once: no "agent offline" for that
+	time.Sleep(300 * time.Millisecond)
+	cs, err := e.st.DeviceChecks(ctx, h.dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs) == 0 {
+		t.Fatal("no check")
+	}
+	for _, c := range cs {
+		if c.Status == store.StatusDown {
+			t.Errorf("%s is down: %s", c.Name, c.LastText)
+		}
 	}
 }
