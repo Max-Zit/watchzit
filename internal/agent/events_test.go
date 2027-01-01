@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,5 +60,20 @@ func TestEventFromTheFuture(t *testing.T) {
 		if got := r.Read(context.Background()); len(got) != 2 || got[0].Message != "before" || got[1].Message != "real" {
 			t.Fatalf("read %d: %+v", i, got)
 		}
+	}
+}
+
+// TestEventLengths: a full report of long messages fits into one message of
+// the channel.
+func TestEventLengths(t *testing.T) {
+	now := time.Now()
+	var evs []proto.Event
+	for range maxEvents {
+		evs = append(evs, proto.Event{Time: now, Message: strings.Repeat("\x01č", 60<<10), Source: strings.Repeat("s", 5000)})
+	}
+	r := &EventReader{since: now.Add(-time.Minute), read: func(context.Context, time.Time) ([]proto.Event, error) { return evs, nil }}
+	b, err := json.Marshal(proto.Report{Events: r.Read(context.Background())})
+	if err != nil || len(b) > proto.MaxMessageSize*3/4 {
+		t.Fatalf("%v, %d bytes", err, len(b))
 	}
 }

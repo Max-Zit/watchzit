@@ -65,6 +65,9 @@ func parseJournal(b []byte) []proto.Event {
 			src = u
 		}
 		msg := strings.TrimSpace(text("MESSAGE"))
+		if v, ok := m["MESSAGE"]; ok && v == nil {
+			msg = "(message too long)" // journalctl writes null for fields over 4096 bytes
+		}
 		if msg == "" {
 			continue
 		}

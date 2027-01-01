@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/max-zit/watchzit/internal/proto"
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Error messages of the system: Windows event logs (System, Application:
@@ -15,6 +16,14 @@ import (
 
 // maxEvents limits the messages of one report.
 const maxEvents = 100
+
+// Lengths of a message and its source: the console keeps no more. A full
+// report of long ones would be over the limit of the channel, which then
+// closes, and the same messages would close it again.
+const (
+	maxEventText   = 4000
+	maxEventSource = 100
+)
 
 // EventReader remembers how far it read.
 type EventReader struct {
@@ -42,6 +51,7 @@ func (r *EventReader) Read(ctx context.Context) []proto.Event {
 	var out []proto.Event
 	for _, e := range evs {
 		if e.Time.After(r.since) && e.Time.Before(now.Add(time.Minute)) {
+			e.Message, e.Source = textcut.Cut(e.Message, maxEventText), textcut.Cut(e.Source, maxEventSource)
 			out = append(out, e)
 		}
 	}

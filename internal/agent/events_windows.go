@@ -3,16 +3,17 @@
 package agent
 
 import (
-	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/max-zit/watchzit/internal/proto"
 )
@@ -26,13 +27,13 @@ func readEvents(ctx context.Context, since time.Time) ([]proto.Event, error) {
 	var errs []error
 	for _, log := range []string{"System", "Application"} {
 		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		out, err := exec.CommandContext(cctx, exe, "qe", log, "/q:"+q, "/f:RenderedXml", "/c:200", "/rd:true").Output() // #nosec G204 G702 -- fixed program; the query holds only a formatted time
+		out, err := exec.CommandContext(cctx, exe, "qe", log, "/q:"+q, "/f:RenderedXml", "/c:200", "/rd:true", "/uni:true").Output() // #nosec G204 G702 -- fixed program; the query holds only a formatted time
 		cancel()
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		all = append(all, parseWinEvents(out)...)
+		all = append(all, parseWinEvents(utf16Text(out))...)
 	}
 	if len(all) == 0 && len(errs) == 2 {
 		return nil, errors.Join(errs...)
@@ -55,22 +56,42 @@ type winEvent struct {
 	Message string `xml:"RenderingInfo>Message"`
 }
 
+// utf16Text decodes what wevtutil writes with /uni:true. Without it, it
+// writes the code page of the system, where the first letter like "ä" or
+// "č" ended the reading.
+func utf16Text(b []byte) string {
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(b[2*i:])
+	}
+	return strings.TrimPrefix(string(utf16.Decode(u)), "\uFEFF")
+}
+
+// reBadRef are references to characters XML does not allow; some drivers
+// write them into their messages.
+var reBadRef = regexp.MustCompile(`&#(x0*([0-8bcefBCEF]|1[0-9a-fA-F])|0*([0-8]|1[124-9]|2[0-9]|3[01]));`)
+
 // parseWinEvents reads the <Event> elements wevtutil prints one after the
-// other.
-func parseWinEvents(b []byte) []proto.Event {
-	d := xml.NewDecoder(bytes.NewReader(b)) // #nosec G709 -- the output of wevtutil on this computer, read into plain fields
+// other, each on its own: one that cannot be read hides no other.
+func parseWinEvents(s string) []proto.Event {
+	const end = "</Event>"
 	var evs []proto.Event
 	for {
-		tok, err := d.Token()
-		if err == io.EOF || err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && tok == nil {
-			break
+		i := strings.Index(s, end)
+		if i < 0 {
+			return evs
 		}
-		se, ok := tok.(xml.StartElement)
-		if !ok || se.Name.Local != "Event" {
-			continue
-		}
+		one := s[:i+len(end)]
+		s = s[i+len(end):]
+		one = reBadRef.ReplaceAllString(one, " ")
+		one = strings.Map(func(r rune) rune {
+			if r < ' ' && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF {
+				return ' '
+			}
+			return r
+		}, one)
 		var e winEvent
-		if d.DecodeElement(&e, &se) != nil {
+		if xml.Unmarshal([]byte(one), &e) != nil { // #nosec G709 -- the output of wevtutil on this computer, read into plain fields
 			continue
 		}
 		at, _ := time.Parse(time.RFC3339Nano, e.System.TimeCreated.SystemTime)
@@ -84,5 +105,4 @@ func parseWinEvents(b []byte) []proto.Event {
 		}
 		evs = append(evs, proto.Event{Time: at.UTC(), Level: lvl, Source: e.System.Provider.Name, Log: e.System.Channel, ID: e.System.EventID, Message: msg})
 	}
-	return evs
 }
