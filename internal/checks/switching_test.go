@@ -185,7 +185,7 @@ func TestCAPInterfaceOf(t *testing.T) {
 			t.Errorf("%q of %q: %v", c.ifc, c.identity, got)
 		}
 	}
-	r := parseCAPsMAN([]map[string]any{{"identity": "cap1"}, {"identity": "cap10"}},
+	r := parseCAPsMAN(context.Background(), []map[string]any{{"identity": "cap1"}, {"identity": "cap10"}},
 		[]map[string]any{{"interface": "cap1-1"}, {"interface": "cap10-1"}, {"interface": "cap10-2"}})
 	if r.APs[0].Clients != 1 || r.APs[1].Clients != 2 {
 		t.Fatalf("%+v", r.APs)

@@ -295,9 +295,9 @@ func parseForti(switches []map[string]any, links map[string]string) []store.Port
 func routerPortSecurity(ctx context.Context, p store.CheckParams, t Target) ([]store.PortSecurity, error) {
 	get := rosGetter(ctx, p, t)
 	var state, active, bridgePorts []map[string]any
-	errState := get("interface/dot1x/server/state", &state)
-	_ = get("interface/dot1x/server/active", &active)
-	errPorts := get("interface/bridge/port", &bridgePorts)
+	errState := get("interface/dot1x/server/state", rosRows(&state, "interface", "status"))
+	_ = get("interface/dot1x/server/active", rosRows(&active, "interface", "client-mac"))
+	errPorts := get("interface/bridge/port", rosRows(&bridgePorts, "interface", "learn", "disabled", "inactive"))
 	if errState != nil && errPorts != nil {
 		return nil, errState
 	}
@@ -356,23 +356,32 @@ func parseRouterPortSec(state, active, bridgePorts []map[string]any) []store.Por
 func capsmanAPs(ctx context.Context, p store.CheckParams, t Target) (*SwitchRead, error) {
 	get := rosGetter(ctx, p, t)
 	var caps, regs []map[string]any
-	err := get("interface/wifi/capsman/remote-cap", &caps)
+	capKeys := []string{"base-mac", "address", "identity", "name", "common-name", "state", "board-name", "board"}
+	err := get("interface/wifi/capsman/remote-cap", rosRows(&caps, capKeys...))
 	regPath := "interface/wifi/registration-table"
 	if err != nil {
-		if err2 := get("caps-man/remote-cap", &caps); err2 != nil {
+		if err2 := get("caps-man/remote-cap", rosRows(&caps, capKeys...)); err2 != nil {
 			return nil, fmt.Errorf("no CAPsMAN on the router (wifi or caps-man package): %v", err)
 		}
 		regPath = "caps-man/registration-table"
 	}
-	if err := get(regPath, &regs); err != nil { // not "no clients"
+	if err := get(regPath, rosRows(&regs, "interface")); err != nil { // not "no clients"
 		return nil, fmt.Errorf("the clients cannot be read: %v", err)
 	}
-	return parseCAPsMAN(caps, regs), nil
+	r := parseCAPsMAN(ctx, caps, regs)
+	return r, ctx.Err()
 }
 
-func parseCAPsMAN(caps, regs []map[string]any) *SwitchRead {
+func parseCAPsMAN(ctx context.Context, caps, regs []map[string]any) *SwitchRead {
 	r := &SwitchRead{Clients: len(regs)}
+	clients := map[string]int{} // by interface
+	for _, g := range regs {
+		clients[str(g, "interface")]++
+	}
 	for _, c := range caps {
+		if ctx.Err() != nil {
+			break
+		}
 		mac := strings.ToLower(str(c, "base-mac"))
 		addr := str(c, "address")
 		if i := strings.IndexAny(addr, "/"); i >= 0 {
@@ -391,9 +400,12 @@ func parseCAPsMAN(caps, regs []map[string]any) *SwitchRead {
 		st := strings.ToLower(str(c, "state"))
 		ap := store.WirelessAP{MAC: mac, Name: name, Model: str(c, "board-name", "board"), Address: addr,
 			Up: !strings.Contains(st, "fail") && !strings.Contains(st, "disconn") && !strings.Contains(st, "reject")}
-		for _, g := range regs {
-			if capInterfaceOf(str(g, "interface"), name) {
-				ap.Clients++
+		for ifc, n := range clients {
+			if ctx.Err() != nil {
+				break
+			}
+			if capInterfaceOf(ifc, name) {
+				ap.Clients += n
 			}
 		}
 		r.APs = append(r.APs, ap)

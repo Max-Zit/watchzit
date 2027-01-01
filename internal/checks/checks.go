@@ -568,10 +568,11 @@ func dbErr(err error, user string) string {
 func RouterOS(ctx context.Context, p store.CheckParams, t Target) Result {
 	get := rosGetter(ctx, p, t)
 	start := time.Now()
-	var res map[string]any
-	if err := get("system/resource", &res); err != nil {
+	row := rosRow{keys: []string{"cpu-load", "free-memory", "total-memory", "uptime", "version", "board-name"}}
+	if err := get("system/resource", &row); err != nil {
 		return fail("%v", err)
 	}
+	res := row.m
 	r := Result{Up: true, Values: map[string]float64{}}
 	if v, ok := num(res["cpu-load"]); ok {
 		r.Values["cpu_pct"] = v
@@ -586,16 +587,13 @@ func RouterOS(ctx context.Context, p store.CheckParams, t Target) Result {
 			r.Values["uptime_s"] = s
 		}
 	}
-	var health []map[string]any
-	if get("system/health", &health) == nil {
-		for _, h := range health {
-			if n, _ := h["name"].(string); strings.Contains(n, "temperature") {
-				if v, ok := num(h["value"]); ok {
-					r.Values["temperature"] = v
-					break
-				}
-			}
+	temp, hot := 0.0, false // the first temperature
+	if get("system/health", rosTable{[]string{"name", "value"}, func(h map[string]any) {
+		if n, _ := h["name"].(string); !hot && strings.Contains(n, "temperature") {
+			temp, hot = num(h["value"])
 		}
+	}}) == nil && hot {
+		r.Values["temperature"] = temp
 	}
 	ver, _ := res["version"].(string)
 	board, _ := res["board-name"].(string)
@@ -626,54 +624,53 @@ const maxRouterVLANs = 100000
 // or the comments. The bridge itself (the router's own port) is left out.
 func RouterOSVLANs(ctx context.Context, p store.CheckParams, t Target) ([]RouterVLAN, error) {
 	get := rosGetter(ctx, p, t)
-	var rows []map[string]any
-	if err := get("interface/bridge/vlan", &rows); err != nil {
-		return nil, err
-	}
-	var ifs []map[string]any
-	names := map[int]string{}
-	if get("interface/vlan", &ifs) == nil {
-		for _, v := range ifs {
-			if id, ok := num(v["vlan-id"]); ok && names[toInt(id)] == "" {
-				names[toInt(id)], _ = v["name"].(string)
-			}
-		}
-	}
 	var out []RouterVLAN
-	for _, r := range rows {
-		if d, _ := r["disabled"].(string); d == "true" {
-			continue
+	err := get("interface/bridge/vlan", rosTable{[]string{"disabled", "bridge", "comment", "dynamic", "vlan-ids", "current-tagged", "current-untagged"}, func(r map[string]any) {
+		if d, _ := r["disabled"].(string); d == "true" || len(out) >= maxRouterVLANs {
+			return
 		}
 		bridge, _ := r["bridge"].(string)
 		comment, _ := r["comment"].(string)
 		if dyn, _ := r["dynamic"].(string); dyn == "true" {
 			comment = "" // "added by pvid" and the like
 		}
-		for _, id := range rosIDs(fmt.Sprint(r["vlan-ids"])) {
-			if len(out) >= maxRouterVLANs {
-				return out, nil
-			}
-			name := names[id]
-			if name == "" {
-				name = comment
-			}
-			n := len(out)
-			for _, part := range []struct {
-				key    string
-				tagged bool
-			}{{"current-tagged", true}, {"current-untagged", false}} {
-				list, _ := r[part.key].(string)
-				for _, port := range strings.Split(list, ",") {
-					if len(out) >= maxRouterVLANs {
-						return out, nil
-					}
-					if port = strings.TrimSpace(port); port != "" && port != bridge {
-						out = append(out, RouterVLAN{ID: id, Name: name, Port: port, Tagged: part.tagged})
-					}
+		var ports []RouterVLAN // of the row, for each of its VLANs
+		for _, part := range []struct {
+			key    string
+			tagged bool
+		}{{"current-tagged", true}, {"current-untagged", false}} {
+			list, _ := r[part.key].(string)
+			for port := range strings.SplitSeq(list, ",") {
+				if port = strings.TrimSpace(port); port != "" && port != bridge && len(ports) < maxRouterVLANs {
+					ports = append(ports, RouterVLAN{Name: comment, Port: port, Tagged: part.tagged})
 				}
 			}
-			if len(out) == n {
-				out = append(out, RouterVLAN{ID: id, Name: name})
+		}
+		if len(ports) == 0 {
+			ports = []RouterVLAN{{Name: comment}}
+		}
+		for _, id := range rosIDs(fmt.Sprint(r["vlan-ids"])) {
+			for _, v := range ports {
+				if len(out) >= maxRouterVLANs {
+					return
+				}
+				v.ID = id
+				out = append(out, v)
+			}
+		}
+	}})
+	if err != nil {
+		return nil, err
+	}
+	names := map[int]string{}
+	if get("interface/vlan", rosTable{[]string{"vlan-id", "name"}, func(v map[string]any) {
+		if id, ok := num(v["vlan-id"]); ok && names[toInt(id)] == "" {
+			names[toInt(id)], _ = v["name"].(string)
+		}
+	}}) == nil {
+		for i := range out {
+			if n := names[out[i].ID]; n != "" {
+				out[i].Name = n
 			}
 		}
 	}
@@ -684,28 +681,11 @@ func RouterOSVLANs(ctx context.Context, p store.CheckParams, t Target) ([]Router
 // VTEPs. A router without VXLAN support answers 404 or an empty list: none.
 func RouterOSVXLANs(ctx context.Context, p store.CheckParams, t Target) ([]store.VXLAN, error) {
 	get := rosGetter(ctx, p, t)
-	var ifs []map[string]any
-	if err := get("interface/vxlan", &ifs); err != nil {
-		return nil, err
-	}
-	var vteps []map[string]any
-	remotes := map[string][]string{}
-	if get("interface/vxlan/vteps", &vteps) == nil {
-		for _, v := range vteps {
-			name, _ := v["interface"].(string)
-			if ip, _ := v["remote-ip"].(string); ip != "" {
-				remotes[name] = append(remotes[name], ip)
-			}
-		}
-	}
 	var out []store.VXLAN
-	for _, f := range ifs {
-		if d, _ := f["disabled"].(string); d == "true" {
-			continue
-		}
+	err := get("interface/vxlan", rosTable{[]string{"disabled", "vni", "name", "local-address", "port"}, func(f map[string]any) {
 		vni, ok := num(f["vni"])
-		if !ok {
-			continue
+		if d, _ := f["disabled"].(string); d == "true" || !ok {
+			return
 		}
 		x := store.VXLAN{VNI: toInt(vni)}
 		x.Name, _ = f["name"].(string)
@@ -713,8 +693,21 @@ func RouterOSVXLANs(ctx context.Context, p store.CheckParams, t Target) ([]store
 		if port, ok := num(f["port"]); ok {
 			x.Port = toInt(port)
 		}
-		x.Remotes = remotes[x.Name]
 		out = append(out, x)
+	}})
+	if err != nil {
+		return nil, err
+	}
+	remotes := map[string][]string{}
+	if get("interface/vxlan/vteps", rosTable{[]string{"interface", "remote-ip"}, func(v map[string]any) {
+		name, _ := v["interface"].(string)
+		if ip, _ := v["remote-ip"].(string); ip != "" {
+			remotes[name] = append(remotes[name], ip)
+		}
+	}}) == nil {
+		for i := range out {
+			out[i].Remotes = remotes[out[i].Name]
+		}
 	}
 	return out, nil
 }
@@ -722,7 +715,10 @@ func RouterOSVXLANs(ctx context.Context, p store.CheckParams, t Target) ([]store
 // rosIDs reads "10", "10,20" or "100-105" (at most 4094 numbers).
 func rosIDs(s string) []int {
 	var out []int
-	for _, part := range strings.Split(s, ",") {
+	for part := range strings.SplitSeq(s, ",") {
+		if len(out) >= 4094 {
+			break
+		}
 		lo, hi, isRange := strings.Cut(strings.TrimSpace(part), "-")
 		a, err := strconv.Atoi(lo)
 		if err != nil {
@@ -742,7 +738,7 @@ func rosIDs(s string) []int {
 }
 
 // rosGetter returns a function that reads a path of the RouterOS REST API
-// (e.g. "system/resource") into v.
+// (e.g. "system/resource") into v (see rosDecode).
 func rosGetter(ctx context.Context, p store.CheckParams, t Target) func(path string, v any) error {
 	scheme := "http"
 	if p.TLS {
@@ -769,7 +765,7 @@ func rosGetter(ctx context.Context, p store.CheckParams, t Target) func(path str
 		}
 		// (a router in a big network lists thousands of addresses)
 		body := &io.LimitedReader{R: resp.Body, N: 16 << 20}
-		err = json.NewDecoder(body).Decode(v)
+		err = rosDecode(ctx, json.NewDecoder(body), v)
 		if err != nil && body.N <= 0 {
 			return errors.New("the router's answer is too long")
 		}
@@ -943,21 +939,19 @@ func Lookup(doc any, path string) (float64, error) {
 // interfaces: master when it is master of any, backup when it is backup of
 // some, "" when it has none.
 func RouterOSVRRP(ctx context.Context, p store.CheckParams, t Target) (string, error) {
-	var rows []map[string]any
-	if err := rosGetter(ctx, p, t)("interface/vrrp", &rows); err != nil {
-		return "", err
-	}
 	state := ""
-	for _, r := range rows {
-		if d, _ := r["disabled"].(string); d == "true" {
-			continue
+	err := rosGetter(ctx, p, t)("interface/vrrp", rosTable{[]string{"disabled", "master", "backup"}, func(r map[string]any) {
+		if d, _ := r["disabled"].(string); d == "true" || state == store.HAMaster {
+			return
 		}
 		if m, _ := r["master"].(string); m == "true" {
-			return store.HAMaster, nil
-		}
-		if b, _ := r["backup"].(string); b == "true" {
+			state = store.HAMaster
+		} else if b, _ := r["backup"].(string); b == "true" {
 			state = store.HABackup
 		}
+	}})
+	if err != nil {
+		return "", err
 	}
 	return state, nil
 }
@@ -988,39 +982,34 @@ type RouterARP struct{ Interface, Address, MAC string }
 func RouterOSTopology(ctx context.Context, p store.CheckParams, t Target) (*RouterTopology, error) {
 	get := rosGetter(ctx, p, t)
 	out := &RouterTopology{}
-	var nb []map[string]any
-	if err := get("ip/neighbor", &nb); err != nil {
-		return nil, err
-	}
 	s := func(m map[string]any, k string) string { v, _ := m[k].(string); return v }
-	for _, n := range nb {
+	err := get("ip/neighbor", rosTable{[]string{"interface", "address", "mac-address", "identity", "interface-name"}, func(n map[string]any) {
 		// the interface may be "ether2,bridge"; the first is the port
 		ifc, _, _ := strings.Cut(s(n, "interface"), ",")
 		out.Neighbours = append(out.Neighbours, RouterNeighbour{Interface: ifc, Address: s(n, "address"), MAC: s(n, "mac-address"), Identity: s(n, "identity"), Port: s(n, "interface-name")})
+	}})
+	if err != nil {
+		return nil, err
 	}
-	var hosts []map[string]any
-	if get("interface/bridge/host", &hosts) == nil {
-		out.Hosts = []RouterHost{}
-		for _, h := range hosts {
-			if s(h, "local") == "true" || s(h, "external") == "true" {
-				continue
-			}
-			port := s(h, "on-interface")
-			if port == "" {
-				port = s(h, "interface")
-			}
-			out.Hosts = append(out.Hosts, RouterHost{Port: port, MAC: s(h, "mac-address"), VLAN: intOf(h, "vid")})
+	hosts, arp := []RouterHost{}, []RouterARP{}
+	if get("interface/bridge/host", rosTable{[]string{"local", "external", "on-interface", "interface", "mac-address", "vid"}, func(h map[string]any) {
+		if s(h, "local") == "true" || s(h, "external") == "true" {
+			return
 		}
+		port := s(h, "on-interface")
+		if port == "" {
+			port = s(h, "interface")
+		}
+		hosts = append(hosts, RouterHost{Port: port, MAC: s(h, "mac-address"), VLAN: intOf(h, "vid")})
+	}}) == nil {
+		out.Hosts = hosts
 	}
-	var arp []map[string]any
-	if get("ip/arp", &arp) == nil {
-		out.ARP = []RouterARP{}
-		for _, a := range arp {
-			if s(a, "mac-address") == "" || s(a, "invalid") == "true" {
-				continue
-			}
-			out.ARP = append(out.ARP, RouterARP{Interface: s(a, "interface"), Address: s(a, "address"), MAC: s(a, "mac-address")})
+	if get("ip/arp", rosTable{[]string{"mac-address", "invalid", "interface", "address"}, func(a map[string]any) {
+		if s(a, "mac-address") != "" && s(a, "invalid") != "true" {
+			arp = append(arp, RouterARP{Interface: s(a, "interface"), Address: s(a, "address"), MAC: s(a, "mac-address")})
 		}
+	}}) == nil {
+		out.ARP = arp
 	}
 	return out, nil
 }
