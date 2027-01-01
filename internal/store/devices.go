@@ -402,6 +402,14 @@ func (s *Store) deleteDevice(ctx context.Context, id int64) error {
 	if err := lockChecks(ctx, tx, `d.id = $1`, id); err != nil {
 		return err
 	}
+	// what it ran as a remote collector goes back to the console, without a
+	// backup collector (the collector is locked first, as in SetCollector)
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM devices WHERE id=$1 FOR UPDATE`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE devices SET collector_id=NULL, collector_backup_id=NULL WHERE collector_id=$1`, id); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `DELETE FROM devices WHERE id=$1`, id)
 	if err != nil {
 		return err
@@ -433,7 +441,18 @@ func (s *Store) RefreshDeviceStatus(ctx context.Context, id int64) error {
 // just deleted or paused. Then only another check that is down keeps the
 // device down, so it does not stay down for a check that is gone.
 func (s *Store) refreshStatus(ctx context.Context, id int64, downGone bool) error {
-	_, err := s.db.Exec(ctx, `UPDATE devices d SET status=x.st, status_since=CASE WHEN d.status=x.st THEN d.status_since ELSE $2 END
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	// the device first, its checks read after that: of two at once the one
+	// that waited would else write what it read before the other. Only this
+	// one row is locked, the checks are not.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM devices WHERE id=$1 FOR NO KEY UPDATE`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE devices d SET status=x.st, status_since=CASE WHEN d.status=x.st THEN d.status_since ELSE $2 END
 		FROM (SELECT CASE
 			WHEN dd.paused THEN 'paused'
 			WHEN count(c.id) FILTER (WHERE NOT c.paused) = 0 THEN 'unknown'
@@ -444,8 +463,10 @@ func (s *Store) refreshStatus(ctx context.Context, id int64, downGone bool) erro
 			WHEN count(c.id) FILTER (WHERE NOT c.paused AND c.status='unknown') > 0 THEN 'unknown'
 			ELSE 'up' END AS st
 			FROM devices dd LEFT JOIN checks c ON c.device_id=dd.id WHERE dd.id=$1 GROUP BY dd.id, dd.paused) x
-		WHERE d.id=$1`, id, s.now(), !downGone)
-	return err
+		WHERE d.id=$1`, id, s.now(), !downGone); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // ---- checks

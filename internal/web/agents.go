@@ -302,6 +302,7 @@ func (s *Server) handleAgentRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.disconnectAgent(dev.ID)
+	s.poller.Reload() // the console checks its devices again when it was a collector
 	s.audit(r, "agent.remove", "device:"+strconv.FormatInt(dev.ID, 10), "agent of %s removed; it must enroll again", dev.Name)
 	s.redirect(w, r, "/devices/"+strconv.FormatInt(dev.ID, 10), "Agent removed. To use it again, enroll the computer with a new code.")
 }

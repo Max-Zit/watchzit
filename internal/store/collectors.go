@@ -37,7 +37,7 @@ func (s *Store) SetCollector(ctx context.Context, deviceID int64, on bool) error
 		if _, err := tx.Exec(ctx, `DELETE FROM discovered_hosts WHERE collector_id=$1`, deviceID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE devices SET collector_id=NULL WHERE collector_id=$1`, deviceID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE devices SET collector_id=NULL, collector_backup_id=NULL WHERE collector_id=$1`, deviceID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE devices SET collector_backup_id=NULL WHERE collector_backup_id=$1`, deviceID); err != nil {
@@ -158,9 +158,9 @@ func (s *Store) SetDeviceBackup(ctx context.Context, ids []int64, backupID int64
 }
 
 // BackupChecks are the checks a collector takes over when their own
-// collector is offline.
+// collector is offline (a device without one is checked by the console).
 func (s *Store) BackupChecks(ctx context.Context, backupID int64) ([]*Check, error) {
-	return s.checks(ctx, `WHERE d.collector_backup_id=$1`, backupID)
+	return s.checks(ctx, `WHERE d.collector_backup_id=$1 AND d.collector_id IS NOT NULL`, backupID)
 }
 
 // LastRuns are the times of the newest results of checks.
