@@ -167,6 +167,8 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 		agentError(w, http.StatusUnauthorized, "an ed25519 client certificate is required")
 		return
 	}
+	// the listener has no limit for a whole request (the channels are long)
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second))
 	var req proto.EnrollRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, proto.MaxEnrollBody)).Decode(&req); err != nil {
 		agentError(w, http.StatusBadRequest, "bad request")
