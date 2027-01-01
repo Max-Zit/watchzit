@@ -154,15 +154,23 @@ func (s *Server) NightlyBackups(ctx context.Context) {
 		if b.LastNight == day {
 			continue
 		}
+		// noted before the read: a device that brings the server down is not
+		// read again the same night
+		if err := s.store.BackupNight(ctx, b.DeviceID, day); err != nil {
+			s.log.Error("config backups", "device", b.Device, "err", err)
+			return // again in ten minutes
+		}
 		_, err := s.backupDevice(ctx, b)
-		if ctx.Err() != nil {
-			return // the server stops: this one and the rest after the start
+		if ctx.Err() != nil { // the server stops: this one and the rest after the start
+			c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if err := s.store.BackupNight(c, b.DeviceID, b.LastNight); err != nil {
+				s.log.Error("config backups", "device", b.Device, "err", err)
+			}
+			return
 		}
 		if err != nil {
 			s.log.Warn("config backup failed", "device", b.Device, "err", err)
-		}
-		if err := s.store.BackupNight(ctx, b.DeviceID, day); err != nil {
-			s.log.Error("config backups", "device", b.Device, "err", err)
 		}
 	}
 	if err := s.store.SetSettingField(ctx, settingConfigBackup, "last", day); err != nil {

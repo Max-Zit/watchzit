@@ -64,6 +64,8 @@ type Result struct {
 	// had printed something, or the text was cut at MaxSize. Such a text is
 	// kept by the nightly backups, but no network action relies on it.
 	Incomplete bool
+	// Cut: the time was over or MaxSize reached before the command ended.
+	Cut bool
 }
 
 // ErrHostKey: the device answered with another host key than before.
@@ -96,15 +98,18 @@ func Fetch(ctx context.Context, t Target) (*Result, error) {
 		return nil, err
 	}
 	defer sess.Close()
-	var out bytes.Buffer
-	std := &limited{w: &out, n: MaxSize}
-	sess.Stdout = std
-	sess.Stderr = &limited{w: &out, n: 64 << 10}
+	// one buffer each: the two are written at the same time. Too much output
+	// ends the connection (not under its own locks).
+	out := &limited{n: MaxSize, full: func() { go client.Close() }}
+	msg := &limited{n: 64 << 10}
+	sess.Stdout, sess.Stderr = out, msg
 	err = sess.Run(cmd)
-	if err != nil && out.Len() == 0 {
+	if err != nil && out.b.Len() == 0 && msg.b.Len() == 0 {
 		return nil, fmt.Errorf("the command failed: %w", err)
 	}
-	incomplete := std.cut || ctx.Err() != nil
+	dl, _ := ctx.Deadline()
+	cut := out.cut || err != nil && !time.Now().Before(dl)
+	incomplete := cut || ctx.Err() != nil
 	var noStatus *ssh.ExitMissingError
 	if errors.As(err, &noStatus) {
 		// no exit status: normal for devices that then answer on, and for
@@ -116,11 +121,12 @@ func Fetch(ctx context.Context, t Target) (*Result, error) {
 	} else if err != nil {
 		incomplete = true
 	}
-	text := Normalize(t.Method, out.String())
+	// messages first: the end of a configuration tells whether it is whole
+	text := Normalize(t.Method, joinLines(msg.b.String(), out.b.String()))
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("the device returned an empty configuration")
 	}
-	return &Result{Text: text, HostKey: hostKey, Incomplete: incomplete}, nil
+	return &Result{Text: text, HostKey: hostKey, Incomplete: incomplete, Cut: cut}, nil
 }
 
 // Dial opens the SSH connection to a device (also for internal/netops) and
@@ -196,24 +202,34 @@ func Dial(ctx context.Context, t Target) (*ssh.Client, string, error) {
 	return ssh.NewClient(sc, chans, reqs), hostKey, nil
 }
 
+// limited keeps the first n bytes written to it; full is called once when
+// more came. Only one goroutine writes.
 type limited struct {
-	w   interface{ Write([]byte) (int, error) }
-	n   int
-	cut bool
+	b    bytes.Buffer
+	n    int
+	cut  bool
+	full func()
 }
 
 func (l *limited) Write(p []byte) (int, error) {
-	l.cut = l.cut || len(p) > l.n
-	if l.n <= 0 {
-		return len(p), nil
+	if len(p) > l.n && !l.cut {
+		l.cut = true
+		if l.full != nil {
+			l.full()
+		}
 	}
-	q := p
-	if len(q) > l.n {
-		q = q[:l.n]
-	}
+	q := p[:min(len(p), l.n)]
 	l.n -= len(q)
-	_, err := l.w.Write(q)
-	return len(p), err
+	l.b.Write(q)
+	return len(p), nil
+}
+
+// joinLines puts a before b, each on its own lines.
+func joinLines(a, b string) string {
+	if a != "" && !strings.HasSuffix(a, "\n") {
+		a += "\n"
+	}
+	return a + b
 }
 
 var (

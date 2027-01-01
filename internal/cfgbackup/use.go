@@ -47,8 +47,9 @@ func Complete(method, text string) bool {
 	return false
 }
 
-// CutShort tells whether a read configuration surely lacks a part. Only
-// formats whose end is known are judged. Many devices are read like Cisco
+// CutShort tells whether a read configuration surely lacks a part: the time
+// was over or it was too long, or it lacks its end, which is known only of
+// some formats. Many devices are read like Cisco
 // without ending like IOS: for them before counts, the last whole
 // configuration of the device ("" for none).
 func CutShort(method string, r *Result, before string) bool {
@@ -56,9 +57,9 @@ func CutShort(method string, r *Result, before string) bool {
 	case MikroTik:
 		return r.Incomplete || !Complete(MikroTik, r.Text)
 	case Cisco:
-		return !Complete(Cisco, r.Text) && Complete(Cisco, before)
+		return !Complete(Cisco, r.Text) && (r.Cut || Complete(Cisco, before))
 	}
-	return false
+	return r.Cut
 }
 
 // mtItem is an "add" or "set" line of a RouterOS export.

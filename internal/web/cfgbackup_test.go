@@ -168,7 +168,16 @@ func TestConfigBackupIncomplete(t *testing.T) {
 	run(3, "hostname other\ninterface 1\nexit\n", false) // read like Cisco, another end
 	run(3, "hostname other\ninterface 2\nexit\n", false)
 	run(4, "config system global\nend\n", true)
-	for d, want := range map[int64]int{3: 2, 4: 1} {
+	res.Cut = true
+	e.now = e.now.Add(time.Minute)
+	res.Text = "config system global\nset x"
+	c.post("/devices/4/backup/run")
+	if w, n, msg := state(4); w != 1 || n != 1 || msg == "" {
+		t.Fatalf("cut off: %d whole, %d incomplete, %q", w, n, msg)
+	}
+	res.Cut = false
+	run(4, "config system global\nend\n", true)
+	for d, want := range map[int64]int{3: 2} {
 		if w, n, msg := state(d); w != want || n != 0 || msg != "" {
 			t.Fatalf("device %d: %d whole, %d incomplete, %q", d, w, n, msg)
 		}
@@ -222,5 +231,27 @@ func TestNightlyBackupsResume(t *testing.T) {
 	e.srv.NightlyBackups(context.Background())
 	if len(ran) != 6 {
 		t.Fatalf("the next night: %v", ran)
+	}
+
+	// a device that brings the server down is not read again that night
+	e.now = e.now.AddDate(0, 0, 1)
+	day := e.now.Local().Format("2006-01-02")
+	web.FetchConfig = func(ctx context.Context, t cfgbackup.Target) (*cfgbackup.Result, error) {
+		if t.Address == "10.0.0.1" {
+			panic("down")
+		}
+		ran = append(ran, t.Address)
+		return &cfgbackup.Result{Text: "/system identity set name=x\n", HostKey: "k"}, nil
+	}
+	func() {
+		defer func() { _ = recover() }()
+		e.srv.NightlyBackups(context.Background())
+	}()
+	if b, err := e.st.DeviceBackupOf(context.Background(), 1); err != nil || b.LastNight != day {
+		t.Fatalf("not noted before the read: %+v %v", b, err)
+	}
+	e.srv.NightlyBackups(context.Background())
+	if len(ran) != 8 {
+		t.Fatalf("after the restart: %v", ran[6:])
 	}
 }
