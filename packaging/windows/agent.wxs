@@ -26,7 +26,9 @@
            Compressed="yes">
 
     <SummaryInformation Description="WatchZit Agent $(var.Version)" Manufacturer="MaxZit" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <!-- The old version goes inside the transaction of the new one: when the
+         new one fails, Windows puts the old one back. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="WatchZitIcon" SourceFile="$(var.ArtDir)\watchzit.ico" />

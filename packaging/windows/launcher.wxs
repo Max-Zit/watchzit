@@ -21,7 +21,9 @@
            Compressed="yes">
 
     <SummaryInformation Description="MaxZit Launcher $(var.Version)" Manufacturer="MaxZit" />
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <!-- The old version goes inside the transaction of the new one: when the
+         new one fails, Windows puts the old one back. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="LauncherIcon" SourceFile="$(var.LauncherExe)" />
