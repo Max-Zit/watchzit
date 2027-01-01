@@ -366,9 +366,7 @@ func (s *Server) deliverSMS(ctx context.Context, target, secret, lang string, ev
 		req.SetBasicAuth(parts[0], parts[1])
 		if err := s.post(req); err != nil {
 			bad++
-			if failed == nil {
-				failed = err
-			}
+			failed = moreHopeful(failed, err)
 			if failureOf(err) == refusedText {
 				never[n] = mine
 			} else {

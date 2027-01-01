@@ -166,7 +166,7 @@ func headerSafe(s string) string { return strings.NewReplacer("\r", " ", "\n", "
 type mailPartly struct {
 	never, later []string // refused for good, or only now
 	nobody       bool
-	err          error // of the first one
+	err          error // of one of them, see moreHopeful
 }
 
 func (e *mailPartly) Unwrap() error { return e.err }
@@ -176,6 +176,16 @@ func (e *mailPartly) Error() string {
 		return e.err.Error()
 	}
 	return "sent, but not to everybody: " + e.err.Error()
+}
+
+// moreHopeful is the error that counts of two recipients: the first one,
+// unless only the other may go away by itself. Then the message is tried
+// again like any temporary failure, whoever came first in the list.
+func moreHopeful(a, b error) error {
+	if a == nil || failureOf(a) != unreachableNow && failureOf(b) == unreachableNow {
+		return b
+	}
+	return a
 }
 
 // wentOut is err without the case that only some recipients were refused.
@@ -215,7 +225,7 @@ func (s *Server) deliverMail(ctx context.Context, n NotifySettings, lang string,
 		err := sendMail(ctx, n.Email, g.to, subject, body)
 		var part *mailPartly
 		if err != nil && !errors.As(err, &part) || part != nil && part.nobody && (len(part.later) > 0 || !got.any(g.ids)) {
-			again = err
+			again = moreHopeful(again, err)
 			continue
 		}
 		for _, r := range g.to {
@@ -226,7 +236,7 @@ func (s *Server) deliverMail(ctx context.Context, n NotifySettings, lang string,
 		if part != nil {
 			note = &mailPartly{err: part.err} // others got it
 			if len(part.later) > 0 {
-				again = part.err
+				again = moreHopeful(again, part.err)
 			}
 		}
 	}
@@ -299,9 +309,7 @@ func sendMailFile(ctx context.Context, e EmailSettings, to []string, subject, bo
 			if !errors.As(err, &te) {
 				return fmt.Errorf("recipient %s: %w", a.Address, err)
 			}
-			if part.err == nil {
-				part.err = fmt.Errorf("recipient %s: %w", a.Address, err)
-			}
+			part.err = moreHopeful(part.err, fmt.Errorf("recipient %s: %w", a.Address, err))
 			if te.Code >= 500 {
 				part.never = append(part.never, r)
 			} else {
