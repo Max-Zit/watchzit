@@ -26,7 +26,8 @@
     </fieldset>
     <fieldset class="box">
       <legend>SAML 2.0</legend>
-      <p class="small">{{.T "For the identity provider:"}} {{.T "metadata"}} <code>{{.Data.Base}}/login/sso/metadata</code> · {{.T "reply (ACS) address"}} <code>{{.Data.Base}}/login/sso/saml</code></p>
+      <p class="small">{{.T "For the identity provider:"}} {{.T "metadata"}} <code>{{.Data.SAMLBase}}/login/sso/metadata</code> · {{.T "reply (ACS) address"}} <code>{{.Data.SAMLBase}}/login/sso/saml</code></p>
+      <label>{{.T "Address of the console at the identity provider"}}<input name="base_url" value="{{.Data.SAMLBase}}" class="mono" spellcheck="false" maxlength="300" placeholder="https://monitor.example.com:8443"><small>{{.T "Only sign-ins made for this address are accepted. It must be the one the identity provider knows; when you change it, enter the new addresses above there too."}}</small></label>
       <label>{{.T "Metadata URL of the identity provider"}}<input name="metadata_url" value="{{.Data.S.MetadataURL}}" class="mono" spellcheck="false" placeholder="https://adfs.example.com/FederationMetadata/2007-06/FederationMetadata.xml"></label>
       <label>{{.T "or its metadata XML"}}<textarea name="metadata_xml" rows="3" class="mono" spellcheck="false">{{.Data.S.MetadataXML}}</textarea></label>
     </fieldset>

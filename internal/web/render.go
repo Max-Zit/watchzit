@@ -105,7 +105,10 @@ type Page struct {
 	NewFullZit []string
 	// Update is the notice of a newer WatchZit version (administrators).
 	Update *updateNotice
-	Data   any
+	// AskSAMLAddress: SAML is in use without a stored console address
+	// (administrators).
+	AskSAMLAddress bool
+	Data           any
 }
 
 // T translates a text for the page language.
@@ -319,6 +322,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		}
 		if p.User.IsAdmin() {
 			p.NewFullZit, _ = s.store.UnseenConnections(r.Context(), p.User.ID)
+			c := s.SSO(r.Context())
+			p.AskSAMLAddress = c.Protocol == "saml" && c.BaseURL == ""
 		}
 		p.Update = s.updateNoticeFor(r.Context(), p.User, r.URL.Path)
 	}

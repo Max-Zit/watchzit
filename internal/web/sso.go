@@ -52,6 +52,10 @@ type SSOSettings struct {
 	MetadataXML string `json:"metadata_xml,omitempty"`
 	// CACert (PEM) trusts an identity provider with a company CA.
 	CACert string `json:"ca_cert,omitempty"`
+	// BaseURL is the console's address the identity provider knows (SAML):
+	// an answer must be made for it. Without one (settings saved before
+	// 1.16) the address the browser names counts.
+	BaseURL string `json:"base_url,omitempty"`
 	// The console's SAML signing key (sealed) and certificate.
 	SPKey  string `json:"sp_key,omitempty"`
 	SPCert string `json:"sp_cert,omitempty"`
@@ -132,6 +136,32 @@ func baseURL(r *http.Request) string {
 		scheme = "http" // only the loopback development listener
 	}
 	return scheme + "://" + r.Host
+}
+
+// samlBase is the address the identity provider's answers must be for: the
+// stored one. What the browser sends as Host is its own choice, so an answer
+// made for another service of the same provider could be given out as ours.
+func (c SSOSettings) samlBase(r *http.Request) string {
+	return orDefault(c.BaseURL, baseURL(r))
+}
+
+// cleanBase checks an address for BaseURL ("" when it is none) and writes it
+// as a browser would.
+func cleanBase(r *http.Request, v string) string {
+	u, err := url.Parse(strings.TrimSpace(v))
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	host := strings.ToLower(u.Host)
+	switch {
+	case u.Scheme == "https":
+		host = strings.TrimSuffix(host, ":443")
+	case u.Scheme == "http" && r.TLS == nil: // the development listener
+		host = strings.TrimSuffix(host, ":80")
+	default:
+		return ""
+	}
+	return u.Scheme + "://" + strings.TrimSuffix(host, ":")
 }
 
 // ---- signed state (a cookie the callback must find again)
@@ -262,7 +292,7 @@ func (s *Server) serviceProvider(ctx context.Context, c SSOSettings, r *http.Req
 	if err != nil {
 		return nil, err
 	}
-	base := baseURL(r)
+	base := c.samlBase(r)
 	md, _ := url.Parse(base + "/login/sso/metadata")
 	acs, _ := url.Parse(base + "/login/sso/saml")
 	return &saml.ServiceProvider{EntityID: md.String(), Key: key, Certificate: cert, MetadataURL: *md, AcsURL: *acs, IDPMetadata: idp,
@@ -302,6 +332,12 @@ func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 		setSSOCookie(w, r, signState("oidc", state, nonce, verifier, next), 600)
 		http.Redirect(w, r, cfg.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusSeeOther)
 	case "saml":
+		// The answer comes back to the stored address, and so must the cookie
+		// set here (once: a proxy may hide that the browser is there already).
+		if c.BaseURL != "" && cleanBase(r, baseURL(r)) != c.BaseURL && r.FormValue("moved") == "" {
+			http.Redirect(w, r, c.BaseURL+"/login/sso?moved=1&next="+url.QueryEscape(next), http.StatusSeeOther)
+			return
+		}
 		sp, err := s.serviceProvider(ctx, c, r)
 		if err != nil {
 			s.ssoFailed(w, r, err)
@@ -642,11 +678,12 @@ type ssoData struct {
 	S         SSOSettings
 	HasSecret bool
 	Base      string
+	SAMLBase  string
 }
 
 func (s *Server) handleSSOSettings(w http.ResponseWriter, r *http.Request) {
 	c := s.SSO(r.Context())
-	d := &ssoData{S: c, HasSecret: c.ClientSecret != "", Base: baseURL(r)}
+	d := &ssoData{S: c, HasSecret: c.ClientSecret != "", Base: baseURL(r), SAMLBase: c.samlBase(r)}
 	d.S.ClientSecret, d.S.SPKey = "", ""
 	s.render(w, r, http.StatusOK, "sso", &Page{Title: "Single sign-on", Nav: "settings", Data: d})
 }
@@ -685,6 +722,12 @@ func (s *Server) handleSSOSave(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/settings/sso", http.StatusSeeOther)
 		return
 	}
+	if c.Protocol == "saml" {
+		if c.BaseURL = cleanBase(r, orDefault(strings.TrimSpace(r.FormValue("base_url")), baseURL(r))); c.BaseURL == "" {
+			s.redirectErrText(w, r, "/settings/sso", sentence(translate(s.lang(r, userFrom(r)), "the console address must look like https://monitor.example.com:8443")))
+			return
+		}
+	}
 	if c.Protocol == "saml" && c.SPKey == "" {
 		k, cert, err := newSPKey()
 		if err != nil {
@@ -700,8 +743,8 @@ func (s *Server) handleSSOSave(w http.ResponseWriter, r *http.Request) {
 	s.sso.mu.Lock()
 	s.sso.key = "" // read the provider again
 	s.sso.mu.Unlock()
-	s.audit(r, "settings.sso", "settings", "single sign-on: %q %s%s, groups admin %q operator %q viewer %q default %q, own second factor %v",
-		c.Protocol, c.Issuer, c.MetadataURL, c.Groups.AdminGroup, c.Groups.OperatorGroup, c.Groups.ViewerGroup, c.Groups.DefaultRole, c.RequireTOTP)
+	s.audit(r, "settings.sso", "settings", "single sign-on: %q %s%s, console address %s, groups admin %q operator %q viewer %q default %q, own second factor %v",
+		c.Protocol, c.Issuer, c.MetadataURL, orDefault(c.BaseURL, "-"), c.Groups.AdminGroup, c.Groups.OperatorGroup, c.Groups.ViewerGroup, c.Groups.DefaultRole, c.RequireTOTP)
 	msg := "Saved."
 	if old.Protocol != "" && c.Protocol == "" {
 		if msg = s.endSource(r, store.SourceSSO); msg == "" {
