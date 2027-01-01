@@ -104,6 +104,17 @@ type ldapAccount struct {
 
 var errLDAPCredentials = errors.New("wrong username or password")
 
+// ldapServiceError: the directory refused the service account. Nothing the
+// user who signs in did wrong or can change; only the test on the settings
+// page tells the details.
+type ldapServiceError struct{ err error }
+
+func (e *ldapServiceError) Error() string {
+	return "the service account cannot sign in to the directory: " + e.err.Error()
+}
+
+func (e *ldapServiceError) Unwrap() error { return e.err }
+
 // ldapConnect opens an encrypted connection.
 func ldapConnect(c LDAPSettings) (*ldap.Conn, error) {
 	u, _ := url.Parse(c.URL)
@@ -139,7 +150,7 @@ func ldapAuthenticate(c LDAPSettings, bindPassword, username, password string) (
 	}
 	defer conn.Close()
 	if err := conn.Bind(c.BindDN, bindPassword); err != nil {
-		return nil, uiErrf("The service account cannot sign in to the directory: %v", err)
+		return nil, &ldapServiceError{err}
 	}
 	filter := strings.ReplaceAll(c.UserFilter, "{username}", ldap.EscapeFilter(username))
 	res, err := conn.Search(ldap.NewSearchRequest(c.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 15, false, filter,
@@ -350,6 +361,10 @@ func (s *Server) handleLDAPTest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
+		var se *ldapServiceError
+		if errors.As(err, &se) {
+			err = uiErrf("The service account cannot sign in to the directory: %v", se.err)
+		}
 		res.Error = s.errText(r, err)
 	}
 	s.audit(r, "settings.ldap.test", "settings", "directory test for %q: ok %v %s", user, res.OK, res.Error)

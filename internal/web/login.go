@@ -290,7 +290,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.log.Warn("directory sign-in failed", "user", d.Username, "err", err)
-		s.auditAs(r, d.Username, "login.failed", "user:"+d.Username, "directory not reachable: %v", err)
+		// (no wrong password, so no address is blocked; the audit log takes only
+		// so many of them from one)
+		if k := clientKey(ip); s.dirFails.wait(k, s.now()) == 0 {
+			s.dirFails.add(k, s.now())
+			s.auditAs(r, d.Username, "login.failed", "user:"+d.Username, "directory not reachable: %v", err)
+		}
 		p.Error = translate(lang, "The directory (Active Directory / LDAP) cannot be reached. Try again or ask your administrator.")
 		s.render(w, r, http.StatusServiceUnavailable, "login", p)
 		return
