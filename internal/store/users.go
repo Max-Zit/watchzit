@@ -187,7 +187,10 @@ func (s *Store) CheckPassword(ctx context.Context, username, password string) (*
 }
 
 // SetPassword changes a password and signs the user out everywhere else
-// (keepSession is the hash of the session to keep, or "").
+// (keepSession is the hash of the session to keep, or ""). With a session to
+// keep it is the change of a signed-in user: one whose session ended
+// meanwhile, for example by an administrator's reset, changes nothing
+// (ErrNotFound).
 func (s *Store) SetPassword(ctx context.Context, userID int64, password string, mustChange bool, keepSession string) error {
 	if err := auth.CheckPasswordPolicy(password); err != nil {
 		return err
@@ -199,6 +202,11 @@ func (s *Store) SetPassword(ctx context.Context, userID int64, password string, 
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := lockConnections(ctx, tx); err != nil {
 			return err
+		}
+		if keepSession != "" {
+			if _, err := lockSession(ctx, tx, userID, keepSession, StageFull); err != nil {
+				return err
+			}
 		}
 		tag, err := tx.Exec(ctx, `UPDATE users SET password_hash=$2, must_change_password=$3 WHERE id=$1`, userID, h, mustChange)
 		if err != nil {
