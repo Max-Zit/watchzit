@@ -98,3 +98,66 @@ func TestMaintenanceMonthlyEnd(t *testing.T) {
 		t.Errorf("next after March: %v", n)
 	}
 }
+
+// TestMaintenanceLengthClockChange: a repetition whose first window was set
+// over a clock change lasts as long as the times that were typed say, in
+// every zone; a window that runs over a change keeps its length.
+func TestMaintenanceLengthClockChange(t *testing.T) {
+	old := time.Local
+	defer func() { time.Local = old }()
+	for _, c := range []struct{ zone, spring, autumn string }{
+		{"Europe/Belgrade", "2027-03-27", "2027-10-30"},
+		{"America/New_York", "2027-03-13", "2027-11-06"},
+		{"Australia/Lord_Howe", "2027-10-02", "2027-04-03"}, // half an hour
+		{"UTC", "2027-03-27", "2027-10-30"},
+		{"Asia/Tokyo", "2027-03-27", "2027-10-30"},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Skip("no time zone data:", err)
+		}
+		time.Local = loc
+		for _, first := range []string{c.spring, c.autumn, "2027-01-10"} {
+			for repeat, step := range map[string]int{"daily": 1, "weekly": 7} {
+				day, _ := time.ParseInLocation("2006-01-02", first, loc)
+				y, mo, d := day.Date()
+				start, end := time.Date(y, mo, d, 22, 0, 0, 0, loc), time.Date(y, mo, d+1, 4, 0, 0, 0, loc)
+				m := &Maintenance{StartsAt: start, EndsAt: end, Repeat: repeat}
+				if from, to, ok := m.Window(start.Add(-time.Hour)); !ok || !from.Equal(start) || !to.Equal(end) {
+					t.Errorf("%s %s %s: first window %v – %v", c.zone, first, repeat, from, to)
+				}
+				for k := step; k < 400; k += step {
+					noon := time.Date(y, mo, d+k, 12, 0, 0, 0, loc)
+					from, to, ok := m.Window(noon)
+					if !ok || from.Format("2006-01-02 15:04") != noon.Format("2006-01-02")+" 22:00" || to.Sub(from) != 6*time.Hour {
+						t.Fatalf("%s %s %s, day %d: %v – %v", c.zone, first, repeat, k, from, to)
+					}
+					_, a := from.Zone()
+					if _, b := to.Zone(); a == b && to.Format("15:04") != "04:00" {
+						t.Fatalf("%s %s %s, day %d: ends %v", c.zone, first, repeat, k, to)
+					}
+					if !m.Active(to.Add(-time.Second)) || m.Active(to) {
+						t.Fatalf("%s %s %s, day %d: not on until %v", c.zone, first, repeat, k, to)
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestMaintenanceWithinDoubleHour: a first window inside the hour that comes
+// twice has a length.
+func TestMaintenanceWithinDoubleHour(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Belgrade")
+	if err != nil {
+		t.Skip("no time zone data:", err)
+	}
+	old := time.Local
+	time.Local = loc
+	defer func() { time.Local = old }()
+	start := time.Date(2027, 10, 31, 0, 45, 0, 0, time.UTC) // 02:45 summer time
+	m := &Maintenance{StartsAt: start, EndsAt: start.Add(30 * time.Minute), Repeat: "daily"}
+	if from, to, ok := m.Window(start.Add(2 * time.Hour)); !ok || to.Sub(from) != 30*time.Minute {
+		t.Errorf("%v – %v", from, to)
+	}
+}

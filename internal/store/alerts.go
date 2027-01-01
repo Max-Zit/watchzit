@@ -693,13 +693,28 @@ func (m *Maintenance) occurrence(k int) time.Time {
 	return st
 }
 
+// length is how long each window lasts: what the clock on the wall says
+// between the start and the end that were set. The first window itself may
+// last an hour more or less, when the clock is changed in it.
+func (m *Maintenance) length() time.Duration {
+	wall := func(t time.Time) time.Time {
+		t = t.In(time.Local)
+		y, mo, d := t.Date()
+		return time.Date(y, mo, d, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+	}
+	if d := wall(m.EndsAt).Sub(wall(m.StartsAt)); d > 0 {
+		return d
+	}
+	return m.EndsAt.Sub(m.StartsAt) // within the hour that comes twice
+}
+
 // Window returns the start and end of the window that is on at t or comes
 // next (ok false when none is left).
 func (m *Maintenance) Window(t time.Time) (from, to time.Time, ok bool) {
-	d := m.EndsAt.Sub(m.StartsAt)
 	if m.Repeat == "" {
 		return m.StartsAt, m.EndsAt, t.Before(m.EndsAt)
 	}
+	d := m.length()
 	k := 0
 	if t.After(m.StartsAt) {
 		days := int(t.Sub(m.StartsAt).Hours() / 24)
@@ -718,7 +733,11 @@ func (m *Maintenance) Window(t time.Time) (from, to time.Time, ok bool) {
 		if m.RepeatUntil != nil && from.After(*m.RepeatUntil) {
 			return time.Time{}, time.Time{}, false
 		}
-		if to = from.Add(d); t.Before(to) {
+		to = from.Add(d)
+		if from.Equal(m.StartsAt) {
+			to = m.EndsAt
+		}
+		if t.Before(to) {
 			return from, to, true
 		}
 	}
@@ -743,12 +762,13 @@ func (m *Maintenance) Covers(deviceID, groupID int64) bool {
 
 // Maintenances lists windows that end after the cut-off, soonest first. A
 // repetition is over when its last window ends: that one may start up to
-// repeat_until and runs its whole length, also over midnight (the length in
-// seconds, as Window counts it, so a change to summer time does not move
-// it). Whether a window is on at a time is decided by Active.
+// repeat_until and runs its whole length, also over midnight (the length
+// as Window counts it, so a change to summer time does not move it; up to two
+// hours more than that of the first one, see length). Whether a window is on
+// at a time is decided by Active.
 func (s *Store) Maintenances(ctx context.Context, endsAfter time.Time) ([]*Maintenance, error) {
 	rows, err := s.db.Query(ctx, `SELECT id, name, starts_at, ends_at, device_ids, group_ids, created_by, created_at, repeat, repeat_until FROM maintenance
-		WHERE ends_at > $1 OR (repeat <> '' AND (repeat_until IS NULL OR repeat_until + make_interval(secs => EXTRACT(EPOCH FROM ends_at - starts_at)::float8) > $1)) ORDER BY starts_at, id`, endsAfter)
+		WHERE ends_at > $1 OR (repeat <> '' AND (repeat_until IS NULL OR repeat_until + make_interval(secs => EXTRACT(EPOCH FROM ends_at - starts_at)::float8 + 7200) > $1)) ORDER BY starts_at, id`, endsAfter)
 	if err != nil {
 		return nil, err
 	}
@@ -779,7 +799,7 @@ func (s *Store) CreateMaintenance(ctx context.Context, m Maintenance) (int64, er
 	if !slices.Contains(MaintenanceRepeats, m.Repeat) {
 		return 0, errors.New("unknown repeat")
 	}
-	if period := map[string]time.Duration{"daily": 24 * time.Hour, "weekly": 7 * 24 * time.Hour, "monthly": 28 * 24 * time.Hour}[m.Repeat]; period > 0 && m.EndsAt.Sub(m.StartsAt) >= period {
+	if period := map[string]time.Duration{"daily": 24 * time.Hour, "weekly": 7 * 24 * time.Hour, "monthly": 28 * 24 * time.Hour}[m.Repeat]; period > 0 && m.length() >= period {
 		return 0, errors.New("a repeating window must be shorter than the time between two of them")
 	}
 	if m.Repeat == "" {
