@@ -16,6 +16,8 @@ REPO=Max-Zit/watchzit
 cd "$(dirname "$0")/../.."
 R="dist/release-$V"
 [ -f "$R/manifest.json.sig" ] || { echo "$R is not a signed release; run build.sh first" >&2; exit 1; }
+# Microsoft Defender must know none of the Windows programs (exit 0 only).
+powershell -NoProfile -ExecutionPolicy Bypass -File "${DEFENDER_SCAN:-C:/Users/Mili/Ai/qa-lab/defender-scan.ps1}" "$R/*.exe" "$R/*.msi"
 FLAGS=()
 TITLE="WatchZit $V"
 if [ -n "${CANDIDATE:-}" ]; then

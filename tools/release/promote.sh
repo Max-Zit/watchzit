@@ -10,6 +10,13 @@ REPO=Max-Zit/watchzit
 cd "$(dirname "$0")/../.."
 gh release view "v$V" --repo "$REPO" --json isPrerelease --jq .isPrerelease | grep -q true ||
     { echo "v$V is not a release candidate" >&2; exit 1; }
+# Microsoft Defender again, on the published files: its signatures are newer
+# than at the candidate (exit 0 only).
+T=.gotmp/promote-$V
+rm -rf "$T" && mkdir -p "$T"
+gh release download "v$V" --repo "$REPO" --pattern "*.exe" --pattern "*.msi" --dir "$T"
+powershell -NoProfile -ExecutionPolicy Bypass -File "${DEFENDER_SCAN:-C:/Users/Mili/Ai/qa-lab/defender-scan.ps1}" "$T/*.exe" "$T/*.msi"
+rm -rf "$T"
 gh release edit "v$V" --repo "$REPO" --prerelease=false --latest --title "WatchZit $V"
 git fetch -q origin
 git switch -q main
