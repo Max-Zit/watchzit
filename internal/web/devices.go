@@ -939,11 +939,15 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.DeleteGroup(r.Context(), id); err != nil {
+	g, err := s.store.DeleteGroup(r.Context(), id)
+	if err != nil {
 		s.redirectErr(w, r, "/groups", storeErr(err))
 		return
 	}
-	s.audit(r, "group.delete", "group:"+strconv.FormatInt(id, 10), "group deleted; its devices have no group now")
+	s.audit(r, "group.delete", "group:"+strconv.FormatInt(id, 10), "group %q deleted; its devices have no group now; triggers deleted with it: %s", g.Name, orDefault(strings.Join(g.Triggers, ", "), "none"))
+	if len(g.Triggers) > 0 {
+		s.kickAlerts() // their problems end
+	}
 	s.redirect(w, r, "/groups", "Group deleted. Its devices stay, without a group.")
 }
 

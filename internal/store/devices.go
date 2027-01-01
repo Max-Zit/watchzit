@@ -39,11 +39,15 @@ type Group struct {
 	Notes   string
 	Devices int
 	SLA     float64 // availability target in percent (0 = none)
+	// Triggers are the names of the triggers of this group only: they are
+	// deleted with it.
+	Triggers []string
 }
 
 // Groups lists the groups with their device counts.
 func (s *Store) Groups(ctx context.Context) ([]Group, error) {
-	rows, err := s.db.Query(ctx, `SELECT g.id, g.name, g.notes, (SELECT count(*) FROM devices d WHERE d.group_id=g.id), g.sla_target::float8 FROM device_groups g ORDER BY lower(g.name)`)
+	rows, err := s.db.Query(ctx, `SELECT g.id, g.name, g.notes, (SELECT count(*) FROM devices d WHERE d.group_id=g.id), g.sla_target::float8,
+		ARRAY(SELECT t.name FROM triggers t WHERE t.group_id=g.id ORDER BY lower(t.name)) FROM device_groups g ORDER BY lower(g.name)`)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +55,7 @@ func (s *Store) Groups(ctx context.Context) ([]Group, error) {
 	var out []Group
 	for rows.Next() {
 		var g Group
-		if err := rows.Scan(&g.ID, &g.Name, &g.Notes, &g.Devices, &g.SLA); err != nil {
+		if err := rows.Scan(&g.ID, &g.Name, &g.Notes, &g.Devices, &g.SLA, &g.Triggers); err != nil {
 			return nil, err
 		}
 		out = append(out, g)
@@ -97,13 +101,25 @@ func (s *Store) UpdateGroup(ctx context.Context, id int64, name, notes string) e
 	return err
 }
 
-// DeleteGroup removes a group; its devices stay, without a group.
-func (s *Store) DeleteGroup(ctx context.Context, id int64) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM device_groups WHERE id=$1`, id)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
+// DeleteGroup removes a group and the triggers that watch only it; its
+// devices stay, without a group. It returns what was deleted.
+func (s *Store) DeleteGroup(ctx context.Context, id int64) (*Group, error) {
+	g := &Group{ID: id}
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// locked: no trigger can be added to it any more
+		if err := tx.QueryRow(ctx, `SELECT name FROM device_groups WHERE id=$1 FOR UPDATE`, id).Scan(&g.Name); err != nil {
+			return notFound(err)
+		}
+		if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT name FROM triggers WHERE group_id=$1 ORDER BY lower(name))`, id).Scan(&g.Triggers); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM device_groups WHERE id=$1`, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
-	return err
+	return g, nil
 }
 
 // ---- devices

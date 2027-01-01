@@ -18,7 +18,7 @@
               <label>{{$.T "SLA target (%)"}}<input name="sla" value="{{if .SLA}}{{.SLA}}{{end}}" placeholder="99.9" inputmode="decimal" maxlength="7"><small>{{$.T "Availability the devices of the group should reach; the report shows whether they did. Empty: none."}}</small></label>
               <div><button class="primary sm">{{$.T "Save"}}</button></div>
             </form>
-            <form method="post" action="/groups/{{.ID}}/delete" class="mt" data-confirm="{{$.T "Delete the group %s? Its devices stay, without a group." .Name}}"><button class="danger sm">{{template "icon" "trash"}}{{$.T "Delete group"}}</button></form>
+            <form method="post" action="/groups/{{.ID}}/delete" class="mt" data-confirm="{{$.T "Delete the group %s? Its devices stay, without a group." .Name}}{{with .Triggers}} {{$.T "Triggers that watch only this group are deleted with it: %s." (join . ", ")}}{{end}}"><button class="danger sm">{{template "icon" "trash"}}{{$.T "Delete group"}}</button></form>
           </div>
         </details>
       </td>{{end}}

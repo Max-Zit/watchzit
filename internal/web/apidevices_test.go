@@ -210,7 +210,7 @@ func TestAPIChangedSince(t *testing.T) {
 		{"kind", func() { _, err := e.st.BulkUpdate(ctx, []int64{b}, "kind", 0, "switch"); must(err) }, "b"},
 		{"group renamed", func() { must(e.st.UpdateGroup(ctx, g, "Site B", "")) }, "a"},
 		{"group notes", func() { must(e.st.UpdateGroup(ctx, g, "Site B", "notes")) }, ""},
-		{"group deleted", func() { must(e.st.DeleteGroup(ctx, g)) }, "a"},
+		{"group deleted", func() { _, err := e.st.DeleteGroup(ctx, g); must(err) }, "a"},
 		{"inventory", func() { must(e.st.SetFacts(ctx, a, facts)) }, "a"},
 		{"inventory read again", func() {
 			f := facts
