@@ -305,7 +305,11 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	cur, prev, err := s.store.ConfigVersionByID(r.Context(), dev, vid)
+	full := r.FormValue("full") == "1"
+	cur, prev, diff, err := s.configWithDiff(r.Context(), dev, vid, r.FormValue("download") != "1", full)
+	if r.Context().Err() != nil {
+		return // the browser is gone
+	}
 	if err != nil {
 		s.notFound(w, r)
 		return
@@ -318,16 +322,29 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(cur.Content))
 		return
 	}
-	data := &configData{D: d, V: cur, Prev: prev, Full: r.FormValue("full") == "1" || prev == nil}
-	if prev != nil {
-		lines, _, _ := cfgbackup.Diff(prev.Content, cur.Content)
-		if !data.Full {
-			lines = cfgbackup.Context(lines, 3)
-		}
-		data.Diff = lines
-	}
+	data := &configData{D: d, V: cur, Prev: prev, Diff: diff, Full: full || prev == nil}
 	s.audit(r, "backup.view", "device:"+strconv.FormatInt(dev, 10), "configuration version %d viewed", vid)
 	s.render(w, r, http.StatusOK, "config", &Page{Title: d.Name, Nav: "devices", Data: data})
+}
+
+// configWithDiff loads a version with the one before and, with compare, their
+// comparison (whole when full is set). Both can be large: one at a time, as
+// for the API.
+func (s *Server) configWithDiff(ctx context.Context, dev, id int64, compare, full bool) (cur, prev *store.ConfigVersion, diff []cfgbackup.Line, err error) {
+	done, err := configTurn(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer done()
+	cur, prev, err = s.store.ConfigVersionByID(ctx, dev, id)
+	if err != nil || prev == nil || !compare {
+		return cur, prev, nil, err
+	}
+	diff, _, _ = cfgbackup.Diff(prev.Content, cur.Content)
+	if !full {
+		diff = cfgbackup.Context(diff, 3)
+	}
+	return cur, prev, diff, nil
 }
 
 // safeFileName keeps letters, digits, dots and dashes.

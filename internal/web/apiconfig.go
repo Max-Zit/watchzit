@@ -48,6 +48,16 @@ type apiConfigChangesJSON struct {
 // configDiffs lets one comparison run at a time: each may need 200 MB.
 var configDiffs = make(chan struct{}, 1)
 
+// configTurn waits until nobody compares; the caller calls done after it.
+func configTurn(ctx context.Context) (done func(), err error) {
+	select {
+	case configDiffs <- struct{}{}:
+		return func() { <-configDiffs }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func (s *Server) apiConfigChanges(w http.ResponseWriter, r *http.Request) {
 	ctx, q := r.Context(), r.URL.Query()
 	id, ok := pathID(r, "id")
@@ -114,12 +124,11 @@ func (s *Server) apiConfigChanges(w http.ResponseWriter, r *http.Request) {
 
 // configDiff adds the masked comparison of a version with the one before.
 func (s *Server) configDiff(ctx context.Context, dev int64, c *apiConfigChangeJSON) error {
-	select {
-	case configDiffs <- struct{}{}:
-		defer func() { <-configDiffs }()
-	case <-ctx.Done():
-		return ctx.Err()
+	done, err := configTurn(ctx)
+	if err != nil {
+		return err
 	}
+	defer done()
 	cur, prev, err := s.store.ConfigVersionByID(ctx, dev, c.ID)
 	if err != nil {
 		if err == store.ErrNotFound { // its turn to be deleted came meanwhile
