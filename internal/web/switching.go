@@ -119,67 +119,76 @@ func (s *Server) placeUnder(ctx context.Context, controller int64, devs []int64)
 	}
 	changed := 0
 	for _, m := range ms {
-		l, err := s.store.MapLayout(ctx, m.ID)
-		if err != nil {
+		var placed bool
+		if err := mapAgain(func() error { placed, err = s.placeOn(ctx, m.ID, controller, devs); return err }); err != nil {
 			return changed, err
 		}
-		var ctl *store.MapNode
-		nodeOf := map[int64]int64{}
-		for i := range l.Nodes {
-			n := &l.Nodes[i]
-			if n.Kind == store.NodeDevice {
-				nodeOf[n.DeviceID] = n.ID
-				if n.DeviceID == controller && ctl == nil {
-					ctl = n
-				}
+		if placed {
+			changed++
+		}
+	}
+	return changed, nil
+}
+
+// placeOn is placeUnder for one map; it reports whether it changed the map.
+func (s *Server) placeOn(ctx context.Context, mapID, controller int64, devs []int64) (bool, error) {
+	l, err := s.store.MapLayout(ctx, mapID)
+	if err != nil {
+		return false, err
+	}
+	var ctl *store.MapNode
+	nodeOf := map[int64]int64{}
+	for i := range l.Nodes {
+		n := &l.Nodes[i]
+		if n.Kind == store.NodeDevice {
+			nodeOf[n.DeviceID] = n.ID
+			if n.DeviceID == controller && ctl == nil {
+				ctl = n
 			}
 		}
-		if ctl == nil {
-			continue
-		}
-		linked := func(a, b int64) bool {
-			for _, k := range l.Links {
-				if (k.A == a && k.B == b) || (k.A == b && k.B == a) {
-					return true
-				}
-			}
-			return false
-		}
-		next, added := int64(-1), 0
-		var fresh []int64
-		for _, d := range devs {
-			if _, ok := nodeOf[d]; !ok {
-				fresh = append(fresh, d)
+	}
+	if ctl == nil {
+		return false, nil
+	}
+	linked := func(a, b int64) bool {
+		for _, k := range l.Links {
+			if (k.A == a && k.B == b) || (k.A == b && k.B == a) {
+				return true
 			}
 		}
-		for i, d := range fresh {
-			x := ctl.X + (float64(i)-float64(len(fresh)-1)/2)*130
-			y := ctl.Y + 190
-			if ctl.Parent != 0 || !spotFree(l, x, y) {
-				x, y = freeSpotNear(l, ctl)
-			}
-			l.Nodes = append(l.Nodes, store.MapNode{ID: next, Kind: store.NodeDevice, DeviceID: d, X: math.Round(x), Y: math.Round(y)})
-			nodeOf[d] = next
+		return false
+	}
+	next, added := int64(-1), 0
+	var fresh []int64
+	for _, d := range devs {
+		if _, ok := nodeOf[d]; !ok {
+			fresh = append(fresh, d)
+		}
+	}
+	for i, d := range fresh {
+		x := ctl.X + (float64(i)-float64(len(fresh)-1)/2)*130
+		y := ctl.Y + 190
+		if ctl.Parent != 0 || !spotFree(l, x, y) {
+			x, y = freeSpotNear(l, ctl)
+		}
+		l.Nodes = append(l.Nodes, store.MapNode{ID: next, Kind: store.NodeDevice, DeviceID: d, X: math.Round(x), Y: math.Round(y)})
+		nodeOf[d] = next
+		next--
+		added++
+	}
+	for _, d := range devs {
+		if nid := nodeOf[d]; !linked(ctl.ID, nid) {
+			l.Links = append(l.Links, store.MapLink{ID: next, A: ctl.ID, B: nid, Kind: "wireless", Route: "straight"})
 			next--
 			added++
 		}
-		for _, d := range devs {
-			if nid := nodeOf[d]; !linked(ctl.ID, nid) {
-				l.Links = append(l.Links, store.MapLink{ID: next, A: ctl.ID, B: nid, Kind: "wireless", Route: "straight"})
-				next--
-				added++
-			}
-		}
-		if added == 0 {
-			continue
-		}
-		l.SeenLink, l.SeenNode = 0, 0 // nothing was removed by hand
-		if _, err := s.store.SaveMapLayout(ctx, m.ID, l); err != nil {
-			return changed, err
-		}
-		changed++
 	}
-	return changed, nil
+	if added == 0 {
+		return false, nil
+	}
+	l.SeenLink, l.SeenNode = 0, 0 // nothing was removed by hand
+	_, err = s.store.SaveMapLayout(ctx, mapID, l)
+	return err == nil, err
 }
 
 func spotFree(l *store.MapLayout, x, y float64) bool {

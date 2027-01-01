@@ -108,7 +108,12 @@ func neighbourLabel(n capture.Neighbour) string {
 
 // drawCaptured puts the capture point, the neighbours and the hosts on a
 // map. Nodes and links that are there already stay as they are.
-func (s *Server) drawCaptured(ctx context.Context, mapID int64, hosts []capturedHost, f *store.Captured, lang string) (captureDrawn, error) {
+func (s *Server) drawCaptured(ctx context.Context, mapID int64, hosts []capturedHost, f *store.Captured, lang string) (res captureDrawn, err error) {
+	err = mapAgain(func() error { res, err = s.drawCapturedOnce(ctx, mapID, hosts, f, lang); return err })
+	return res, err
+}
+
+func (s *Server) drawCapturedOnce(ctx context.Context, mapID int64, hosts []capturedHost, f *store.Captured, lang string) (captureDrawn, error) {
 	var res captureDrawn
 	l, err := s.store.MapLayout(ctx, mapID)
 	if err != nil {

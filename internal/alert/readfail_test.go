@@ -102,3 +102,31 @@ func TestHAGroupUnread(t *testing.T) {
 	v.pass(time.Minute)
 	v.wantTold("both up", "resolved b: HA group without redundancy")
 }
+
+// TestHAProblemOverMapSave: saving the map (a person or the map itself)
+// neither ends nor repeats the open problem of its HA group.
+func TestHAProblemOverMapSave(t *testing.T) {
+	v := newEval(t)
+	v.exec(`UPDATE triggers SET enabled=false WHERE kind <> 'ha_degraded'`)
+	a, b := v.device("a"), v.device("b")
+	ca, cb := v.check(a, store.CheckICMP, "Ping"), v.check(b, store.CheckICMP, "Ping")
+	m, err := v.st.CreateMap(bg, "Edge", "")
+	v.must(err)
+	_, err = v.st.SaveMapLayout(bg, m, &store.MapLayout{
+		Nodes: []store.MapNode{{ID: -1, Kind: "device", DeviceID: a}, {ID: -2, Kind: "device", DeviceID: b, X: 100}},
+		HA:    []store.MapHA{{ID: -1, Name: "pair", Kind: "firewall", Nodes: []int64{-1, -2}}}})
+	v.must(err)
+	v.result(store.StatusUp, nil, ca)
+	v.result(store.StatusDown, nil, cb)
+	v.pass(5 * time.Minute)
+	v.wantTold("down", "problem b: HA group without redundancy")
+	for _, save := range []func(context.Context, int64, *store.MapLayout) (*store.MapLayout, error){v.st.SaveMapLayout, v.st.SaveAutoMap} {
+		l, err := v.st.MapLayout(bg, m)
+		v.must(err)
+		l.Nodes[0].X++
+		_, err = save(bg, m, l)
+		v.must(err)
+		v.pass(5 * time.Minute)
+		v.wantTold("saved")
+	}
+}

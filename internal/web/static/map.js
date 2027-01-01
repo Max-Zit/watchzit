@@ -49,6 +49,7 @@
     layout.nodes.forEach(function (n) { if (n.id > seen.node) seen.node = n.id; });
   }
   var saving = false, dirty = false;
+  var rev;                  // the state of the map this editor started from
 
   function T(s) { return (meta && meta.text[s]) || s; }
   function el(name, attrs, parent) {
@@ -2199,11 +2200,13 @@
     layout.nodes = layout.nodes.filter(function (n) { return n.kind !== "label" || (n.label && n.label.trim()); });
     var sent = JSON.parse(JSON.stringify(layout));
     sent.seen_link = seen.link; sent.seen_node = seen.node;
+    sent.rev = rev;
     sent.nodes = sent.nodes.filter(function (n) { return !n.virtual; });
     sent.ha = (sent.ha || []).filter(function (g) { return g.nodes.length >= 2; }); // a group being made waits for its second member
     fetch("/maps/" + mapID + "/layout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify(sent) })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || r.status); if (r.status === 409) e.rev = j.rev; throw e; } return j; }); })
       .then(function (out) {
+        rev = out.rev;
         var ids = {}, lids = {};
         sent.nodes.forEach(function (n, i) { if (out.nodes[i]) ids[n.id] = out.nodes[i].id; });
         sent.links.forEach(function (k, i) { if (out.links[i]) lids[k.id] = out.links[i].id; });
@@ -2228,7 +2231,23 @@
         render();
         refresh();
       })
-      .catch(function (e) { saving = false; syncSaveButtons(); setSave(T("Could not save.") + " " + (e.message || "")); });
+      .catch(function (e) {
+        saving = false; syncSaveButtons();
+        if (e.rev !== undefined) { showConflict(e.rev); return; }
+        setSave(T("Could not save.") + " " + (e.message || ""));
+      });
+  }
+  // showConflict: another person saved the map since it was loaded here; the
+  // one who saves second decides which version stays
+  function showConflict(theirs) {
+    setSave(T("Not saved"));
+    selected = null; render();
+    var p = openPanel(cap(T("somebody else saved this map in the meantime")));
+    p.appendChild(h("p", { "class": "small" }, T("Your changes are not saved. Only one of the two versions can stay:")));
+    p.appendChild(button(T("Load the other version"), "secondary", discard));
+    p.appendChild(h("p", { "class": "muted small" }, T("Your changes since your last save are lost.")));
+    p.appendChild(button(T("Save mine anyway"), "danger", function () { rev = theirs; closePanel(); save(); }));
+    p.appendChild(h("p", { "class": "muted small" }, T("What the other person changed is lost.")));
   }
 
   // ---- pointer handling: drag nodes, racks, bends, background; pan; pinch
@@ -2443,7 +2462,7 @@
     else if (act === "zoom-out") zoomBy(1 / 1.4);
     else if (act === "fit") fit(true);
     else if (act === "fullscreen") fullscreen();
-    else if (act === "edit") setEditing(!editing);
+    else if (act === "edit") { if (editing) setEditing(false); else startEditing(); }
     else if (act === "save") save();
     else if (act === "discard") discard();
     else if (act === "add-device") { setConnect(false); pickDevice(); }
@@ -2465,6 +2484,16 @@
     if (root.requestFullscreen) root.requestFullscreen().catch(function () { /* not allowed */ });
   }
   document.addEventListener("fullscreenchange", function () { setTimeout(function () { size(); fit(true); }, 150); });
+  // startEditing reads the map again first: this page may be open for hours
+  // and others have changed it
+  function startEditing() {
+    var was = selected;
+    function go() {
+      if (was && (was.type === "node" ? nodeByID(was.id) : was.type === "ha" ? haByID(was.id) : linkByID(was.id))) selected = was;
+      setEditing(true);
+    }
+    loadMap(mapID, true).then(go, go);
+  }
   function setEditing(on) {
     editing = !!(on && meta && meta.can_edit && !kioskBase);
     Array.prototype.forEach.call(root.querySelectorAll("[data-edit-only]"), function (e) { e.hidden = !editing; });
@@ -2493,6 +2522,7 @@
         meta.assets = meta.assets || {};
         layout = d.layout || { nodes: [], links: [] };
         layout.ha = layout.ha || [];
+        rev = d.rev;
         markSeen();
         layout.links.forEach(function (k) { k.points = k.points || []; });
         selected = null; closePanel();

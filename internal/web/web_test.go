@@ -655,6 +655,7 @@ func TestMaps(t *testing.T) {
 	}
 	// VLANs set by hand on a cable: kept sorted and once; bad ones refused
 	withVLANs := saved
+	withVLANs.Rev = nil
 	withVLANs.Links = []store.MapLink{saved.Links[0]}
 	withVLANs.Links[0].VLANs = []store.PortVLAN{{ID: 20, Tagged: true}, {ID: 1}, {ID: 20, Tagged: true}}
 	if r := c.postJSON("/maps/1/layout", withVLANs); r.code != http.StatusOK || !strings.Contains(r.body, `"vlans":[{"id":1},{"id":20,"tagged":true}]`) {

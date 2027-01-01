@@ -110,6 +110,7 @@ func (s *Server) handleMap(w http.ResponseWriter, r *http.Request) {
 
 // mapText are the words map.js shows, translated on the server.
 var mapText = []string{"Arrange", "Edit device", "Traffic history", "No data yet.", "avg", "max", "Lay out the map by its links: the most connected device on top, what hangs on it below", "Down because a device it depends on is down: the problem is there.", "Like the picture", "Height", "Width", "Whole width", "Position", "Left", "Right", "Things not built for a rack (a NAS, a small switch, a mini PC) can take several units and part of the width, side by side on a shelf.", "Edit", "Done", "Zoom in", "Zoom out", "Fit to screen", "Add device", "Add submap", "Add text", "Connect", "Delete",
+	"somebody else saved this map in the meantime", "Not saved", "Your changes are not saved. Only one of the two versions can stay:", "Load the other version", "Your changes since your last save are lost.", "Save mine anyway", "What the other person changed is lost.",
 	"Saved", "Saving…", "Could not save.", "Unsaved changes", "Uploading…", "Discard the changes made since the last save?", "Search", "All devices are on this map.", "Click the first device, then the second.",
 	"Path", "Layers", "Show only how two devices are connected", "Click the first device, then the second; the map then shows only how they are connected.", "These two are not connected on this map.", "cable", "cables", "Click Path or press Esc to show the whole map.", "Show on the map", "Devices", "Racks", "Items", "Submaps", "Cables", "Port names", "Traffic", "Names and addresses", "Background", "Show all", "VLANs", "All VLANs", "tagged", "untagged", "detected", "VLAN mode", "Access", "Trunk", "Hybrid", "native", "One end is an access port, the other a trunk:", "The native VLAN differs:", "Access VLAN", "Native VLAN (untagged)", "Allowed VLANs (tagged)", "Automatic uses the VLANs the ports report.", "Tagged or untagged", "Tagged and untagged", "Only tagged", "Only untagged", "VLAN labels", "VXLAN tunnels", "Spanning tree", "blocked (standby path)", "blocked in VLAN", "forwarding in the others", "Root bridge", "Root bridge of VLAN", "ROOT", "Not the root bridge", "Root port", "Designated", "Alternate (blocked)", "Backup (blocked)", "Forwarding", "Discarding", "Blocking", "Listening", "Learning", "Broken", "Standby path, blocked by spanning tree", "Only cables that spanning tree blocks join them: no traffic passes there now.", "Greyed: the standby path, blocked by spanning tree.", "Only cables that are down or blocked by spanning tree join them: no traffic passes there now.", "Greyed: cables that are down or blocked by spanning tree.", "Spanning tree blocks a cable on the way in VLAN", "choose the VLAN to see its way.", "Graphs", "Metrics", "SSH, Remote Desktop and the other tools open through the MaxZit Launcher.", "Set it up", "Search, e.g. DL380 or CRS326", "Generic pictures", "Manufacturer",
 	"Open device", "Open web interface", "Open map", "Port", "Not set", "Kind", "Wired", "Wireless", "VPN", "Label", "In", "Out", "Speed",
@@ -132,6 +133,7 @@ type mapJSON struct {
 	Name    string                `json:"name"`
 	CanEdit bool                  `json:"can_edit"`
 	Layout  *store.MapLayout      `json:"layout"`
+	Rev     int64                 `json:"rev"`               // beside the layout: an older map.js sends back all that is in it
 	Devices []mapDevice           `json:"devices,omitempty"` // for "Add device"
 	Maps    []mapRef              `json:"maps"`              // for submaps and names
 	Text    map[string]string     `json:"text"`
@@ -177,7 +179,8 @@ func (s *Server) writeMapJSON(w http.ResponseWriter, r *http.Request, m *store.M
 		s.serverError(w, r, err)
 		return
 	}
-	out := mapJSON{ID: m.ID, Name: m.Name, CanEdit: canEdit, Layout: l, Maps: []mapRef{}, Text: map[string]string{}, Assets: map[int64]store.Asset{}}
+	out := mapJSON{ID: m.ID, Name: m.Name, CanEdit: canEdit, Layout: l, Rev: *l.Rev, Maps: []mapRef{}, Text: map[string]string{}, Assets: map[int64]store.Asset{}}
+	l.Rev = nil
 	for _, t := range mapText {
 		out.Text[t] = translate(lang, t)
 	}
@@ -313,6 +316,10 @@ func (s *Server) handleMapSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.store.SaveMapLayout(ctx, m.ID, &in)
+	if errors.Is(err, store.ErrMapChanged) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": translate(s.lang(r, userFrom(r)), storeErr(err)), "rev": *out.Rev})
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": translate(s.lang(r, userFrom(r)), storeErr(err))})
 		return

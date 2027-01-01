@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"slices"
@@ -163,7 +164,23 @@ func (s *Server) AutoMapsOnce(ctx context.Context) {
 
 // autoMap adds the missing links (and, when the map wants them, devices)
 // to one map; links is nil to find them first.
-func (s *Server) autoMap(ctx context.Context, mapID int64, links []suggestion) (int, error) {
+func (s *Server) autoMap(ctx context.Context, mapID int64, links []suggestion) (added int, err error) {
+	err = mapAgain(func() error { added, err = s.autoMapOnce(ctx, mapID, links); return err })
+	return added, err
+}
+
+// mapAgain runs a change of a map (read, change, save) again from the start
+// when a person saved the map in between.
+func mapAgain(change func() error) (err error) {
+	for range 3 {
+		if err = change(); !errors.Is(err, store.ErrMapChanged) {
+			break
+		}
+	}
+	return err
+}
+
+func (s *Server) autoMapOnce(ctx context.Context, mapID int64, links []suggestion) (int, error) {
 	auto, err := s.store.MapAutoOf(ctx, mapID)
 	if err != nil || !auto.Links {
 		return 0, err
@@ -224,7 +241,7 @@ func (s *Server) autoMap(ctx context.Context, mapID int64, links []suggestion) (
 		return 0, nil
 	}
 	l.SeenLink, l.SeenNode = 0, 0 // the map keeps all it had; nothing was removed by hand
-	if _, err := s.store.SaveMapLayout(ctx, mapID, l); err != nil {
+	if _, err := s.store.SaveAutoMap(ctx, mapID, l); err != nil {
 		return 0, err
 	}
 	return added, nil

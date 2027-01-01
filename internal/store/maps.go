@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Map is a network diagram.
@@ -105,7 +107,14 @@ type MapLayout struct {
 	// without an automatic link or device of those was removed by hand).
 	SeenLink int64 `json:"seen_link,omitempty"`
 	SeenNode int64 `json:"seen_node,omitempty"`
+	// Rev is the state of the map (how often a person saved it) that was
+	// loaded; saving something made from another one is refused (see
+	// ErrMapChanged). nil: not compared (an editor from before 1.16).
+	Rev *int64 `json:"rev,omitempty"`
 }
+
+// ErrMapChanged: somebody else saved the map since it was loaded.
+var ErrMapChanged = errors.New("somebody else saved this map in the meantime")
 
 // MapHA is a HA group on a map: nodes that stand in for each other.
 type MapHA struct {
@@ -262,10 +271,11 @@ func (s *Store) DeleteMap(ctx context.Context, id int64) error {
 
 // MapLayout loads the nodes and links of a map.
 func (s *Store) MapLayout(ctx context.Context, id int64) (*MapLayout, error) {
-	l := &MapLayout{Nodes: []MapNode{}, Links: []MapLink{}, Background: &MapBackground{}}
+	l := &MapLayout{Nodes: []MapNode{}, Links: []MapLink{}, Background: &MapBackground{}, Rev: new(int64)}
 	bg := l.Background
 	var asset *int64
-	if err := s.db.QueryRow(ctx, `SELECT bg_asset, bg_x, bg_y, bg_w, bg_opacity FROM maps WHERE id=$1`, id).Scan(&asset, &bg.X, &bg.Y, &bg.W, &bg.Opacity); err != nil {
+	// the state first: a save between the queries is then noticed at the next one
+	if err := s.db.QueryRow(ctx, `SELECT bg_asset, bg_x, bg_y, bg_w, bg_opacity, saves FROM maps WHERE id=$1`, id).Scan(&asset, &bg.X, &bg.Y, &bg.W, &bg.Opacity, l.Rev); err != nil {
 		return nil, notFound(err)
 	}
 	if asset != nil {
@@ -307,7 +317,10 @@ func (s *Store) MapLayout(ctx context.Context, id int64) (*MapLayout, error) {
 		return nil, err
 	}
 	rows.Close()
-	has, err := s.db.Query(ctx, `SELECT id, name, kind, nodes FROM map_ha WHERE map_id=$1 ORDER BY id`, id)
+	// a member whose device was deleted is no member any more
+	has, err := s.db.Query(ctx, `SELECT g.id, g.name, g.kind, m.nodes FROM map_ha g CROSS JOIN LATERAL (SELECT array_agg(u.node ORDER BY u.o) AS nodes
+		FROM unnest(g.nodes) WITH ORDINALITY AS u(node, o) WHERE EXISTS (SELECT 1 FROM map_nodes n WHERE n.id=u.node AND n.map_id=g.map_id)) m
+		WHERE g.map_id=$1 AND m.nodes IS NOT NULL ORDER BY g.id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -360,10 +373,26 @@ func oneOf(v string, list []string, def string) string {
 	return def
 }
 
-// SaveMapLayout replaces the nodes and links of a map with the editor's
-// state. Existing node ids are kept (so links and history stay stable);
-// new nodes get ids. It returns the saved layout with the real ids.
+// SaveMapLayout replaces the nodes, links and HA groups of a map with the
+// editor's state. Those of this map keep their ids (an open problem of a HA
+// group, what an open editor has seen); others get new ones. It returns the
+// saved layout with the real ids.
 func (s *Store) SaveMapLayout(ctx context.Context, mapID int64, in *MapLayout) (*MapLayout, error) {
+	return s.saveMap(ctx, mapID, in, true)
+}
+
+// SaveAutoMap is SaveMapLayout for what the map adds by itself: an open
+// editor does not take it for the work of another person.
+func (s *Store) SaveAutoMap(ctx context.Context, mapID int64, in *MapLayout) (*MapLayout, error) {
+	return s.saveMap(ctx, mapID, in, false)
+}
+
+func (s *Store) saveMap(ctx context.Context, mapID int64, in *MapLayout, person bool) (out *MapLayout, err error) {
+	err = again(func() error { out, err = s.saveMapOnce(ctx, mapID, in, person); return err })
+	return out, err
+}
+
+func (s *Store) saveMapOnce(ctx context.Context, mapID int64, in *MapLayout, person bool) (*MapLayout, error) {
 	if len(in.Nodes) > 2000 || len(in.Links) > 5000 {
 		return nil, errors.New("the map is too large (at most 2000 nodes and 5000 links)")
 	}
@@ -372,33 +401,20 @@ func (s *Store) SaveMapLayout(ctx context.Context, mapID int64, in *MapLayout) (
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT true FROM maps WHERE id=$1 FOR UPDATE`, mapID).Scan(&exists); err != nil {
+	var rev int64
+	if err := tx.QueryRow(ctx, `SELECT saves FROM maps WHERE id=$1 FOR UPDATE`, mapID).Scan(&rev); err != nil {
 		return nil, notFound(err)
+	}
+	if in.Rev != nil && *in.Rev != rev {
+		return &MapLayout{Rev: &rev}, ErrMapChanged
 	}
 	oldAutoLinks, oldAutoNodes, err := autoBefore(ctx, tx, mapID, in.SeenLink, in.SeenNode)
 	if err != nil {
 		return nil, err
 	}
 	// nodes that belong to this map now
-	old := map[int64]bool{}
-	rows, err := tx.Query(ctx, `SELECT id FROM map_nodes WHERE map_id=$1`, mapID)
+	old, err := mapIDs(ctx, tx, `SELECT id FROM map_nodes WHERE map_id=$1`, mapID)
 	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		old[id] = true
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM map_links WHERE map_id=$1`, mapID); err != nil {
 		return nil, err
 	}
 	// parents are set in a second pass, after every node has its real id
@@ -406,8 +422,22 @@ func (s *Store) SaveMapLayout(ctx context.Context, mapID int64, in *MapLayout) (
 		return nil, err
 	}
 	kinds := map[int64]string{}
+	stay, stayDev := []int64{}, []int64{}
 	for _, n := range in.Nodes {
 		kinds[n.ID] = n.Kind
+		if n.Kind != NodeDevice {
+			n.DeviceID = 0
+		}
+		stay, stayDev = append(stay, n.ID), append(stayDev, n.DeviceID)
+	}
+	// what is gone goes first, and a node gives its device free before
+	// another one takes it: a device is on a map only once
+	if _, err := tx.Exec(ctx, `DELETE FROM map_nodes WHERE map_id=$1 AND id <> ALL($2)`, mapID, stay); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE map_nodes n SET kind='item', device_id=NULL FROM unnest($2::bigint[], $3::bigint[]) AS m(id, dev)
+		WHERE n.map_id=$1 AND n.id=m.id AND n.device_id <> m.dev`, mapID, stay, stayDev); err != nil {
+		return nil, err
 	}
 	ids := map[int64]int64{} // client id → real id
 	keep := map[int64]bool{}
@@ -488,7 +518,7 @@ func (s *Store) SaveMapLayout(ctx context.Context, mapID int64, in *MapLayout) (
 			}
 		}
 		var real int64
-		if n.ID > 0 && old[n.ID] {
+		if old[n.ID] && !keep[n.ID] {
 			_, err = tx.Exec(ctx, `UPDATE map_nodes SET kind=$2, device_id=$3, submap_id=$4, label=$5, x=$6, y=$7, icon=$8, size=$9, u=$10, host_device=$11, host_devices=$12, auto_vms=$13, auto=$14, rack_h=$15, rack_w=$16, rack_x=$17 WHERE id=$1`,
 				n.ID, n.Kind, dev, sub, n.Label, n.X, n.Y, n.Icon, n.Size, n.U, hostDev, hostDevs(n.HostDevices), n.AutoVMs, n.Auto, n.RackH, n.RackW, n.RackX)
 			real = n.ID
@@ -528,6 +558,18 @@ func (s *Store) SaveMapLayout(ctx context.Context, mapID int64, in *MapLayout) (
 			}
 		}
 	}
+	// links of this map that are still there (those of deleted nodes are not)
+	oldLinks, err := mapIDs(ctx, tx, `SELECT id FROM map_links WHERE map_id=$1`, mapID)
+	if err != nil {
+		return nil, err
+	}
+	stay = []int64{}
+	for _, k := range in.Links {
+		stay = append(stay, k.ID)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM map_links WHERE map_id=$1 AND id <> ALL($2)`, mapID, stay); err != nil {
+		return nil, err
+	}
 	for _, k := range in.Links {
 		a, okA := ids[k.A]
 		b, okB := ids[k.B]
@@ -562,8 +604,15 @@ func (s *Store) SaveMapLayout(ctx context.Context, mapID int64, in *MapLayout) (
 			pts, _ = json.Marshal(k.Points)
 		}
 		k.A, k.B = a, b
-		if err := tx.QueryRow(ctx, `INSERT INTO map_links(map_id, a_node, b_node, a_if, b_if, a_slot, b_slot, kind, label, route, points, vlans, vni, auto) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
-			mapID, a, b, intPtr(k.AIf), intPtr(k.BIf), k.ASlot, k.BSlot, k.Kind, k.Label, k.Route, pts, vls, k.VNI, k.Auto).Scan(&k.ID); err != nil {
+		args := []any{a, b, intPtr(k.AIf), intPtr(k.BIf), k.ASlot, k.BSlot, k.Kind, k.Label, k.Route, pts, vls, k.VNI, k.Auto}
+		if oldLinks[k.ID] {
+			delete(oldLinks, k.ID) // an id sent twice is used once
+			_, err = tx.Exec(ctx, `UPDATE map_links SET a_node=$2, b_node=$3, a_if=$4, b_if=$5, a_slot=$6, b_slot=$7, kind=$8, label=$9, route=$10, points=$11, vlans=$12, vni=$13, auto=$14 WHERE id=$1`, append([]any{k.ID}, args...)...)
+		} else {
+			err = tx.QueryRow(ctx, `INSERT INTO map_links(map_id, a_node, b_node, a_if, b_if, a_slot, b_slot, kind, label, route, points, vlans, vni, auto) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+				append([]any{mapID}, args...)...).Scan(&k.ID)
+		}
+		if err != nil {
 			return nil, err
 		}
 		out.Links = append(out.Links, k)
@@ -572,11 +621,19 @@ func (s *Store) SaveMapLayout(ctx context.Context, mapID int64, in *MapLayout) (
 		return nil, err
 	}
 	// HA groups: two or more devices, items or hypervisors, each in one group
-	if _, err := tx.Exec(ctx, `DELETE FROM map_ha WHERE map_id=$1`, mapID); err != nil {
-		return nil, err
-	}
 	if len(in.HA) > 100 {
 		return nil, errors.New("a map can have at most 100 HA groups")
+	}
+	stay = []int64{}
+	for _, g := range in.HA {
+		stay = append(stay, g.ID)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM map_ha WHERE map_id=$1 AND id <> ALL($2)`, mapID, stay); err != nil {
+		return nil, err
+	}
+	oldHA, err := mapIDs(ctx, tx, `SELECT id FROM map_ha WHERE map_id=$1`, mapID)
+	if err != nil {
+		return nil, err
 	}
 	inGroup := map[int64]bool{}
 	for _, g := range in.HA {
@@ -599,11 +656,18 @@ func (s *Store) SaveMapLayout(ctx context.Context, mapID int64, in *MapLayout) (
 			inGroup[real] = true
 			nodes = append(nodes, real)
 		}
-		if len(nodes) < 2 || len(nodes) > 16 {
+		// one whose other members were deleted stays until a person adds one
+		if len(nodes) < 2 && (len(nodes) == 0 || !oldHA[g.ID]) || len(nodes) > 16 {
 			return nil, errors.New("a HA group has 2–16 members")
 		}
 		g.Nodes = nodes
-		if err := tx.QueryRow(ctx, `INSERT INTO map_ha(map_id, name, kind, nodes) VALUES($1,$2,$3,$4) RETURNING id`, mapID, g.Name, g.Kind, nodes).Scan(&g.ID); err != nil {
+		if oldHA[g.ID] {
+			delete(oldHA, g.ID)
+			_, err = tx.Exec(ctx, `UPDATE map_ha SET name=$2, kind=$3, nodes=$4 WHERE id=$1`, g.ID, g.Name, g.Kind, nodes)
+		} else {
+			err = tx.QueryRow(ctx, `INSERT INTO map_ha(map_id, name, kind, nodes) VALUES($1,$2,$3,$4) RETURNING id`, mapID, g.Name, g.Kind, nodes).Scan(&g.ID)
+		}
+		if err != nil {
 			return nil, err
 		}
 		out.HA = append(out.HA, g)
@@ -625,10 +689,29 @@ func (s *Store) SaveMapLayout(ctx context.Context, mapID int64, in *MapLayout) (
 		}
 		out.Background = bg
 	}
-	if _, err := tx.Exec(ctx, `UPDATE maps SET updated_at=$2 WHERE id=$1`, mapID, s.now()); err != nil {
+	if person {
+		rev++
+	}
+	out.Rev = &rev
+	if _, err := tx.Exec(ctx, `UPDATE maps SET updated_at=$2, saves=$3 WHERE id=$1`, mapID, s.now(), rev); err != nil {
 		return nil, err
 	}
 	return out, tx.Commit(ctx)
+}
+
+// mapIDs reads the ids of what belongs to a map: an id an editor sends
+// counts only when it is one of them.
+func mapIDs(ctx context.Context, tx pgx.Tx, q string, mapID int64) (map[int64]bool, error) {
+	rows, err := tx.Query(ctx, q, mapID)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	out := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, err
 }
 
 // ---- live data for the map
