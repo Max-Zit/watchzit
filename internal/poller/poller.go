@@ -822,6 +822,16 @@ func (p *Poller) haState(ctx context.Context, deviceID int64, state, source stri
 	p.haLast[deviceID] = [2]string{state, source}
 	p.mu.Unlock()
 	if err := p.store.SetHAState(ctx, deviceID, state, source); err != nil {
+		// not stored: the next run tries again
+		p.mu.Lock()
+		if p.haLast[deviceID] == [2]string{state, source} {
+			if seen {
+				p.haLast[deviceID] = last
+			} else {
+				delete(p.haLast, deviceID)
+			}
+		}
+		p.mu.Unlock()
 		p.log.Warn("poller: cannot save the HA role", "device", deviceID, "err", err)
 	}
 }
