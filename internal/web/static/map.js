@@ -2177,7 +2177,9 @@
     if (e) e.hidden = editing && dirty;
   }
   function discard() {
-    if (!dirty || !window.confirm(T("Discard the changes made since the last save?"))) return;
+    if (dirty && window.confirm(T("Discard the changes made since the last save?"))) loadAgain();
+  }
+  function loadAgain() {
     var v = { x: view.x, y: view.y, k: view.k };
     dirty = false;
     setSave("");
@@ -2244,7 +2246,7 @@
     selected = null; render();
     var p = openPanel(cap(T("somebody else saved this map in the meantime")));
     p.appendChild(h("p", { "class": "small" }, T("Your changes are not saved. Only one of the two versions can stay:")));
-    p.appendChild(button(T("Load the other version"), "secondary", discard));
+    p.appendChild(button(T("Load the other version"), "secondary", loadAgain));
     p.appendChild(h("p", { "class": "muted small" }, T("Your changes since your last save are lost.")));
     p.appendChild(button(T("Save mine anyway"), "danger", function () { rev = theirs; closePanel(); save(); }));
     p.appendChild(h("p", { "class": "muted small" }, T("What the other person changed is lost.")));
