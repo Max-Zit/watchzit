@@ -6,6 +6,7 @@
   {{if .User.IsAdmin}}<a class="btn secondary sm" href="/settings/logs">{{template "icon" "settings"}}{{.T "Syslog and traps"}}</a>{{end}}
 </div>
 {{if not .Data.Received}}<p class="flash info">{{.T "Receiving syslog messages and traps is off; an administrator switches it on under Settings → Syslog and traps."}}</p>{{end}}
+{{with .Data.Unknown}}<p class="flash warn" role="status">{{template "icon" "alert"}}<span>{{.}}</span></p>{{end}}
 <form method="get" action="/logs" class="row wrap">
   <input type="search" name="q" value="{{$f.Text}}" placeholder="{{.T "Search"}}" aria-label="{{.T "Search"}}">
   <select name="device" aria-label="{{.T "Device"}}" data-autosubmit><option value="0">{{.T "All devices"}}</option>{{range .Data.Devices}}<option value="{{.ID}}" {{if eq .ID $f.DeviceID}}selected{{end}}>{{.Name}}</option>{{end}}</select>

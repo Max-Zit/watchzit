@@ -65,7 +65,7 @@ func TestConfigBackup(t *testing.T) {
 	if r := c.get("/devices/1"); !strings.Contains(r.body, "Configuration backups") || !strings.Contains(r.body, "+1") {
 		t.Fatal("device page lacks the backups")
 	}
-	if ls, _ := e.st.Logs(ctx, store.LogFilter{DeviceID: 1}); len(ls) != 1 || !strings.Contains(ls[0].Message, "configuration changed: +1") {
+	if ls, _ := e.st.Logs(ctx, store.LogFilter{DeviceID: 1, MaxLevel: 7}); len(ls) != 1 || !strings.Contains(ls[0].Message, "configuration changed: +1") {
 		t.Fatalf("log: %+v", ls)
 	}
 	// a failure is recorded and logged

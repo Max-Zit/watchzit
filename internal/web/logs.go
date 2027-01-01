@@ -28,15 +28,30 @@ type logSettingsData struct {
 	C        logrecv.Config
 	Received int64
 	Dropped  int
+	Unknown  string // messages of unknown senders were dropped: says how many
 	Err      string
 	Off      bool // no receiver (development server without it)
 	Fixed    bool // receivers and ports come from the server's command line
+}
+
+// droppedUnknown says that a flood from addresses no device has was cut
+// ("": none since the start).
+func (s *Server) droppedUnknown(r *http.Request) string {
+	if s.Logs == nil {
+		return ""
+	}
+	n := s.Logs.DroppedUnknown()
+	if n == 0 {
+		return ""
+	}
+	return translate(s.lang(r, userFrom(r)), "%d messages from addresses that are not devices were dropped since the start, because more than %d came in a minute. Add the senders as devices to keep everything they send.", n, logrecv.MaxUnknown)
 }
 
 func (s *Server) handleLogSettings(w http.ResponseWriter, r *http.Request) {
 	d := &logSettingsData{C: s.LogConfig(r.Context()), Off: s.Logs == nil, Fixed: s.Receivers.Set()}
 	if s.Logs != nil {
 		_, d.Received, d.Dropped, d.Err = s.Logs.Status()
+		d.Unknown = s.droppedUnknown(r)
 	}
 	s.render(w, r, http.StatusOK, "logsettings", &Page{Title: "Syslog and traps", Nav: "settings", Data: d})
 }
@@ -88,6 +103,7 @@ type logsData struct {
 	Query    string // the filter as URL parameters (paging)
 	Older    int64  // the ID for the next page
 	Received bool   // the receiver is on
+	Unknown  string // see droppedUnknown
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +124,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	devs, _ := s.store.Devices(r.Context(), store.DeviceFilter{})
 	c := s.LogConfig(r.Context())
-	d := &logsData{Logs: logs, F: f, Devices: devs, Received: c.Syslog || c.Traps,
+	d := &logsData{Logs: logs, F: f, Devices: devs, Received: c.Syslog || c.Traps, Unknown: s.droppedUnknown(r),
 		Query: "kind=" + f.Kind + "&q=" + url.QueryEscape(f.Text) + "&level=" + strconv.Itoa(f.MaxLevel) + "&device=" + strconv.FormatInt(f.DeviceID, 10)}
 	if len(logs) == f.Limit {
 		d.Older = logs[len(logs)-1].ID

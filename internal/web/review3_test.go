@@ -25,7 +25,7 @@ func TestLogsOfRemovedDevice(t *testing.T) {
 	if err := e.st.AddLogs(ctx, ms); err != nil {
 		t.Fatal(err)
 	}
-	got, err := e.st.Logs(ctx, store.LogFilter{})
+	got, err := e.st.Logs(ctx, store.LogFilter{MaxLevel: 7})
 	if err != nil || len(got) != 2 || got[0].Message != "here" || got[0].DeviceID != id || got[1].DeviceID != 0 {
 		t.Fatalf("%+v %v", got, err)
 	}

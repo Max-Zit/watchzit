@@ -38,6 +38,14 @@ type LogMessage struct {
 	Message  string
 }
 
+// Trim cuts the texts to what is stored. They are copies then: a short piece
+// of a datagram does not keep all of it in memory.
+func (m *LogMessage) Trim() {
+	m.Host = strings.Clone(cutText(m.Host, 200))
+	m.Tag = strings.Clone(cutText(m.Tag, 100))
+	m.Message = strings.Clone(cutText(m.Message, 4000))
+}
+
 // AddLogs stores received messages.
 func (s *Store) AddLogs(ctx context.Context, ms []LogMessage) error {
 	if len(ms) == 0 {
@@ -45,6 +53,7 @@ func (s *Store) AddLogs(ctx context.Context, ms []LogMessage) error {
 	}
 	at, dev, src, kind, fac, sev, host, tag, msg := []time.Time{}, []*int64{}, []string{}, []string{}, []int16{}, []int16{}, []string{}, []string{}, []string{}
 	for _, m := range ms {
+		m.Trim()
 		at = append(at, m.At)
 		if m.DeviceID != 0 {
 			id := m.DeviceID
@@ -56,9 +65,9 @@ func (s *Store) AddLogs(ctx context.Context, ms []LogMessage) error {
 		kind = append(kind, m.Kind)
 		fac = append(fac, int16(m.Facility)) // #nosec G115 -- 0–23 or -1
 		sev = append(sev, int16(m.Severity)) // #nosec G115 -- 0–7
-		host = append(host, cutText(m.Host, 200))
-		tag = append(tag, cutText(m.Tag, 100))
-		msg = append(msg, cutText(m.Message, 4000))
+		host = append(host, m.Host)
+		tag = append(tag, m.Tag)
+		msg = append(msg, m.Message)
 	}
 	// a device removed since the receiver read the addresses: its messages
 	// stay, without a device
@@ -83,7 +92,7 @@ func cutText(s string, n int) string { return textcut.Cut(s, n) }
 type LogFilter struct {
 	DeviceID int64
 	Kind     string
-	MaxLevel int    // only levels up to this (0–7; 7 = all)
+	MaxLevel int    // only levels up to this (0–7; 7 = all, 0 = emergencies only)
 	Text     string // contains, case-insensitive
 	Before   int64  // older than this ID (paging)
 	Since    time.Time
@@ -95,7 +104,7 @@ func (s *Store) Logs(ctx context.Context, f LogFilter) ([]*LogMessage, error) {
 	if f.Limit <= 0 || f.Limit > 5000 {
 		f.Limit = 200
 	}
-	if f.MaxLevel <= 0 || f.MaxLevel > 7 {
+	if f.MaxLevel < 0 || f.MaxLevel > 7 {
 		f.MaxLevel = 7
 	}
 	rows, err := s.db.Query(ctx, `SELECT l.id, l.at, COALESCE(l.device_id,0), COALESCE(d.name,''), host(l.source), l.kind, l.facility, l.severity, l.host, l.tag, l.message

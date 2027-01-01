@@ -10,6 +10,7 @@
   <p class="muted">{{.T "Routers, switches, firewalls and servers can send their log messages (syslog) and SNMP traps to WatchZit. They appear under Logs, on the device they come from, and triggers can open problems from them."}}</p>
   {{if .Data.Off}}<p class="flash info">{{.T "This server does not receive messages."}}</p>{{else}}
   <p class="small">{{.T "Received since the start"}}: <b>{{.Data.Received}}</b>{{if .Data.Dropped}} · <span class="warntext">{{.T "dropped (too many at once)"}}: {{.Data.Dropped}}</span>{{end}}</p>
+  {{with .Data.Unknown}}<div class="flash warn" role="status">{{template "icon" "alert"}}<span>{{.}}</span></div>{{end}}
   {{with .Data.Err}}<div class="flash err" role="alert">{{template "icon" "alert"}}<span>{{.}}</span></div>{{end}}{{end}}
   {{if .Data.Fixed}}<p class="flash info">{{.T "Which receivers run and on which ports is set by the server's start options (-syslog-listen, -trap-listen, for example in a container platform). The other settings here still apply."}}</p>{{end}}
   <form method="post" action="/settings/logs" class="stack">

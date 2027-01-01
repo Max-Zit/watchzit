@@ -51,7 +51,7 @@ func TestLogs(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		_ = rcv.Flush(ctx)
-		if ls, _ := e.st.Logs(ctx, store.LogFilter{Limit: 10}); len(ls) == 3 || time.Now().After(deadline) {
+		if ls, _ := e.st.Logs(ctx, store.LogFilter{Limit: 10, MaxLevel: 7}); len(ls) == 3 || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)

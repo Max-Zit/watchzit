@@ -56,9 +56,17 @@ type Receiver struct {
 	cfg     Config
 	conns   []net.PacketConn
 	addrs   map[netip.Addr]int64
+	knowing bool // addrs were read at least once, with the devices added by name
 	queue   []store.LogMessage
+	waiting int // in the queue or on the way to the database
+	strange int // of them from addresses no device has
 	dropped int
-	lastErr string
+	// messages of addresses no device has, in this minute, and how many were
+	// too many since the start
+	minute        time.Time
+	minuteStrange int
+	tooMany       int64
+	lastErr       string
 	// Received counts the messages since the start (status page).
 	Received int64
 }
@@ -145,6 +153,22 @@ func (r *Receiver) cfgPort(trap bool) int {
 // maxQueue bounds the messages waiting to be stored (a flood is dropped).
 const maxQueue = 20000
 
+// Anybody can send from an address no device has (also a forged one). Such
+// messages get at most half a queue and MaxUnknown a minute, so a flood of
+// them neither keeps out the devices' messages nor fills the disk.
+const (
+	maxStrange = maxQueue / 2
+	MaxUnknown = 6000
+)
+
+// DroppedUnknown is how many messages of addresses no device has were left
+// out since the start, because too many came at once.
+func (r *Receiver) DroppedUnknown() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.tooMany
+}
+
 func (r *Receiver) serve(c net.PacketConn, trap bool) {
 	buf := make([]byte, 65535)
 	for {
@@ -213,22 +237,37 @@ func (r *Receiver) known(a netip.Addr) bool {
 }
 
 func (r *Receiver) enqueue(m store.LogMessage) {
+	m.Trim() // what waits is no longer than what is stored
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	m.DeviceID = r.addrs[m.Source]
 	if m.DeviceID == 0 && !r.cfg.Unknown {
 		return
 	}
-	if len(r.queue) >= maxQueue {
+	// (until the devices are known, every sender may be one)
+	if strange := m.DeviceID == 0 && r.knowing; strange {
+		if at := m.At.Truncate(time.Minute); !at.Equal(r.minute) {
+			r.minute, r.minuteStrange = at, 0
+		}
+		if r.minuteStrange >= MaxUnknown || r.strange >= maxStrange {
+			if r.tooMany++; r.tooMany == 1 {
+				r.log.Warn("syslog: too many messages from addresses no device has, some are dropped", "source", m.Source)
+			}
+			return
+		}
+		r.minuteStrange++
+		r.strange++
+	} else if r.waiting-r.strange >= maxQueue {
 		r.dropped++
 		return
 	}
+	r.waiting++
 	r.queue = append(r.queue, m)
 	r.Received++
 }
 
 // Flush stores the waiting messages. Those the database did not take stay
-// for the next time, up to maxQueue; what does not fit counts as dropped.
+// for the next time and count as waiting (see enqueue).
 func (r *Receiver) Flush(ctx context.Context) error {
 	r.mu.Lock()
 	q := r.queue
@@ -243,17 +282,26 @@ func (r *Receiver) Flush(ctx context.Context) error {
 		}
 		if err != nil {
 			r.mu.Lock()
-			q = append(q[:len(q):len(q)], r.queue...)
-			if over := len(q) - maxQueue; over > 0 {
-				q, r.dropped = q[:maxQueue], r.dropped+over
-			}
-			r.queue = q
+			r.queue = append(q[:len(q):len(q)], r.queue...)
 			r.mu.Unlock()
 			return err
 		}
+		r.gone(q[:n])
 		q = q[n:]
 	}
 	return nil
+}
+
+// gone takes messages off the count of those that wait.
+func (r *Receiver) gone(ms []store.LogMessage) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.waiting -= len(ms)
+	for i := range ms {
+		if ms[i].DeviceID == 0 && r.strange > 0 {
+			r.strange--
+		}
+	}
 }
 
 // oneByOne stores a batch message by message, without the ones the database
@@ -288,7 +336,7 @@ func (r *Receiver) refresh(ctx context.Context, names bool) {
 		return
 	}
 	r.mu.Lock()
-	r.addrs = a
+	r.addrs, r.knowing = a, r.knowing || names
 	r.mu.Unlock()
 }
 
