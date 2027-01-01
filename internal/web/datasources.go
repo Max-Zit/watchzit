@@ -165,8 +165,9 @@ func (s *Server) handleDataSourceDelete(w http.ResponseWriter, r *http.Request) 
 // queryCache keeps answers for a short while, so a dashboard on several
 // screens does not ask the database again for each of them.
 type queryCache struct {
-	mu sync.Mutex
-	m  map[string]cachedQuery
+	mu   sync.Mutex
+	m    map[string]cachedQuery
+	size int // bytes, about
 }
 
 type cachedQuery struct {
@@ -175,7 +176,20 @@ type cachedQuery struct {
 	err error
 }
 
-const queryTTL = 20 * time.Second
+const (
+	queryTTL      = 20 * time.Second
+	maxCached     = 500
+	maxCachedSize = 64 << 20
+)
+
+// cacheSize is about how many bytes an answer takes.
+func cacheSize(key string, v cachedQuery) int {
+	n := len(key) + 200
+	for _, s := range v.ss {
+		n += len(s.Name) + 24*len(s.T) + 100
+	}
+	return n
+}
 
 func (c *queryCache) get(key string, now time.Time) (cachedQuery, bool) {
 	c.mu.Lock()
@@ -187,15 +201,40 @@ func (c *queryCache) get(key string, now time.Time) (cachedQuery, bool) {
 func (c *queryCache) put(key string, v cachedQuery) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.m == nil || len(c.m) > 500 {
+	if c.m == nil {
 		c.m = map[string]cachedQuery{}
 	}
+	for k, x := range c.m {
+		if k == key || v.at.Sub(x.at) >= queryTTL {
+			c.drop(k)
+		}
+	}
+	n := cacheSize(key, v)
+	if n > maxCachedSize {
+		return
+	}
+	for len(c.m) >= maxCached || c.size+n > maxCachedSize {
+		oldest := ""
+		for k, x := range c.m {
+			if oldest == "" || x.at.Before(c.m[oldest].at) {
+				oldest = k
+			}
+		}
+		c.drop(oldest)
+	}
 	c.m[key] = v
+	c.size += n
+}
+
+// drop removes an answer (c.mu is held).
+func (c *queryCache) drop(key string) {
+	c.size -= cacheSize(key, c.m[key])
+	delete(c.m, key)
 }
 
 func (c *queryCache) forget() {
 	c.mu.Lock()
-	c.m = nil
+	c.m, c.size = nil, 0
 	c.mu.Unlock()
 }
 

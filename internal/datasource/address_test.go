@@ -167,7 +167,10 @@ func TestUnixOf(t *testing.T) {
 }
 
 // manyRows is a result with n rows.
-type manyRows struct{ i, n int }
+type manyRows struct {
+	i, n int
+	text string
+}
 
 func (r *manyRows) Columns() []string { return []string{"time", "value"} }
 func (r *manyRows) Close() error      { return nil }
@@ -176,22 +179,29 @@ func (r *manyRows) Next(dest []driver.Value) error {
 		return io.EOF
 	}
 	dest[0], dest[1] = int64(1793268000+r.i), int64(1)
+	if r.text != "" {
+		dest[1] = r.text
+	}
 	return nil
 }
 
 type rowsConn struct {
 	recConn
-	n int
+	n    int
+	text string
 }
 
 func (c *rowsConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
-	return &manyRows{n: c.n}, nil
+	return &manyRows{n: c.n, text: c.text}, nil
 }
 
-type rowsDriver struct{ n int }
+type rowsDriver struct {
+	n    int
+	text string
+}
 
 func (d *rowsDriver) Connect(context.Context) (driver.Conn, error) {
-	return &rowsConn{recConn{d: &recDriver{}}, d.n}, nil
+	return &rowsConn{recConn{d: &recDriver{}}, d.n, d.text}, nil
 }
 func (d *rowsDriver) Driver() driver.Driver { return nil }
 
@@ -200,11 +210,18 @@ func TestSQLLimits(t *testing.T) {
 	old := openDB
 	defer func() { openDB = old }()
 	for n, ok := range map[int]bool{MaxRows: true, MaxRows + 1: false} {
-		openDB = func(Config) (*sql.DB, error) { return sql.OpenDB(&rowsDriver{n}), nil }
+		openDB = func(Config) (*sql.DB, error) { return sql.OpenDB(&rowsDriver{n: n}), nil }
 		_, err := Query(context.Background(), Config{Kind: MySQL, Address: "db"}, Request{Query: "SELECT 1", From: from, To: to})
 		if (err == nil) != ok {
 			t.Errorf("%d rows: %v", n, err)
 		}
+	}
+	// long texts reach the limit of bytes long before that of rows
+	openDB = func(Config) (*sql.DB, error) {
+		return sql.OpenDB(&rowsDriver{n: 1000, text: strings.Repeat("x", 64<<10)}), nil
+	}
+	if _, err := Query(context.Background(), Config{Kind: MySQL, Address: "db"}, Request{Query: "SELECT 1", From: from, To: to}); err == nil || !strings.Contains(err.Error(), "MB") {
+		t.Errorf("64 MB of text: %v", err)
 	}
 	var table [][]any
 	for i := range MaxSeries + 5 {

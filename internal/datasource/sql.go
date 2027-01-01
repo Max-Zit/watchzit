@@ -47,6 +47,7 @@ func openSQL(c Config) (*sql.DB, error) {
 		if err != nil {
 			return nil, errors.New("invalid PostgreSQL address")
 		}
+		cfg.MaxProtocolMessageBodyLen = MaxBody // one row
 		if mode == "prefer" {
 			NoClearPassword(&cfg.Config)
 		}
@@ -235,8 +236,8 @@ func querySQL(ctx context.Context, c Config, r Request) ([]Series, error) {
 	return tableSeries(cols, table)
 }
 
-// readTable runs the query and reads its rows (at most MaxRows); the rows
-// are closed when it returns, so the transaction can run another query.
+// readTable runs the query and reads its rows (at most MaxRows, and MaxBody
+// bytes); the rows closed when it returns, so the transaction can run another query.
 func readTable(ctx context.Context, tx *sql.Tx, q string) ([]string, [][]any, error) {
 	rows, err := tx.QueryContext(ctx, q)
 	if err != nil {
@@ -248,6 +249,7 @@ func readTable(ctx context.Context, tx *sql.Tx, q string) ([]string, [][]any, er
 		return nil, nil, err
 	}
 	var table [][]any
+	size := 0
 	for rows.Next() {
 		if len(table) >= MaxRows {
 			return nil, nil, fmt.Errorf("the query gives more than %d rows; group it by time", MaxRows)
@@ -259,6 +261,19 @@ func readTable(ctx context.Context, tx *sql.Tx, q string) ([]string, [][]any, er
 		}
 		if err := rows.Scan(ptrs...); err != nil {
 			return nil, nil, err
+		}
+		for _, v := range vals {
+			switch x := v.(type) {
+			case []byte:
+				size += len(x)
+			case string:
+				size += len(x)
+			default:
+				size += 8
+			}
+		}
+		if size > MaxBody {
+			return nil, nil, fmt.Errorf("the query gives more than %d MB; choose fewer columns or group it by time", MaxBody>>20)
 		}
 		table = append(table, vals)
 	}
