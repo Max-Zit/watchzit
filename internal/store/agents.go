@@ -144,6 +144,21 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, pub []byte, hostn
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	// this key has a device already, which never sent anything: the answer to
+	// its enrollment was lost, and it asks again. The code only has to be one
+	// of ours: that first time may have used it up. With an agent that
+	// reports, the key is a copy (a cloned computer).
+	var old AgentInfo
+	var fresh bool
+	err = tx.QueryRow(ctx, `SELECT id, name, agent_inventory = '{}' AND EXISTS(SELECT 1 FROM enroll_tokens WHERE token_hash=$2 AND NOT revoked)
+		FROM devices WHERE agent_key=$1`, pub, enrollHash(token)).Scan(&old.DeviceID, &old.Device, &fresh)
+	if err == nil && fresh {
+		old.AgentID, old.Version, old.OS = KeyID(pub), version, osName
+		return &old, nil
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
 	var tid int64
 	var group *int64
 	var hash []byte
@@ -209,7 +224,7 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, pub []byte, hostn
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE devices SET agent_key=$2, agent_id=$3, agent_version=$4, agent_os=$5, agent_ip=$6, agent_seen=$7, collector=false WHERE id=$1`,
+	if _, err := tx.Exec(ctx, `UPDATE devices SET agent_key=$2, agent_id=$3, agent_version=$4, agent_os=$5, agent_ip=$6, agent_seen=$7, agent_inventory='{}', collector=false WHERE id=$1`,
 		id, pub, KeyID(pub), version, truncate(osName, 200), ip, s.now()); err != nil {
 		return nil, err
 	}

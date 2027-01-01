@@ -280,6 +280,12 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 				_ = ws.Close(websocket.StatusTryAgainLater, "the results were not stored")
 				return
 			}
+			if env.Type == proto.TypeHello {
+				// without it the agent gets no welcome: no watched
+				// services, no work as a collector, until it connects again
+				_ = ws.Close(websocket.StatusTryAgainLater, "the server is not ready")
+				return
+			}
 		}
 	}
 }
