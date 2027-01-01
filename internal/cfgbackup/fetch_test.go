@@ -143,3 +143,17 @@ func TestFetchCut(t *testing.T) {
 		}
 	}
 }
+
+// TestFetchBadBytes: a banner in another character set does not keep a
+// configuration out of the database.
+func TestFetchBadBytes(t *testing.T) {
+	d := device(t, func(_ string, ch ssh.Channel) uint32 {
+		_, _ = ch.Write([]byte("hostname r1\nbanner Zug\xe4nge\x00\nend\n"))
+		return 0
+	})
+	d.Method, d.Command = Command, "show"
+	r, err := Fetch(context.Background(), d)
+	if err != nil || r.Text != "hostname r1\nbanner Zug?nge\nend\n" {
+		t.Fatalf("%q %v", r, err)
+	}
+}

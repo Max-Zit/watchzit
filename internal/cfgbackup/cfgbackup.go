@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/max-zit/watchzit/internal/textcut"
 )
 
 // Methods: what to run on the device.
@@ -128,15 +130,16 @@ func Fetch(ctx context.Context, t Target) (*Result, error) {
 	} else if err != nil {
 		incomplete = true
 	}
+	// (Clean: the database takes only valid UTF-8 without NUL)
 	if IsXML(t.Method) {
-		text, err := firewallXML(t.Method, out.b.String(), msg.b.String())
+		text, err := firewallXML(t.Method, textcut.Clean(out.b.String()), textcut.Clean(msg.b.String()))
 		if err != nil {
 			return nil, err
 		}
 		return &Result{Text: text, HostKey: hostKey, Incomplete: !Complete(t.Method, text), Cut: cut}, nil
 	}
 	// messages first: the end of a configuration tells whether it is whole
-	text := Normalize(t.Method, joinLines(msg.b.String(), out.b.String()))
+	text := Normalize(t.Method, textcut.Clean(joinLines(msg.b.String(), out.b.String())))
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("the device returned an empty configuration")
 	}
