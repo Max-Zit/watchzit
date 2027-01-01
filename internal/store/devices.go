@@ -954,12 +954,25 @@ func (s *Store) UpdateCheck(ctx context.Context, id int64, in CheckInput) error 
 		in.Params.HostKey = c.Params.HostKey
 	}
 	raw, _ := json.Marshal(in.Params) // #nosec G117 -- Secret is sealed above
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
 	// pausing and unpausing clear the last result (see pauseChecks)
-	if _, err := s.db.Exec(ctx, `UPDATE checks SET name=$2, params=$3, interval_s=$4, paused=$5,
+	if _, err := tx.Exec(ctx, `UPDATE checks SET name=$2, params=$3, interval_s=$4, paused=$5,
 		status=CASE WHEN paused=$5 THEN status ELSE 'unknown' END, status_since=CASE WHEN paused=$5 THEN status_since ELSE $6 END,
 		last_run=CASE WHEN paused=$5 THEN last_run END, last_text=CASE WHEN paused=$5 THEN last_text ELSE '' END,
 		last_values=CASE WHEN paused=$5 THEN last_values ELSE '{}' END WHERE id=$1`,
 		id, in.Name, raw, in.IntervalS, in.Paused, s.now()); err != nil {
+		return err
+	}
+	for _, m := range metricsOf(in.Type, in.Params) { // the unit of a value is a setting
+		if _, err := tx.Exec(ctx, `UPDATE series SET unit=$3 WHERE check_id=$1 AND metric=$2 AND unit<>$3`, id, m.Metric, m.Unit); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	return s.refreshStatus(ctx, c.DeviceID, in.Paused && !c.Paused && c.Status == StatusDown)
