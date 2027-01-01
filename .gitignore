@@ -8,3 +8,4 @@
 /dist/
 credentials.txt
 .claude/
+/packaging/appliance/vmdkstream
