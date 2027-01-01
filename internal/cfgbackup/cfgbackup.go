@@ -1,5 +1,6 @@
 // Package cfgbackup reads the configuration of network devices over SSH
-// (MikroTik RouterOS, Cisco IOS, FortiGate, or any command), removes the
+// (MikroTik RouterOS, Cisco IOS, FortiGate, pfSense, OPNsense, or any
+// command), removes the
 // lines that change on every read (time stamps), and compares versions.
 package cfgbackup
 
@@ -24,11 +25,13 @@ const (
 	MikroTik  = "mikrotik"
 	Cisco     = "cisco"
 	FortiGate = "fortigate"
+	PfSense   = "pfsense"
+	OPNsense  = "opnsense"
 	Command   = "command"
 )
 
 // Methods lists them in the order the console offers them.
-var Methods = []string{MikroTik, Cisco, FortiGate, Command}
+var Methods = []string{MikroTik, Cisco, FortiGate, PfSense, OPNsense, Command}
 
 // CommandOf is the command a method runs (custom: the given one).
 func CommandOf(method, custom string) string {
@@ -39,6 +42,10 @@ func CommandOf(method, custom string) string {
 		return "show running-config"
 	case FortiGate:
 		return "show full-configuration"
+	case PfSense:
+		return "cat /cf/conf/config.xml"
+	case OPNsense:
+		return "cat /conf/config.xml"
 	}
 	return custom
 }
@@ -120,6 +127,13 @@ func Fetch(ctx context.Context, t Target) (*Result, error) {
 		}
 	} else if err != nil {
 		incomplete = true
+	}
+	if IsXML(t.Method) {
+		text, err := firewallXML(t.Method, out.b.String(), msg.b.String())
+		if err != nil {
+			return nil, err
+		}
+		return &Result{Text: text, HostKey: hostKey, Incomplete: !Complete(t.Method, text), Cut: cut}, nil
 	}
 	// messages first: the end of a configuration tells whether it is whole
 	text := Normalize(t.Method, joinLines(msg.b.String(), out.b.String()))
@@ -259,7 +273,7 @@ func Normalize(method, s string) string {
 	return strings.TrimSpace(strings.Join(out, "\n")) + "\n"
 }
 
-// Hash identifies a configuration.
+// Hash identifies a text. Configurations are compared by Fingerprint.
 func Hash(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return base64.RawURLEncoding.EncodeToString(h[:12])

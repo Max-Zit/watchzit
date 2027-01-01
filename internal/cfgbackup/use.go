@@ -43,6 +43,8 @@ func Complete(method, text string) bool {
 	case Cisco:
 		t := strings.TrimSpace(text)
 		return strings.HasSuffix(t, "\nend") && strings.Contains("\n"+t, "\ninterface ")
+	case PfSense, OPNsense:
+		return strings.HasSuffix(strings.TrimSpace(text), "</"+method+">")
 	}
 	return false
 }
@@ -58,6 +60,8 @@ func CutShort(method string, r *Result, before string) bool {
 		return r.Incomplete || !Complete(MikroTik, r.Text)
 	case Cisco:
 		return !Complete(Cisco, r.Text) && (r.Cut || Complete(Cisco, before))
+	case PfSense, OPNsense:
+		return !Complete(method, r.Text)
 	}
 	return r.Cut
 }

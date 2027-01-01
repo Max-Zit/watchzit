@@ -65,19 +65,21 @@ func (s *Server) backupWhole(ctx context.Context, b *store.DeviceBackup, whole b
 		err = errIncomplete
 	}
 	var last *store.ConfigVersion
-	h, cut := "", false
+	h, same, cut := "", false, false
 	if err == nil {
 		if last, err = s.store.LatestConfig(ctx, b.DeviceID); err != nil {
 			return false, "", err
 		}
-		h = cfgbackup.Hash(res.Text)
+		h = cfgbackup.Fingerprint(b.Method, res.Text)
+		// (a firewall read with an own command before: the content again)
+		same = last != nil && (last.Hash == h || cfgbackup.IsXML(b.Method) && cfgbackup.Fingerprint(b.Method, last.Content) == h)
 		before := ""
 		if last != nil && b.HostKey != "" {
 			// (without a saved host key another device may answer now: how the
 			// configurations of the one before ended says nothing)
 			before = last.Content
 		}
-		cut = (last == nil || last.Hash != h) && cfgbackup.CutShort(b.Method, res, before)
+		cut = !same && cfgbackup.CutShort(b.Method, res, before)
 	}
 	if cut {
 		_ = s.store.BackupRan(ctx, b.DeviceID, now, hostKey, errIncomplete)
@@ -92,7 +94,7 @@ func (s *Server) backupWhole(ctx context.Context, b *store.DeviceBackup, whole b
 		logMsg(3, "configuration backup failed: "+err.Error())
 		return false, "", err
 	}
-	if last != nil && last.Hash == h {
+	if same {
 		return false, res.Text, nil
 	}
 	v := store.ConfigVersion{DeviceID: b.DeviceID, At: now, Hash: h, Content: res.Text, Method: b.Method, Incomplete: cut}
@@ -325,7 +327,11 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("download") == "1" {
 		s.audit(r, "backup.view", "device:"+strconv.FormatInt(dev, 10), "configuration version %d downloaded", vid)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="`+safeFileName(d.Name)+"-"+cur.At.Format("20060102-1504")+`.txt"`)
+		ext := ".txt"
+		if cfgbackup.IsXML(cur.Method) {
+			ext = ".xml" // as the firewall wants it for a restore
+		}
+		w.Header().Set("Content-Disposition", `attachment; filename="`+safeFileName(d.Name)+"-"+cur.At.Format("20060102-1504")+ext+`"`)
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(cur.Content))
 		return

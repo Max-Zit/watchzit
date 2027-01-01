@@ -533,7 +533,7 @@ func (s *Server) doOp(ctx context.Context, op *store.NetOp, l *opLog, user strin
 		return stop("the configuration backup failed: " + err.Error())
 	}
 	v, err := s.store.LatestConfig(ctx, p.d.ID)
-	if err != nil || v == nil || v.Hash != cfgbackup.Hash(text) {
+	if err != nil || v == nil || v.Hash != cfgbackup.Fingerprint(p.b.Method, text) {
 		return stop("the configuration backup was not stored")
 	}
 	if changed {

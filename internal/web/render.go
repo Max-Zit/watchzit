@@ -481,6 +481,10 @@ func init() {
 			return p.T("Cisco IOS (show running-config)")
 		case "fortigate":
 			return p.T("FortiGate (show full-configuration)")
+		case "pfsense":
+			return "pfSense (config.xml)"
+		case "opnsense":
+			return "OPNsense (config.xml)"
 		}
 		return p.T("Own command")
 	}

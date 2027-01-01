@@ -98,7 +98,7 @@ func (s *Store) DeviceBackups(ctx context.Context) ([]*DeviceBackup, error) {
 // saved one unless its clear flag is set.
 func (s *Store) SaveDeviceBackup(ctx context.Context, b DeviceBackup, clearSecret, clearKey bool) error {
 	switch b.Method {
-	case "mikrotik", "cisco", "fortigate":
+	case "mikrotik", "cisco", "fortigate", "pfsense", "opnsense":
 		b.Command = ""
 	case "command":
 		b.Command = strings.TrimSpace(b.Command)
