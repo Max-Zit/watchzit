@@ -39,6 +39,9 @@ func (p *CheckParams) cleanService(typ string) error {
 	if typ != CheckPortSec && typ != CheckWireless {
 		p.Vendor = ""
 	}
+	if typ != CheckWireless || p.Vendor != "unifi" {
+		p.Site = ""
+	}
 	p.Root = ""
 	p.Count, p.IfIndex, p.IfName, p.Index, p.Descr, p.OID, p.Rate = 0, 0, "", 0, "", "", false
 	p.URL, p.Contains, p.Query, p.User, p.Database, p.Path = strings.TrimSpace(p.URL), strings.TrimSpace(p.Contains),
@@ -89,7 +92,7 @@ func (p *CheckParams) cleanService(typ string) error {
 		}
 		return keep(53)
 	case CheckPostgres, CheckMySQL:
-		p.URL, p.Expect, p.Contains, p.Query, p.RType, p.Path, p.Auth, p.TLS, p.Unit, p.Scale = "", 0, "", "", "", "", "", false, "", 0
+		p.URL, p.Expect, p.Contains, p.Query, p.RType, p.Path, p.Auth, p.Unit, p.Scale = "", 0, "", "", "", "", "", "", 0
 		if p.User == "" || !apiUserRE.MatchString(p.User) {
 			return errors.New("enter the database user (a monitoring user with read rights is enough)")
 		}
@@ -164,6 +167,10 @@ func (p *CheckParams) cleanService(typ string) error {
 		}
 		p.TLS = true // the others speak HTTPS only
 		if p.Vendor == "unifi" {
+			var err error
+			if p.Site, err = cleanSites(p.Site); err != nil {
+				return err
+			}
 			return keep(8443)
 		}
 		return keep(443)
@@ -203,6 +210,29 @@ func (p *CheckParams) cleanService(typ string) error {
 		}
 	}
 	return nil
+}
+
+var siteRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// cleanSites reads the UniFi sites of a check, separated by commas or
+// spaces ("" = only the site default).
+func cleanSites(s string) (string, error) {
+	var out []string
+	for _, x := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' }) {
+		if !siteRE.MatchString(x) {
+			return "", errors.New("a site is the short ID from the address of the controller, for example default or x1ab2cd3 (letters, digits, - and _)")
+		}
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	if len(out) > 20 {
+		return "", errors.New("at most 20 sites in one check")
+	}
+	if len(out) == 1 && out[0] == "default" {
+		return "", nil
+	}
+	return strings.Join(out, ","), nil
 }
 
 func (p *CheckParams) defaultName(typ string) string {

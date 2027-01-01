@@ -582,6 +582,9 @@ func movedSecret(c *store.Check, in store.CheckInput) string {
 
 const errMovedSecret = "Only an administrator can change the port, the user or the trusted host key of a check with a saved password. Type the password again to change them."
 
+// errUncheckedDB is the same for the certificate of a database server.
+const errUncheckedDB = "Only an administrator can switch the certificate check off on a check with a saved password: the password could go to another server."
+
 const errPlainSecret = "Only an administrator can switch HTTPS off on a check with a saved password: the password would be sent unencrypted."
 
 func (s *Server) secretsGuard(r *http.Request, dev *store.Device, in store.DeviceInput) string {
@@ -678,7 +681,7 @@ func checkInput(r *http.Request) store.CheckInput {
 			OID: r.FormValue("oid"), Rate: r.FormValue("rate") == "1", Unit: r.FormValue("unit"), Scale: formFloat(r, "scale"),
 			URL: r.FormValue("url"), Expect: formInt(r, "expect"), Contains: r.FormValue("contains"), Insecure: r.FormValue("insecure") == "1",
 			Query: r.FormValue("query"), RType: r.FormValue("rtype"), User: r.FormValue("user"), Secret: r.FormValue("secret"),
-			Database: r.FormValue("database"), Path: r.FormValue("path"), Auth: r.FormValue("auth"), TLS: r.FormValue("tls") == "1", HV: r.FormValue("hv"), HostKey: r.FormValue("host_key"), Vendor: r.FormValue("vendor")},
+			Database: r.FormValue("database"), Path: r.FormValue("path"), Auth: r.FormValue("auth"), TLS: r.FormValue("tls") == "1", HV: r.FormValue("hv"), HostKey: r.FormValue("host_key"), Vendor: r.FormValue("vendor"), Site: r.FormValue("site")},
 		NewKey: r.FormValue("new_key") == "1"}
 	if k := strings.TrimSpace(r.FormValue("secret_key")); k != "" { // only the SSH form has it
 		in.Params.Secret = strings.ReplaceAll(k, "\r\n", "\n") + "\n" // a private key instead of the password
@@ -752,7 +755,11 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	// the same for switching HTTPS off: the saved password would cross the
 	// network unencrypted
 	if !in.Params.TLS && c.Params.TLS && c.Params.Secret != "" && in.Params.Secret == "" && !userFrom(r).IsAdmin() {
-		s.redirectErr(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), errPlainSecret)
+		msg := errPlainSecret
+		if c.Type == store.CheckPostgres || c.Type == store.CheckMySQL {
+			msg = errUncheckedDB
+		}
+		s.redirectErr(w, r, devURL(c)+"#check-"+strconv.FormatInt(c.ID, 10), msg)
 		return
 	}
 	// and for where and as whom it signs in: another service on that address

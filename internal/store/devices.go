@@ -567,11 +567,12 @@ type CheckParams struct {
 	Database string    `json:"database,omitempty"`
 	Path     string    `json:"path,omitempty"`     // JSON API: where the number is (a.b.0.c)
 	Auth     string    `json:"auth,omitempty"`     // JSON API: "", "basic" or "bearer"
-	TLS      bool      `json:"tls,omitempty"`      // RouterOS: HTTPS (else HTTP)
+	TLS      bool      `json:"tls,omitempty"`      // RouterOS: HTTPS (else HTTP); databases: only with a trusted certificate
 	HV       string    `json:"hv,omitempty"`       // hypervisor platform: vsphere or proxmox
 	HostKey  string    `json:"host_key,omitempty"` // SSH: SHA256 fingerprint of the host key
 	MaxHops  int       `json:"max_hops,omitempty"` // traceroute: the TTL limit
 	Vendor   string    `json:"vendor,omitempty"`   // port security / wireless over an API: which interface
+	Site     string    `json:"site,omitempty"`     // UniFi: the sites, comma-separated ("" = default)
 	Root     string    `json:"root,omitempty"`     // spanning tree: the root bridge last seen
 }
 

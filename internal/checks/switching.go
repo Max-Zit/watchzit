@@ -466,13 +466,25 @@ func unifiAPs(ctx context.Context, p store.CheckParams, t Target) (*SwitchRead, 
 		defer cancel()
 		_, _ = apiCall(c, cl, http.MethodPost, base+logout, nil, hdr, nil)
 	}()
-	var devs struct {
-		Data []map[string]any `json:"data"`
+	sites := strings.Split(p.Site, ",")
+	if p.Site == "" {
+		sites = []string{"default"}
 	}
-	if _, err := apiCall(ctx, cl, http.MethodGet, base+prefix+"/api/s/default/stat/device", nil, hdr, &devs); err != nil {
-		return nil, err
+	all := &SwitchRead{}
+	for _, site := range sites {
+		var devs struct {
+			Data []map[string]any `json:"data"`
+		}
+		if _, err := apiCall(ctx, cl, http.MethodGet, base+prefix+"/api/s/"+url.PathEscape(site)+"/stat/device", nil, hdr, &devs); err != nil {
+			if p.Site != "" {
+				err = fmt.Errorf("site %s: %w", site, err)
+			}
+			return nil, err // not a part: the access points of the site would count as down
+		}
+		r := parseUniFi(devs.Data)
+		all.APs, all.Clients = append(all.APs, r.APs...), all.Clients+r.Clients
 	}
-	return parseUniFi(devs.Data), nil
+	return all, nil
 }
 
 func parseUniFi(devs []map[string]any) *SwitchRead {

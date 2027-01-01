@@ -485,10 +485,17 @@ func Postgres(ctx context.Context, p store.CheckParams, t Target) Result {
 	// a keyword string, so the TLS attempt and its plain fallback both use
 	// this host and port (user and database are checked when saved)
 	q := func(s string) string { return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'" }
-	cfg, err := pgx.ParseConfig(fmt.Sprintf("host=%s port=%d user=%s dbname=%s sslmode=prefer application_name=WatchZit",
-		q(t.Addr.String()), p.Port, q(p.User), q(db)))
+	host, mode := t.Addr.String(), "prefer"
+	if p.TLS { // the certificate is for the name; the address stays the resolved one
+		host, mode = t.Host, "verify-full"
+	}
+	cfg, err := pgx.ParseConfig(fmt.Sprintf("host=%s port=%d user=%s dbname=%s sslmode=%s application_name=WatchZit",
+		q(host), p.Port, q(p.User), q(db), mode))
 	if err != nil {
 		return fail("%v", err)
+	}
+	if p.TLS {
+		cfg.LookupFunc = func(context.Context, string) ([]string, error) { return []string{t.Addr.String()}, nil }
 	}
 	cfg.Password = t.Secret
 	datasource.NoClearPassword(&cfg.Config)
@@ -513,6 +520,9 @@ func MySQL(ctx context.Context, p store.CheckParams, t Target) Result {
 	cfg := mysql.NewConfig()
 	cfg.Net, cfg.Addr, cfg.User, cfg.Passwd, cfg.DBName = "tcp", hostPort(t.Addr.String(), p.Port), p.User, t.Secret, p.Database
 	cfg.TLSConfig = "preferred"
+	if p.TLS {
+		cfg.TLS = &tls.Config{ServerName: t.Host, MinVersion: tls.VersionTLS12}
+	}
 	if dl, ok := ctx.Deadline(); ok {
 		cfg.Timeout, cfg.ReadTimeout = time.Until(dl), time.Until(dl)
 	}
