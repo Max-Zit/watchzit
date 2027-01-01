@@ -52,6 +52,13 @@ ask_helper() {
 $text"
 }
 
+# console_port is the port the console listens on (8443 until it was
+# changed); only digits, the file belongs to the console.
+console_port() {
+    p=$(wz_read "$HELPER/server.json" | sed -n 's/.*"mgmt_listen":"[^"]*:\([0-9]\{1,5\}\)".*/\1/p' | head -1)
+    echo "${p:-8443}"
+}
+
 current_ip() { ip -4 -o addr show scope global | awk '{print $4}' | head -1; }
 
 network() {
@@ -123,7 +130,7 @@ console_info() {
     [ -n "$t" ] && tok="
 Setup token: $t
 Open the console, enter the token and create the first administrator."
-    msg "Web console: https://$(current_ip | cut -d/ -f1):8443
+    msg "Web console: https://$(current_ip | cut -d/ -f1):$(console_port)
 Agents connect to port 8444.
 $tok"
 }
@@ -177,7 +184,7 @@ $(echo "$out" | tail -5)"
 }
 
 while true; do
-    c=$(whiptail --title "$T" --menu "Address: $(current_ip)   Console: https://$(current_ip | cut -d/ -f1):8443" 22 74 12 \
+    c=$(whiptail --title "$T" --menu "Address: $(current_ip)   Console: https://$(current_ip | cut -d/ -f1):$(console_port)" 22 74 12 \
         1 "Network (DHCP or fixed address)" \
         2 "Server name" \
         3 "Time zone" \

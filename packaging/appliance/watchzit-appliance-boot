@@ -164,6 +164,9 @@ write_issue() {
     else
         setup="Sign in with your WatchZit account."
     fi
+    # the port of the console, read the same way (8443 until it was changed)
+    port=$(cd / && timeout 10 runuser -u watchzit -- head -c 65536 -- /var/lib/watchzit/helper/server.json 2>/dev/null |
+        sed -n 's/.*"mgmt_listen":"[^"]*:\([0-9]\{1,5\}\)".*/\1/p' | head -1)
     first="your own password"
     if [ -s "$FIRSTPW" ]; then
         f=$(head -c 64 "$FIRSTPW" | tr -dc 'A-Za-z0-9')
@@ -178,7 +181,7 @@ write_issue() {
     (umask 077 && cat >"$tmp" <<ISSUE
 WatchZit appliance - \n
 
-  Web console:   https://\4:8443
+  Web console:   https://\4:${port:-8443}
   $setup
 
   Setup menu:    sign in here as $ADMIN ($first)
