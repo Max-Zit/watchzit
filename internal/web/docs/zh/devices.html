@@ -47,7 +47,7 @@
   <tr><td>端口安全、接入点（API）；时钟、生成树、端口安全、无线控制器（SNMP）</td><td>见<a href="#switching">生成树、端口安全与无线控制器</a>和<a href="#clock">时钟与 NTP</a>。</td></tr>
   <tr><td>SNMP</td><td>可用性和运行时间；通过发现找到的接口、CPU 和存储；任意数值型 OID。</td></tr>
 </table>
-<p>检查的密码和令牌会加密存储，且不会再次显示；编辑检查时将该字段留空即可保留已存储的值。页面重定向到其他地址时，它们不会被继续发送；PostgreSQL 密码绝不会通过无 TLS 的连接以明文发送。</p>
+<p>检查的密码和令牌会加密存储，且不会再次显示；编辑检查时将该字段留空即可保留已存储的值。页面重定向到其他地址时，它们不会被继续发送；PostgreSQL 密码绝不会通过无 TLS 的连接以明文发送。PostgreSQL 和 MySQL 检查在服务器支持时使用 TLS，但不验证证书。选择<b>仅通过 TLS 且证书受信任</b>后，密码只会发送给证书对该设备地址有效的服务器。</p>
 
 <h2 id="snmp">SNMP</h2>
 <ol>
@@ -73,7 +73,7 @@
 <ul>
   <li><b>生成树</b>（BRIDGE-MIB 和 RSTP-MIB；Cisco PVST+ 和 Rapid PVST+ 每个 VLAN 一棵树，在各 VLAN 的上下文中读取，最多 64 个 VLAN）：根桥、拓扑变化，以及每个端口的角色和状态——根端口、designated、alternate 或 backup（阻塞）。设备页面会列出它们；地图把端口被阻塞的线缆画成细虚线（备用路径）。数值：每小时拓扑变化、<code>root_changed</code>（根桥与上次运行不同时为 1）和阻塞端口；随附触发器 <b>生成树根桥已变化</b> 和 <b>生成树变化过多</b>（每小时超过 10 次）。</li>
   <li><b>端口安全</b>：通过 SNMP 读取 Cisco（CISCO-PORT-SECURITY-MIB：状态、地址上限、违规计数、最近违规 MAC、动作）和 HP / Aruba ArubaOS-Switch（学习模式、地址上限、入侵标志和入侵者日志）；使用检查 <b>端口安全（Aruba CX、FortiSwitch、MikroTik）</b> 读取 Aruba AOS-CX（REST API：客户端上限、违规动作、被端口安全关闭的端口）、FortiGate 下的 FortiSwitch（使用令牌的 REST API：学习上限、sticky MAC、802.1X 策略、链路；FortiOS 不提供违规次数）以及 MikroTik RouterOS 7（REST API：端口的 802.1X / MAC 认证状态和不学习地址的端口——RouterOS 没有传统的端口安全）。端口被关闭时检查变为故障。数值：自上次运行以来的新违规、已关闭端口、受保护端口；随附触发器 <b>端口安全违规</b> 和 <b>端口被端口安全关闭</b>。</li>
-  <li><b>无线控制器</b>：通过 SNMP 读取 Cisco AireOS 和 Catalyst 9800（AIRESPACE-WIRELESS-MIB、CISCO-LWAPP-AP-MIB）；使用检查 <b>接入点（CAPsMAN、UniFi）</b> 读取 MikroTik CAPsMAN 和 UniFi Network 控制器。设备页面列出接入点的状态、客户端、信道、型号和地址；控制器不再列出的接入点会一直显示为<b>离线</b>，直到您将其从列表中移除。<b>添加为设备并放到地图上此控制器下方</b> 会把所选接入点创建为设备（类型为接入点，依赖于该控制器，带 Ping 检查），并在每张显示该控制器的地图上把它们放在控制器下方，用无线链路连接。数值：在线和离线接入点、客户端；随附触发器 <b>接入点离线</b>（2 分钟）。</li>
+  <li><b>无线控制器</b>：通过 SNMP 读取 Cisco AireOS 和 Catalyst 9800（AIRESPACE-WIRELESS-MIB、CISCO-LWAPP-AP-MIB）；使用检查 <b>接入点（CAPsMAN、UniFi）</b> 读取 MikroTik CAPsMAN 和 UniFi Network 控制器。设备页面列出接入点的状态、客户端、信道、型号和地址；控制器不再列出的接入点会一直显示为<b>离线</b>，直到您将其从列表中移除。<b>添加为设备并放到地图上此控制器下方</b> 会把所选接入点创建为设备（类型为接入点，依赖于该控制器，带 Ping 检查），并在每张显示该控制器的地图上把它们放在控制器下方，用无线链路连接。数值：在线和离线接入点、客户端；随附触发器 <b>接入点离线</b>（2 分钟）。如果 UniFi 控制器有多个站点，请在检查中输入站点 ID，用逗号分隔；留空表示站点 <code>default</code>。</li>
 </ul>
 <p>每种接口都用录制的应答测试过；在真实硬件上目前只测试了 MikroTik。如果您的型号应答不同，请在 GitHub 上告诉我们。</p>
 
@@ -99,7 +99,7 @@
 </ul>
 
 <h2 id="config-backup">配置备份</h2>
-<p>操作员和管理员可以保存网络设备的配置：在设备的<b>配置备份</b>部分选择方法——<b>MikroTik RouterOS</b>（<code>/export terse show-sensitive</code>）、<b>Cisco IOS</b>（<code>show running-config</code>）、<b>FortiGate</b>（<code>show full-configuration</code>）或自定义命令——以及 SSH 用户、端口和密码或私钥。密码和密钥会加密保存。请使用只读用户。</p>
+<p>操作员和管理员可以保存网络设备的配置：在设备的<b>配置备份</b>部分选择方法——<b>MikroTik RouterOS</b>（<code>/export terse show-sensitive</code>）、<b>Cisco IOS</b>（<code>show running-config</code>）、<b>FortiGate</b>（<code>show full-configuration</code>）、<b>pfSense</b>、<b>OPNsense</b>或自定义命令——以及 SSH 用户、端口和密码或私钥。密码和密钥会加密保存。请使用只读用户。pfSense 和 OPNsense：请在防火墙上启用 SSH 服务器。使用 <code>cat</code> 读取文件 <code>/conf/config.xml</code>，通常只有 root 可以读取（pfSense 上 admin 也可以）；专门用于此目的的密钥比密码更好。该文件包含防火墙的密码和密钥。要恢复，请下载一个版本并在防火墙中导入。</p>
 <ul>
   <li>备份在每晚 02:00（服务器时间）运行，也可通过<b>立即备份</b>执行。只有在配置发生变化时才会保存新版本；每台设备保留最近 50 个版本。设备未发送完的配置会标记为<b>不完整</b>：它会写入日志，不与之后的版本比较，也绝不会挤掉完整的配置。如果此设备已被其他设备替换，请清除已保存的主机密钥：这样就不会按旧设备配置的结尾来判断新设备的配置。</li>
   <li>SSH 主机密钥在首次备份时保存，之后会进行校验。主机密钥变化时备份会失败；如果这是预期的变化（新设备或新固件），请使用<b>忘记主机密钥</b>。</li>

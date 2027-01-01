@@ -23,7 +23,7 @@
 <p>除本地帐户外，用户还可以使用目录帐户登录。本地帐户始终可用，因此当目录或身份提供商宕机时，管理员仍可登录。属于本地帐户的用户名绝不会被目录登录接管。</p>
 <ul>
   <li><b>Active Directory / LDAP</b>（<a href="/settings/ldap">设置 → Active Directory / LDAP</a>）：服务器（<code>ldaps://dc1.example.local</code>，或使用 StartTLS 的 <code>ldap://</code>——密码绝不会以未加密的形式在网络上传输）、可选的企业 CA 的 CA 证书、可读取用户和组的服务帐户、基础 DN 以及用户筛选器（Active Directory：<code>(&amp;(objectClass=user)(sAMAccountName={username}))</code>）。在 Active Directory 上会追溯嵌套组。密码由目录验证；WatchZit 仍会要求其自己的第二因素。<b>测试</b>会在不登录的情况下检查帐户，并显示其所属的组以及将获得的角色。</li>
-  <li><b>单点登录</b>（<a href="/settings/sso">设置 → 单点登录</a>）：OpenID Connect（Microsoft Entra ID、Google、Okta、Keycloak …：颁发者、客户端 ID 和密钥；将 <code>https://&lt;控制台&gt;/login/sso/callback</code> 注册为重定向 URI）或 SAML 2.0（ADFS、Entra ID、Okta …：身份提供商的元数据 URL 或 XML；向其提供 <code>https://&lt;控制台&gt;/login/sso/metadata</code>，回复地址为 <code>/login/sso/saml</code>）。登录页面会增加一个按钮。只有勾选时才会额外要求 WatchZit 自己的第二因素；否则由身份提供商的策略决定。</li>
+  <li><b>单点登录</b>（<a href="/settings/sso">设置 → 单点登录</a>）：OpenID Connect（Microsoft Entra ID、Google、Okta、Keycloak …：颁发者、客户端 ID 和密钥；将 <code>https://&lt;控制台&gt;/login/sso/callback</code> 注册为重定向 URI）或 SAML 2.0（ADFS、Entra ID、Okta …：身份提供商的元数据 URL 或 XML；向其提供 <code>https://&lt;控制台&gt;/login/sso/metadata</code>，回复地址为 <code>/login/sso/saml</code>）。登录页面会增加一个按钮。只有勾选时才会额外要求 WatchZit 自己的第二因素；否则由身份提供商的策略决定。使用 SAML 时，该页面还有<b>控制台在身份提供商处的地址</b>：只接受为该地址签发的登录。从 1.16 之前的版本更新后，请检查一次并保存。</li>
   <li><b>组与角色</b>：每次登录时由组决定角色——管理员、操作员或查看者，取最高者——不属于任何组的用户将获得默认角色或无法登录。组可以是其名称或完整 DN，也可以是身份提供商发送的名称或 ID（Entra ID 发送 ID）。</li>
   <li>目录帐户在首次登录时创建，并在用户列表中显示为 <b>LDAP</b> 或 <b>SSO</b>。它们没有 WatchZit 密码；如需在目录允许登录的情况下仍将其拒之门外，请在 WatchZit 中禁用它们。</li>
   <li><b>改名的用户</b>：即使身份提供商更改了用户名，单点登录帐户仍归本人所有。如果其他人在那里使用现有帐户的用户名登录，WatchZit 会拒绝。如果此人确实在身份提供商处获得了新帐户，管理员可在该用户的页面上点击<b>移除关联</b>；下一次使用该名称登录时会重新关联。</li>
@@ -49,6 +49,12 @@
   <li>root 助手会备份数据库和程序，安装新软件包，并检查控制台是否能够启动。它需要有可用磁盘空间存放备份，并会等待新版本完成大型数据库的转换，无论需要多久。</li>
   <li>如果无法启动，它会自动恢复到旧版本。该版本不会再自动安装；页面会说明这一点，原因排除后可在该页面安装。只有当磁盘上还有再容纳一份数据库的空间时，更新才会开始，这是回退所必需的。否则不会做任何更改，页面会显示还缺多少空间。</li>
 </ol>
+<p>如果连数据库也无法恢复，页面上的消息会给出备份文件名。请以 root 身份手动恢复（使用消息中的文件）：</p>
+<pre>systemctl stop watchzit-server
+. /etc/watchzit/server.env
+psql "$WATCHZIT_DB" -c 'DROP OWNED BY CURRENT_USER' -c 'CREATE SCHEMA IF NOT EXISTS public'
+pg_restore --no-owner --exit-on-error -d "$WATCHZIT_DB" /var/cache/watchzit/backups/watchzit-….dump
+systemctl start watchzit-server</pre>
 <p><b>更新通道</b>决定控制台安装的内容：<b>正式版本</b>，或<b>测试</b>——在正式版本之前发布的候选版本，用于测试控制台。生产环境的控制台请保持使用正式版本。</p>
 <p>更新可以通过点击安装，也可以在选定的时段自动安装。镜像或本地文件夹也可以作为更新源（<code>/etc/watchzit/server.env</code> 中的 <code>WATCHZIT_UPDATE_SOURCE</code>）。同一页面还可以设置服务器的时区并重启服务。 控制台每六小时询问一次更新源；重启后，只有距上次检查已过六小时才会询问。除下载请求外，它不发送任何内容。</p>
 <p id="update-notice"><b>新版本通知：</b>有更新的版本时，管理员会在控制台每个页面顶部看到通知：“WatchZit 1.5.1 已可用（已安装：1.5.0）。”<b>安装</b>会打开本页面（确认仍在这里进行），<b>发行说明</b>会打开该版本的说明。<b>×</b> 会为您在所有浏览器中隐藏该通知 5 天；更新的版本会立即再次显示它。其他角色永远看不到它。<b>安装</b>在安装前会再次询问更新源：如果更新源此时提供了另一个版本（更新的候选版本），则改为显示该版本及其说明。</p>
