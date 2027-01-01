@@ -58,6 +58,7 @@ func (s *Server) handlePictureUpload(w http.ResponseWriter, r *http.Request) {
 		s.redirectErr(w, r, "/pictures", "the picture must be at most 8 MB")
 		return
 	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
 	f, hdr, err := r.FormFile("file")
 	if err != nil {
 		s.redirectErr(w, r, "/pictures", "choose a picture")

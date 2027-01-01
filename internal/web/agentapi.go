@@ -129,10 +129,11 @@ func (s *Server) AgentHandler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok","product":"watchzit"}`))
 	})
+	h := limitBodies(proto.MaxEnrollBody, nil, mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		s.aclCheck(s.AgentACL, mux).ServeHTTP(w, r)
+		s.aclCheck(s.AgentACL, h).ServeHTTP(w, r)
 	})
 }
 

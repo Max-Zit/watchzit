@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,5 +45,30 @@ func TestVLANRanges(t *testing.T) {
 	}
 	if vlanRanges(nil) != "" {
 		t.Fatal("empty")
+	}
+}
+
+// openCounter counts how often files are opened.
+type openCounter struct {
+	fs.FS
+	n int
+}
+
+func (c *openCounter) Open(name string) (fs.File, error) { c.n++; return c.FS.Open(name) }
+
+// Names that do not exist are not remembered; files are.
+func TestStaticGzipUnknownNames(t *testing.T) {
+	files := &openCounter{FS: os.DirFS("static")}
+	h := gzipStatic(files, http.NotFoundHandler())
+	for name, want := range map[string]int{"/made-up-" + strings.Repeat("x", 5000) + ".js": 3, "/devices/index.json": 1} {
+		files.n = 0
+		for range 3 {
+			r := httptest.NewRequest("GET", name, nil)
+			r.Header.Set("Accept-Encoding", "gzip")
+			h.ServeHTTP(httptest.NewRecorder(), r)
+		}
+		if files.n != want {
+			t.Errorf("%.20s: looked for %d times, want %d", name, files.n, want)
+		}
 	}
 }

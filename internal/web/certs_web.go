@@ -123,7 +123,7 @@ func (s *Server) handleCertificateSave(w http.ResponseWriter, r *http.Request) {
 		s.redirectErr(w, r, back, "The certificate cannot be changed on this server.")
 		return
 	}
-	_ = r.ParseMultipartForm(4 << 20)
+	_ = r.ParseMultipartForm(maxForm) // in memory, without temporary files
 	old, err := s.readCertSettings(r.Context())
 	if err != nil { // saving now would lose the token
 		s.serverError(w, r, err)

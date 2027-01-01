@@ -50,6 +50,8 @@ type Server struct {
 	// enrollFails counts refused enrollment codes of agents, apart from the
 	// sign-ins of the console
 	enrollFails apiFailLimit
+	// dirFails counts sign-ins the directory could not check, per address.
+	dirFails apiFailLimit
 	// badCodes counts wrong codes of the FullZit connection
 	badCodes badCodes
 
@@ -575,7 +577,7 @@ func (s *Server) Handler() http.Handler {
 	top := http.NewServeMux()
 	top.Handle("/api/", s.apiHandler())
 	top.Handle("/", s.csrf(s.loadSession(mux)))
-	return s.secure(s.aclCheck(s.MgmtACL, top))
+	return s.secure(s.aclCheck(s.MgmtACL, limitBodies(maxForm, ownBodyLimit, top)))
 }
 
 func cacheStatic(next http.Handler) http.Handler {

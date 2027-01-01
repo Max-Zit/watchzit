@@ -127,6 +127,13 @@ func (l *apiFailLimit) add(ip string, now time.Time) {
 	if l.m == nil {
 		l.m = map[string][]time.Time{}
 	}
+	if len(l.m) > 1000 { // many addresses: forget those that did not come again
+		for k, v := range l.m {
+			if !v[len(v)-1].After(now.Add(-time.Minute)) {
+				delete(l.m, k)
+			}
+		}
+	}
 	l.m[ip] = append(prune(l.m[ip], now.Add(-time.Minute)), now)
 }
 

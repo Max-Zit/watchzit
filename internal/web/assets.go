@@ -61,6 +61,7 @@ func (s *Server) handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 		fail("the picture must be at most 8 MB")
 		return
 	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
 	f, hdr, err := r.FormFile("file")
 	if err != nil {
 		fail("choose a picture")

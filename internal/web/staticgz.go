@@ -26,8 +26,10 @@ func gzipStatic(files fs.FS, next http.Handler) http.Handler {
 		}
 		v, ok := cache.Load(name)
 		if !ok {
-			v = gzipFile(files, name)
-			cache.Store(name, v)
+			b, err := gzipFile(files, name)
+			if v = b; err == nil { // a made-up name is not remembered
+				cache.Store(name, v)
+			}
 		}
 		b, _ := v.([]byte)
 		if b == nil {
@@ -44,18 +46,18 @@ func gzipStatic(files fs.FS, next http.Handler) http.Handler {
 
 var compressible = map[string]bool{".js": true, ".css": true, ".svg": true, ".json": true, ".html": true, ".txt": true}
 
-func gzipFile(files fs.FS, name string) []byte {
+func gzipFile(files fs.FS, name string) ([]byte, error) {
 	raw, err := fs.ReadFile(files, name)
 	if err != nil || len(raw) < 1024 {
-		return nil
+		return nil, err
 	}
 	var buf bytes.Buffer
 	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 	if _, err := zw.Write(raw); err != nil {
-		return nil
+		return nil, err
 	}
 	if err := zw.Close(); err != nil {
-		return nil
+		return nil, err
 	}
-	return buf.Bytes()
+	return buf.Bytes(), nil
 }
