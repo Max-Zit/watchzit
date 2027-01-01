@@ -64,3 +64,16 @@ func TestHyperVNames(t *testing.T) {
 		t.Fatalf("not ASCII: %q", out)
 	}
 }
+
+// An event without a registered text is taken from the plain form, once.
+func TestWinEventsWithoutText(t *testing.T) {
+	ev := func(rec, rest string) string {
+		return `<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='App'/><EventID Qualifiers='0'>7</EventID><Level>2</Level><TimeCreated SystemTime='2026-11-02T10:00:00Z'/><EventRecordID>` + rec + `</EventRecordID><Channel>Application</Channel></System>` + rest + `</Event>`
+	}
+	data := `<EventData><Data>disk</Data><Data>full
+now</Data><Binary>00</Binary></EventData>`
+	evs := addMissing(parseWinEvents(ev("5", data+`<RenderingInfo><Message>whole text</Message></RenderingInfo>`)), parseWinEvents(ev("5", data)+ev("6", data)))
+	if len(evs) != 2 || evs[0].Message != "whole text" || evs[1].Message != "disk full now" {
+		t.Fatalf("%+v", evs)
+	}
+}

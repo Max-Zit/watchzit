@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/xml"
@@ -26,14 +27,31 @@ func readEvents(ctx context.Context, since time.Time) ([]proto.Event, error) {
 	var all []proto.Event
 	var errs []error
 	for _, log := range []string{"System", "Application"} {
-		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		out, err := exec.CommandContext(cctx, exe, "qe", log, "/q:"+q, "/f:RenderedXml", "/c:200", "/rd:true", "/uni:true").Output() // #nosec G204 G702 -- fixed program; the query holds only a formatted time
-		cancel()
+		query := func(format string) (out []byte, skipped bool, err error) {
+			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			var msg bytes.Buffer
+			cmd := exec.CommandContext(cctx, exe, "qe", log, "/q:"+q, "/f:"+format, "/c:200", "/rd:true", "/uni:true") // #nosec G204 G702 -- fixed program; the query holds only a formatted time
+			cmd.Stderr = &msg
+			out, err = cmd.Output()
+			return out, msg.Len() > 0, err
+		}
+		out, skipped, err := query("RenderedXml")
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		all = append(all, parseWinEvents(utf16Text(out))...)
+		evs := parseWinEvents(utf16Text(out))
+		if skipped {
+			// it leaves out events whose program did not register its texts:
+			// those come as they were written
+			if raw, _, err := query("XML"); err == nil {
+				evs = addMissing(evs, parseWinEvents(utf16Text(raw)))
+			}
+		}
+		for _, e := range evs {
+			all = append(all, e.Event)
+		}
 	}
 	if len(all) == 0 && len(errs) == 2 {
 		return nil, errors.Join(errs...)
@@ -51,9 +69,31 @@ type winEvent struct {
 		TimeCreated struct {
 			SystemTime string `xml:"SystemTime,attr"`
 		} `xml:"TimeCreated"`
-		Channel string `xml:"Channel"`
+		RecordID uint64 `xml:"EventRecordID"`
+		Channel  string `xml:"Channel"`
 	} `xml:"System"`
-	Message string `xml:"RenderingInfo>Message"`
+	Message string   `xml:"RenderingInfo>Message"`
+	Data    []string `xml:"EventData>Data"`
+}
+
+// readEvent is an event with its number in the log.
+type readEvent struct {
+	proto.Event
+	record uint64
+}
+
+// addMissing adds the events of more that evs does not have.
+func addMissing(evs, more []readEvent) []readEvent {
+	have := map[uint64]bool{}
+	for _, e := range evs {
+		have[e.record] = true
+	}
+	for _, e := range more {
+		if !have[e.record] {
+			evs = append(evs, e)
+		}
+	}
+	return evs
 }
 
 // utf16Text decodes what wevtutil writes with /uni:true. Without it, it
@@ -73,9 +113,9 @@ var reBadRef = regexp.MustCompile(`&#(x0*([0-8bcefBCEF]|1[0-9a-fA-F])|0*([0-8]|1
 
 // parseWinEvents reads the <Event> elements wevtutil prints one after the
 // other, each on its own: one that cannot be read hides no other.
-func parseWinEvents(s string) []proto.Event {
+func parseWinEvents(s string) []readEvent {
 	const end = "</Event>"
-	var evs []proto.Event
+	var evs []readEvent
 	for {
 		i := strings.Index(s, end)
 		if i < 0 {
@@ -100,9 +140,13 @@ func parseWinEvents(s string) []proto.Event {
 			lvl = 2 // critical
 		}
 		msg := strings.Join(strings.Fields(e.Message), " ")
+		if msg == "" { // without a registered text: what the program passed on
+			msg = strings.Join(strings.Fields(strings.Join(e.Data, " ")), " ")
+		}
 		if msg == "" {
 			msg = "(no text)"
 		}
-		evs = append(evs, proto.Event{Time: at.UTC(), Level: lvl, Source: e.System.Provider.Name, Log: e.System.Channel, ID: e.System.EventID, Message: msg})
+		evs = append(evs, readEvent{record: e.System.RecordID,
+			Event: proto.Event{Time: at.UTC(), Level: lvl, Source: e.System.Provider.Name, Log: e.System.Channel, ID: e.System.EventID, Message: msg}})
 	}
 }
