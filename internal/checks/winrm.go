@@ -114,6 +114,7 @@ type winrm struct {
 	http   *http.Client
 	ntlm   *ntlmClient
 	authed bool
+	sealed bool // the last answer came encrypted and signed
 }
 
 func newWinRM(p store.CheckParams, t Target) (*winrm, error) {
@@ -174,7 +175,8 @@ func (w *winrm) post(ctx context.Context, body []byte, auth string) (*http.Respo
 	if err != nil {
 		return nil, nil, err
 	}
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "multipart/encrypted") {
+	w.sealed = strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "multipart/encrypted")
+	if w.sealed {
 		if raw, err = w.unwrap(raw); err != nil {
 			return nil, nil, err
 		}
@@ -246,7 +248,7 @@ func (w *winrm) call(ctx context.Context, body []byte) ([]byte, error) {
 			return nil, errors.New("sign-in refused: check the user and the password (a local user needs to be an administrator or in Remote Management Users)")
 		}
 		w.authed = true
-		return soapResult(resp, raw)
+		return w.result(resp, raw)
 	}
 	resp, raw, err := w.post(ctx, body, "")
 	if err != nil {
@@ -255,7 +257,7 @@ func (w *winrm) call(ctx context.Context, body []byte) ([]byte, error) {
 	if resp.StatusCode == http.StatusUnauthorized {
 		return nil, errors.New("WinRM ended the sign-in")
 	}
-	return soapResult(resp, raw)
+	return w.result(resp, raw)
 }
 
 // certHash is the tls-server-end-point hash of a certificate (RFC 5929).
@@ -272,8 +274,14 @@ func certHash(c *x509.Certificate) []byte {
 	return h[:]
 }
 
-func soapResult(resp *http.Response, raw []byte) ([]byte, error) {
+// result is the message of an answer after the sign-in. Over HTTP, values
+// count only when they are sealed with the session key; a fault is reported
+// either way (the web server of Windows sends its own ones unsealed).
+func (w *winrm) result(resp *http.Response, raw []byte) ([]byte, error) {
 	if resp.StatusCode == http.StatusOK {
+		if !w.https && !w.sealed {
+			return nil, errors.New("WinRM answered without encryption: not accepted, the values could come from anybody")
+		}
 		return raw, nil
 	}
 	if msg := soapFault(raw); msg != "" {

@@ -211,6 +211,7 @@ type fakeWinRM struct {
 	password string
 	queries  []string
 	authed   map[string]*ntlmClient // per connection: the server's keys
+	exported []byte                 // the session key of the last sign-in
 }
 
 func (f *fakeWinRM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -321,6 +322,7 @@ func (f *fakeWinRM) verify(msg []byte, tlsConn bool) (*ntlmClient, error) {
 	exported := make([]byte, 16)
 	rc, _ := rc4.NewCipher(kx)
 	rc.XORKeyStream(exported, encKey)
+	f.exported = exported
 	c := &ntlmClient{flags: le.Uint32(msg[60:])}
 	c.keys(exported)
 	// the server's view: what the client sends is received, and back
