@@ -190,14 +190,17 @@ func (h *Helper) update(ctx context.Context, req Request, res Result) Result {
 	// meanwhile, the new program is still there with its own database, not
 	// the old one with a database it does not know.
 	rb := []string{}
+	running := "; version " + installed + " is running again"
 	if err := restoreFn(ctx, env["WATCHZIT_DB"], dump); err != nil {
 		rb = append(rb, "database: "+err.Error())
+		running = "; version " + installed + " was started again, but with the database of " + req.Version +
+			": put back the backup " + dump + " by hand (guide: Updates)"
 	}
 	if err := copyFile(prevBin, h.path(h.Binary), 0o755); err != nil {
 		rb = append(rb, "program: "+err.Error())
 	}
 	res.Status = "rolled-back"
-	res.Message += "; version " + installed + " is running again"
+	res.Message += running
 	if len(rb) > 0 {
 		res.Status = "failed"
 		res.Message += "; the rollback was incomplete: " + strings.Join(rb, "; ")

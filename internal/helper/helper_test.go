@@ -151,6 +151,12 @@ func TestUpdateRollsBack(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(h.Root, "usr/bin/watchzit-server")); string(b) != "old program" {
 		t.Fatalf("program after the rollback: %q", b)
 	}
+	// the database could not be put back: the message says so and names the backup
+	h.Restore = func(context.Context, string, string) error { return errors.New("no space") }
+	r = h.submit(t, Request{Action: ActionUpdate, Version: "0.4.0"})
+	if r.Status != "failed" || !strings.Contains(r.Message, "with the database of 0.4.0") || !strings.Contains(r.Message, ".dump") || strings.Contains(r.Message, "is running again") {
+		t.Fatalf("result %+v", r)
+	}
 }
 
 func TestUpdateRefused(t *testing.T) {
