@@ -60,7 +60,7 @@ type Engine struct {
 	still     map[string]time.Time // when a pending value was last seen out of range
 	missing   map[string]missing   // open problems whose check is up without the value
 	trends    map[string]trend
-	trendTime time.Duration // spent on histories in this evaluation
+	trendTime time.Duration // spent on histories in this evaluation (trends and baselines)
 	baselines map[string]*baseline
 	kick      chan struct{}
 }
@@ -497,7 +497,7 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 		}
 		// an open problem goes on while the device is down, whatever the
 		// clock says (it may have been set back)
-		if p != nil || !allOld(cs, now) && now.Sub(d.StatusSince) >= time.Duration(t.ForS)*time.Second {
+		if p != nil || !allOld(d, cs, now) && now.Sub(d.StatusSince) >= time.Duration(t.ForS)*time.Second {
 			out = append(out, cond)
 		}
 	case store.TriggerCheckDown:
@@ -569,12 +569,7 @@ func (e *Engine) match(t *store.Trigger, d *store.AlertDevice, cs []*store.Alert
 			}
 			v, ok := freshValue(c, t.Metric)
 			if !ok {
-				// a run that failed in between does not start the waiting
-				// time anew
-				k := (&condition{trigger: t, device: d, check: c}).key()
-				if at, waits := e.still[k]; waits && now.Sub(at) < twoRuns(c) {
-					seen[k] = true
-				}
+				e.keepWaiting(t, d, c, now, seen)
 				out = append(out, e.keepOpen(t, d, c, now, open)...)
 				continue
 			}
@@ -611,6 +606,15 @@ func freshValue(c *store.AlertCheck, metric string) (v float64, ok bool) {
 	read := c.Status == store.StatusUp ||
 		c.Status == store.StatusDown && (c.Type == store.CheckSNMPPortSec || c.Type == store.CheckPortSec)
 	return v, ok && read && !math.IsNaN(v)
+}
+
+// keepWaiting: a run that failed in between does not start the waiting time
+// of a value out of range anew.
+func (e *Engine) keepWaiting(t *store.Trigger, d *store.AlertDevice, c *store.AlertCheck, now time.Time, seen map[string]bool) {
+	k := (&condition{trigger: t, device: d, check: c}).key()
+	if at, waits := e.still[k]; waits && now.Sub(at) < twoRuns(c) {
+		seen[k] = true
+	}
 }
 
 // missing is since when an up check gives no value for an open problem, and
@@ -652,19 +656,27 @@ func old(c *store.AlertCheck, now time.Time) bool {
 	return c.Remote && c.LastRun != nil && now.Sub(*c.LastRun) > twoRuns(c)
 }
 
-// allOld tells that a device is judged by old results only.
-func allOld(cs []*store.AlertCheck, now time.Time) bool {
-	n := 0
+// allOld tells that a device that is down is judged by old results only.
+// When no check has a result now (their collector is offline again), it goes
+// by the last ones: whether they were old already when they put the device
+// down. What was down just before the line broke is down.
+func allOld(d *store.AlertDevice, cs []*store.AlertCheck, now time.Time) bool {
+	known, late, fresh := 0, 0, false
 	for _, c := range cs {
-		if c.Paused || c.Status == store.StatusUnknown {
-			continue
+		switch {
+		case c.Paused:
+		case c.Status != store.StatusUnknown:
+			if !old(c, now) {
+				return false
+			}
+			known++
+		case old(c, d.StatusSince):
+			late++
+		case c.LastRun != nil:
+			fresh = true
 		}
-		if !old(c, now) {
-			return false
-		}
-		n++
 	}
-	return n > 0
+	return known > 0 || late > 0 && !fresh
 }
 
 // twoRuns is the time in which a check has run twice (with some slack for

@@ -61,7 +61,8 @@ func slope(pts []Point) (float64, bool) {
 	return (n*sxy - sx*sy) / d, true
 }
 
-// trendBudget is how long one evaluation reads histories: the alerts of all
+// trendBudget is how long one evaluation reads histories (of forecast and
+// anomaly triggers together): the alerts of all
 // devices wait for it.
 var trendBudget = 20 * time.Second
 

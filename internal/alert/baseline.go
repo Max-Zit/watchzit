@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"time"
@@ -117,21 +118,32 @@ func (b *baseline) deviation(v float64, t time.Time) (dev, usual, spread float64
 }
 
 // baselineOf is the baseline of a check's metric, worked out at most every
-// baselineEvery (after an error: at the next evaluation).
+// baselineEvery (after an error: at the next evaluation), within the time an
+// evaluation has for histories.
 func (e *Engine) baselineOf(ctx context.Context, checkID int64, metric string, now time.Time) (*baseline, error) {
 	k := strconv.FormatInt(checkID, 10) + ":" + metric
 	if b, ok := e.baselines[k]; ok && now.Sub(b.at) < baselineEvery {
 		return b, nil
 	}
+	if e.trendTime > trendBudget {
+		// enough for this evaluation: the others wait for the next one
+		if b, ok := e.baselines[k]; ok {
+			return b, nil
+		}
+		return nil, errTrendLater
+	}
 	if len(e.baselines) > 20000 {
 		clear(e.baselines)
 	}
+	start := time.Now()
 	pts, err := e.HourlyHistory(ctx, checkID, metric, now.Add(-baselineWindow), now)
+	e.trendTime += time.Since(start)
 	if err != nil {
 		e.log.Warn("anomaly: history", "check", checkID, "metric", metric, "err", err)
 		return nil, err
 	}
 	b := learnBaseline(pts, now)
+	b.at = now.Add(-rand.N(baselineEvery / 3)) // #nosec G404 -- not all at the same time again; spreads work, no secret
 	e.baselines[k] = &b
 	return &b, nil
 }
@@ -154,6 +166,7 @@ func (e *Engine) matchAnomaly(ctx context.Context, t *store.Trigger, d *store.Al
 		}
 		v, ok := freshValue(c, t.Metric)
 		if !ok {
+			e.keepWaiting(t, d, c, now, seen)
 			out = append(out, e.keepOpen(t, d, c, now, open)...)
 			continue
 		}
@@ -178,6 +191,7 @@ func (e *Engine) matchAnomaly(ctx context.Context, t *store.Trigger, d *store.Al
 			continue
 		}
 		seen[k] = true
+		e.still[k] = now
 		first, pending := e.pending[k]
 		if !pending {
 			first = now

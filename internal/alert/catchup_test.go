@@ -91,3 +91,48 @@ func TestCatchUpKeepsOpen(t *testing.T) {
 	v.result(store.StatusUp, map[string]float64{"loss_pct": 0}, c)
 	v.want("over", "")
 }
+
+// TestCatchUpCutOff: a collector that is cut off again while it still sends
+// what it kept reports no device as down; a device that was down just before
+// the line broke is, on time, whatever its checks say since.
+func TestCatchUpCutOff(t *testing.T) {
+	v := newEval(t)
+	v.exec(`DELETE FROM triggers`)
+	coll := v.device("probe")
+	v.exec(`UPDATE devices SET agent_key='x', collector=true WHERE id=$1`, coll)
+	v.trigger(store.TriggerInput{Name: "Device down", Kind: store.TriggerDeviceDown, ForS: 300})
+	remote := func(name string) (a, b int64) {
+		d := v.device(name)
+		v.exec(`UPDATE devices SET collector_id=$2 WHERE id=$1`, d, coll)
+		return v.check(d, store.CheckICMP, "ping"), v.check(d, store.CheckTCP, "web")
+	}
+	ran := func(age time.Duration, status string, checks ...int64) {
+		t.Helper()
+		for _, c := range checks {
+			_, err := v.st.SaveResults(bg, []store.CheckResult{{CheckID: c, At: v.now.Add(-age), Status: status}})
+			v.must(err)
+		}
+	}
+	a1, a2 := remote("late")
+	b1, b2 := remote("real")
+	ran(0, store.StatusUp, a1, a2, b1, b2)
+	ran(0, store.StatusUnknown, a1, a2)
+	v.pass(4 * time.Hour)
+
+	ran(0, store.StatusUp, b1, b2)
+	ran(3*time.Hour, store.StatusDown, a1, a2)
+	v.want("old results", "")
+	ran(0, store.StatusDown, b1, b2)
+	v.now = v.now.Add(time.Minute)
+	ran(0, store.StatusUnknown, a1, a2, b1, b2)
+	v.want("cut off", "")
+	v.pass(3 * time.Minute)
+	v.want("not five minutes yet", "")
+	v.pass(time.Minute)
+	v.want("five minutes", "real: Device down")
+	v.pass(time.Hour)
+	v.want("an hour", "real: Device down")
+
+	ran(0, store.StatusDown, a1, a2)
+	v.want("down now", "late: Device down, real: Device down")
+}
