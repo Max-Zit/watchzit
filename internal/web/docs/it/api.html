@@ -59,7 +59,7 @@
 <ul>
   <li>Le righe modificate richiedono un token con il ruolo operatore o amministratore; con un token da osservatore <code>diff</code> è <code>null</code> e si danno solo i numeri.</li>
   <li><b>I segreti</b> vengono sostituiti da <code>[masked]</code> prima del confronto: password, chiavi, community, certificati, script. Viene nascosto anche tutto ciò che WatchZit non riconosce come innocuo, quindi un comando raro può essere nascosto anche se non contiene segreti; degli indirizzi web si mostra solo il server. <code>secrets_changed</code> dice che alcune righe differiscono solo in ciò che è nascosto. Una password scritta in un commento o in un nome senza alcun segno che lo sia non può essere riconosciuta; non scrivere quindi password lì.</li>
-  <li>Per le configurazioni lette con un comando proprio, e per le versioni la cui precedente non è più conservata, si danno solo i numeri. <code>diff</code> termina dopo 64 KB (<code>diff_truncated</code>); <code>note</code> lo spiega a parole.</li>
+  <li>Per le configurazioni lette con un comando proprio, e per le versioni la cui precedente non è più conservata, si danno solo i numeri. <code>diff</code> termina dopo 64 KB (<code>diff_truncated</code>); <code>note</code> lo spiega a parole. Lo stesso vale per pfSense e OPNsense.</li>
 </ul>
 
 <h2 id="port-forwards">Inoltri di porte</h2>

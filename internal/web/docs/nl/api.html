@@ -59,7 +59,7 @@
 <ul>
   <li>De gewijzigde regels vereisen een token met de rol operator of beheerder; met een token van een kijker is <code>diff</code> <code>null</code> en worden alleen de aantallen gegeven.</li>
   <li><b>Geheimen</b> worden vóór het vergelijken vervangen door <code>[masked]</code>: wachtwoorden, sleutels, community's, certificaten, scripts. Ook alles waarvan WatchZit niet weet dat het onschuldig is, wordt verborgen; een zeldzame opdracht kan dus verborgen zijn hoewel er geen geheim in staat. Van webadressen wordt alleen de server getoond. <code>secrets_changed</code> zegt dat sommige regels alleen verschillen in wat verborgen is. Een wachtwoord dat zonder enig teken in een opmerking of naam staat, kan niet worden herkend; schrijf daar dus geen wachtwoorden.</li>
-  <li>Voor configuraties die met een eigen opdracht worden gelezen, en voor versies waarvan de vorige niet meer wordt bewaard, worden alleen de aantallen gegeven. <code>diff</code> eindigt na 64 KB (<code>diff_truncated</code>); <code>note</code> legt het in woorden uit.</li>
+  <li>Voor configuraties die met een eigen opdracht worden gelezen, en voor versies waarvan de vorige niet meer wordt bewaard, worden alleen de aantallen gegeven. <code>diff</code> eindigt na 64 KB (<code>diff_truncated</code>); <code>note</code> legt het in woorden uit. Hetzelfde geldt voor pfSense en OPNsense.</li>
 </ul>
 
 <h2 id="port-forwards">Port-forwards</h2>

@@ -59,7 +59,7 @@
 <ul>
   <li>读取变化的行需要具有操作员或管理员角色的令牌；使用查看者令牌时 <code>diff</code> 为 <code>null</code>，只给出行数。</li>
   <li><b>机密</b>在比较之前会被替换为 <code>[masked]</code>：密码、密钥、团体名、证书、脚本。凡是 WatchZit 不确定无害的内容也会被隐藏，因此少见的命令即使不含机密也可能被隐藏；网址只显示服务器。<code>secrets_changed</code> 表示有些行只在被隐藏的部分有所不同。写在注释或名称中而没有任何迹象的密码无法识别，因此请不要在那里写密码。</li>
-  <li>对于用自定义命令读取的配置，以及前一个版本已不再保留的版本，只给出行数。<code>diff</code> 在 64 KB 之后结束（<code>diff_truncated</code>）；<code>note</code> 用文字加以说明。</li>
+  <li>对于用自定义命令读取的配置，以及前一个版本已不再保留的版本，只给出行数。<code>diff</code> 在 64 KB 之后结束（<code>diff_truncated</code>）；<code>note</code> 用文字加以说明。pfSense 和 OPNsense 也是如此。</li>
 </ul>
 
 <h2 id="port-forwards">端口转发</h2>

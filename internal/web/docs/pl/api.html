@@ -59,7 +59,7 @@
 <ul>
   <li>Zmienione wiersze wymagają tokenu z rolą operatora lub administratora; z tokenem obserwatora <code>diff</code> to <code>null</code> i podawane są tylko liczby.</li>
   <li><b>Sekrety</b> są przed porównaniem zastępowane przez <code>[masked]</code>: hasła, klucze, community, certyfikaty, skrypty. Ukrywane jest też wszystko, czego WatchZit nie zna jako nieszkodliwe, więc rzadkie polecenie może być ukryte, choć nie zawiera sekretu; z adresów internetowych pokazywany jest tylko serwer. <code>secrets_changed</code> mówi, że niektóre wiersze różnią się tylko tym, co ukryto. Hasła zapisanego w komentarzu lub nazwie bez żadnej wskazówki nie da się rozpoznać, dlatego nie wpisuj tam haseł.</li>
-  <li>Dla konfiguracji odczytywanych własnym poleceniem oraz dla wersji, których poprzednika już nie ma, podawane są tylko liczby. <code>diff</code> kończy się po 64 KB (<code>diff_truncated</code>); <code>note</code> wyjaśnia to słowami.</li>
+  <li>Dla konfiguracji odczytywanych własnym poleceniem oraz dla wersji, których poprzednika już nie ma, podawane są tylko liczby. <code>diff</code> kończy się po 64 KB (<code>diff_truncated</code>); <code>note</code> wyjaśnia to słowami. To samo dotyczy pfSense i OPNsense.</li>
 </ul>
 
 <h2 id="port-forwards">Przekierowania portów</h2>

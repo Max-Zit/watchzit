@@ -59,7 +59,7 @@
 <ul>
   <li>Změněné řádky vyžadují token s rolí operátora nebo správce; s tokenem pozorovatele je <code>diff</code> <code>null</code> a uvádějí se jen počty.</li>
   <li><b>Tajné údaje</b> se před porovnáním nahradí textem <code>[masked]</code>: hesla, klíče, community, certifikáty, skripty. Skryje se i vše, o čem WatchZit neví, že je neškodné, takže méně obvyklý příkaz může být skryt, i když žádný tajný údaj neobsahuje; z webových adres se ukazuje jen server. <code>secrets_changed</code> říká, že se některé řádky liší jen v tom, co je skryto. Heslo zapsané v komentáři nebo názvu bez jakéhokoli náznaku nelze rozpoznat, proto tam hesla nepište.</li>
-  <li>U konfigurací čtených vlastním příkazem a u verzí, jejichž předchůdce už není uložen, se uvádějí jen počty. <code>diff</code> končí po 64 KB (<code>diff_truncated</code>); <code>note</code> to vysvětluje slovy.</li>
+  <li>U konfigurací čtených vlastním příkazem a u verzí, jejichž předchůdce už není uložen, se uvádějí jen počty. <code>diff</code> končí po 64 KB (<code>diff_truncated</code>); <code>note</code> to vysvětluje slovy. Totéž platí pro pfSense a OPNsense.</li>
 </ul>
 
 <h2 id="port-forwards">Přesměrování portů</h2>
